@@ -65,6 +65,19 @@ pub const DOOR_DROPS: [&str; 10] = [
     "Base.Hinge",
 ];
 
+/// The item scripts `BrokenFences.addItems` can drop by material property.
+pub const FENCE_DROPS: [&str; 9] = [
+    "Base.UnusableWood",
+    "Base.MetalBar",
+    "Base.Wire",
+    "Base.SheetMetal",
+    "Base.NutsBolts",
+    "Base.SteelChunk",
+    "Base.SteelPiece",
+    "Base.Nails",
+    "Base.Screws",
+];
+
 /// What the world's squares are to take over from a tick: the owner of the chunks applies it after the update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SquareEdit {
@@ -312,7 +325,7 @@ fn recalculate_all(
 
 /// zombie.iso.IsoGridSquare.RecalcAllWithNeighbours(true): the square with each square of the 3x3x3 block around it,
 /// then the four diagonal pairs of its side neighbours.
-fn recalc_all_with_neighbours(
+pub fn recalc_all_with_neighbours(
     squares: &mut dyn SquaresMut,
     at: (i32, i32, i32),
     sm: &IsoSpriteManager,

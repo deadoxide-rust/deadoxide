@@ -444,6 +444,56 @@ impl IsoGridSquare {
         (self.collide_matrix & (1 << bit)) != 0
     }
 
+    /// zombie.iso.IsoGridSquare.testPathFindAdjacent (with `doSlowPathfinding == false`, using `pathMatrix`).
+    pub fn test_path_find_adjacent<G: GetSquare + ?Sized>(
+        &self,
+        g: &G,
+        dx: i32,
+        dy: i32,
+        dz: i32,
+    ) -> bool {
+        if !(-1..=1).contains(&dx) || !(-1..=1).contains(&dy) || !(-1..=1).contains(&dz) {
+            return true;
+        }
+        if self.has_type(T::stairsTN) || self.has_type(T::stairsTW) {
+            let Some(other) = g.get_grid_square(self.x + dx, self.y + dy, self.z + dz) else {
+                return true;
+            };
+            if self.has_type(T::stairsTN) && other.y < self.y && other.z == self.z {
+                return true;
+            }
+            if self.has_type(T::stairsTW) && other.x < self.x && other.z == self.z {
+                return true;
+            }
+        }
+        let bit = (dx + 1) + (dy + 1) * 3 + (dz + 1) * 9;
+        (self.path_matrix & (1 << bit)) != 0
+    }
+
+    /// zombie.iso.IsoGridSquare.getN: navigable north neighbour (`setBlockedGridPointers`).
+    pub fn get_n<'a, G: GetSquare + ?Sized>(&self, g: &'a G) -> Option<&'a IsoGridSquare> {
+        let sq = g.get_grid_square(self.x, self.y - 1, self.z)?;
+        (!self.test_path_find_adjacent(g, 0, -1, 0)).then_some(sq)
+    }
+
+    /// zombie.iso.IsoGridSquare.getS: navigable south neighbour (`setBlockedGridPointers`).
+    pub fn get_s<'a, G: GetSquare + ?Sized>(&self, g: &'a G) -> Option<&'a IsoGridSquare> {
+        let sq = g.get_grid_square(self.x, self.y + 1, self.z)?;
+        (!self.test_path_find_adjacent(g, 0, 1, 0)).then_some(sq)
+    }
+
+    /// zombie.iso.IsoGridSquare.getW: navigable west neighbour (`setBlockedGridPointers`).
+    pub fn get_w<'a, G: GetSquare + ?Sized>(&self, g: &'a G) -> Option<&'a IsoGridSquare> {
+        let sq = g.get_grid_square(self.x - 1, self.y, self.z)?;
+        (!self.test_path_find_adjacent(g, -1, 0, 0)).then_some(sq)
+    }
+
+    /// zombie.iso.IsoGridSquare.getE: navigable east neighbour (`setBlockedGridPointers`).
+    pub fn get_e<'a, G: GetSquare + ?Sized>(&self, g: &'a G) -> Option<&'a IsoGridSquare> {
+        let sq = g.get_grid_square(self.x + 1, self.y, self.z)?;
+        (!self.test_path_find_adjacent(g, 1, 0, 0)).then_some(sq)
+    }
+
     /// zombie.iso.IsoGridSquare.has (IsoObjectType)
     pub fn has_type(&self, t: IsoObjectType) -> bool {
         self.has_types & (1u64 << t.index()) != 0

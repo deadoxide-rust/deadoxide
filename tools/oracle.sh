@@ -514,6 +514,8 @@ sel zombieattackx && server_case_x86 zombieattackx ZombieAiProbe \
   "zai:373:700:0:0.7:force:see=1:hurt=40"
 # WorldSoundManager + RespondToSound + ZombieTurnAlerted + spottedNew/spottedOld + ZombieGroupManager + ActiveOnly/makeInactive
 sel zombiesense && server_case zombiesense ZombieSenseProbe
+# BrokenFences + BentFences (destroyFence, damageAdjacent, addDebrisObject, addItems, bendFence, collapse, smashFence, unbendFence, resetFence, getThumpData)
+sel fences && server_case fences FencesProbe
 # the same requests answered by libPZPathFind (PathfindNative.useNativeCode = true, the game's default; the arm64 slice, FMA
 # float arithmetic): the chunk rectangle 1033..1038 x 1457..1462 (zombie, player, crawler movers) and the native square bits.
 # Multi-level requests of the region 1008..1015 x 1448..1455 differ in a tie of the last nodes (11 of 800): not in this case

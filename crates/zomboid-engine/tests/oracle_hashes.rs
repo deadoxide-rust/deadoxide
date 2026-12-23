@@ -1440,3 +1440,8 @@ fn wgchunkbounds_matches_original() {
 fn wgspecialzones_matches_original_when_measured() {
     check_worldgen_when_measured("wgspecialzones", &[]);
 }
+
+#[test]
+fn fences_matches_original() {
+    check("fences", &[]);
+}

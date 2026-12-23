@@ -65,6 +65,7 @@ pub struct IsoThumpable {
     pub can_be_lock_by_padlock: bool,
     pub locked_by_code: i32,
     pub thump_sound: String,
+    pub break_sound: String,
     pub last_update_hours: f32,
     pub have_fuel: bool,
     pub light_source_on: bool,
@@ -72,9 +73,89 @@ pub struct IsoThumpable {
 }
 
 impl IsoThumpable {
-    /// IsoThumpable.isLockedToCharacter: container admission, not ToggleDoorActual.
-    pub fn is_locked_to_character(&self, keys:&[i32])->bool {
-        self.locked_by_code>0 || (self.locked_by_padlock && (self.key_id == -1 || !keys.contains(&self.key_id)))
+    /// zombie.iso.objects.IsoThumpable.isLockedToCharacter: container admission, not ToggleDoorActual.
+    pub fn is_locked_to_character(&self, keys: &[i32]) -> bool {
+        self.locked_by_code > 0
+            || (self.locked_by_padlock && (self.key_id == -1 || !keys.contains(&self.key_id)))
+    }
+
+    /// zombie.iso.objects.IsoThumpable.getBreakSound
+    pub fn get_break_sound(
+        &self,
+        sprite: Option<SpriteRef>,
+        sm: &IsoSpriteManager,
+        alias: &TilePropertyAliasMap,
+    ) -> &'static str {
+        if !self.break_sound.is_empty()
+            && !crate::java::equals_ignore_case(&self.break_sound, "BreakObject")
+        {
+            // Callers needing custom string break_sound can read `self.break_sound` directly;
+            // `get_break_sound_str` below returns `&str` without losing custom names.
+            return Self::get_break_furniture_sound(sprite, sm, alias);
+        }
+        Self::get_break_furniture_sound(sprite, sm, alias)
+    }
+
+    /// zombie.iso.objects.IsoThumpable.getBreakSound (returns custom sound name when overridden)
+    pub fn get_break_sound_str<'a>(
+        &'a self,
+        sprite: Option<SpriteRef>,
+        sm: &IsoSpriteManager,
+        alias: &TilePropertyAliasMap,
+    ) -> &'a str {
+        if !self.break_sound.is_empty()
+            && !crate::java::equals_ignore_case(&self.break_sound, "BreakObject")
+        {
+            &self.break_sound
+        } else {
+            Self::get_break_furniture_sound(sprite, sm, alias)
+        }
+    }
+
+    /// zombie.iso.objects.IsoThumpable.GetBreakFurnitureSound
+    pub fn get_break_furniture_sound(
+        sprite: Option<SpriteRef>,
+        sm: &IsoSpriteManager,
+        alias: &TilePropertyAliasMap,
+    ) -> &'static str {
+        let Some(spr) = sprite else {
+            return "BreakFurniture";
+        };
+        let props = &sm.sprite(spr).properties;
+        if props.get(alias, "MoveType") == Some("Vegitation") {
+            return "BreakPlant";
+        }
+        if let Some(sink_type) = props.get(alias, "SinkType") {
+            return match sink_type.to_ascii_lowercase().as_str() {
+                "ceramic" => "BreakFurnitureCeramic",
+                "metal" => "BreakFurnitureMetal",
+                _ => "BreakFurniture",
+            };
+        }
+        if let Some(fence_low) = props.get(alias, "FenceTypeLow") {
+            return match fence_low.to_ascii_lowercase().as_str() {
+                "barbwire" | "metal" | "metalgate" => "BreakFurnitureMetal",
+                _ => "BreakFurniture",
+            };
+        }
+        if let Some(fence_high) = props.get(alias, "FenceTypeHigh") {
+            return match fence_high.to_ascii_lowercase().as_str() {
+                "metal" | "metalgate" => "BreakFurnitureMetal",
+                _ => "BreakFurniture",
+            };
+        }
+        match props.get(alias, "MaterialType") {
+            Some(s) if crate::java::equals_ignore_case(s, "Ceramic") => "BreakFurnitureCeramic",
+            Some(s)
+                if crate::java::equals_ignore_case(s, "Metal")
+                    || crate::java::equals_ignore_case(s, "Metal_Large")
+                    || crate::java::equals_ignore_case(s, "Metal_Light")
+                    || crate::java::equals_ignore_case(s, "Metal_Solid") =>
+            {
+                "BreakFurnitureMetal"
+            }
+            _ => "BreakFurniture",
+        }
     }
 }
 
@@ -119,6 +200,7 @@ impl Default for IsoThumpable {
             can_be_lock_by_padlock: false,
             locked_by_code: 0,
             thump_sound: "ZombieThumpGeneric".into(),
+            break_sound: "BreakObject".into(),
             last_update_hours: -1.0,
             have_fuel: false,
             light_source_on: false,
@@ -294,6 +376,9 @@ pub struct IsoObject {
     pub special: bool,
     /// zombie.iso.IsoObject.name (`getName`/`setName`): what the erosion code marks its objects with.
     pub name: Option<String>,
+    /// zombie.iso.IsoObject.damage (field initialiser 100) and `partialThumpDmg` (0.0).
+    pub damage: i16,
+    pub partial_thump_dmg: f32,
     /// What a save loaded for this object beyond the fields above (`None` for objects the map loader made).
     pub save: Option<Box<ObjectSave>>,
 }
@@ -313,6 +398,8 @@ impl IsoObject {
             reroute_collide: false,
             special: false,
             name: None,
+            damage: 100,
+            partial_thump_dmg: 0.0,
             save: None,
         }
     }
@@ -374,5 +461,68 @@ impl IsoObject {
         self.attached_anim_sprite
             .get_or_insert_with(|| Vec::with_capacity(4))
             .push(spr);
+    }
+
+    /// zombie.iso.IsoObject.isFloor
+    pub fn is_floor(&self, sm: &IsoSpriteManager) -> bool {
+        self.has_property(sm, IsoFlagType::solidfloor)
+    }
+
+    /// zombie.iso.IsoObject.isWallN
+    pub fn is_wall_n(&self, sm: &IsoSpriteManager) -> bool {
+        self.has_property(sm, IsoFlagType::WallN) || self.has_property(sm, IsoFlagType::WallNTrans)
+    }
+
+    /// zombie.iso.IsoObject.isWallW
+    pub fn is_wall_w(&self, sm: &IsoSpriteManager) -> bool {
+        self.has_property(sm, IsoFlagType::WallW) || self.has_property(sm, IsoFlagType::WallWTrans)
+    }
+
+    /// zombie.iso.IsoObject.isWall
+    pub fn is_wall(&self, sm: &IsoSpriteManager) -> bool {
+        self.is_wall_n(sm) || self.is_wall_w(sm)
+    }
+
+    /// zombie.iso.IsoObject.isStairsNorth
+    pub fn is_stairs_north(&self, sm: &IsoSpriteManager) -> bool {
+        matches!(
+            self.get_type(sm),
+            IsoObjectType::stairsTN | IsoObjectType::stairsMN | IsoObjectType::stairsBN
+        )
+    }
+
+    /// zombie.iso.IsoObject.isStairsWest
+    pub fn is_stairs_west(&self, sm: &IsoSpriteManager) -> bool {
+        matches!(
+            self.get_type(sm),
+            IsoObjectType::stairsTW | IsoObjectType::stairsMW | IsoObjectType::stairsBW
+        )
+    }
+
+    /// zombie.iso.IsoObject.isStairsObject
+    pub fn is_stairs_object(&self, sm: &IsoSpriteManager) -> bool {
+        self.is_stairs_north(sm) || self.is_stairs_west(sm)
+    }
+
+    /// zombie.iso.IsoObject.getHoppableDirection (`Some(true)` = NORTH_SOUTH, `Some(false)` = EAST_WEST)
+    pub fn hoppable_direction(&self, sm: &IsoSpriteManager) -> Option<bool> {
+        if self.has_property(sm, IsoFlagType::HoppableN) {
+            Some(true)
+        } else if self.has_property(sm, IsoFlagType::HoppableW) {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// zombie.iso.IsoObject.isHoppable
+    pub fn is_hoppable(&self, sm: &IsoSpriteManager) -> bool {
+        self.hoppable_direction(sm).is_some()
+    }
+
+    /// zombie.iso.IsoObject.isTallHoppable
+    pub fn is_tall_hoppable(&self, sm: &IsoSpriteManager) -> bool {
+        self.has_property(sm, IsoFlagType::TallHoppableN)
+            || self.has_property(sm, IsoFlagType::TallHoppableW)
     }
 }
