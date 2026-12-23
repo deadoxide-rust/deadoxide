@@ -90,13 +90,21 @@ public class ZombieAiProbe {
         // `force` stops once the player is dead
         float zx = 8280.5f, zy = 11670.5f;
         int thumpTick = -1, thumpX = 0, thumpY = 0;
-        int strength = -1, crowd = 0, speed = -1, attackers = 0;
+        int thumpObjTick = -1, thumpObjX = 0, thumpObjY = 0;
+        int strength = -1, crowd = 0, speed = -1, cognition = -1, attackers = 0;
+        int fenceThumpers = -1;
+        float fenceDmgMult = -1;
         float crowdX = 0, crowdY = 0, attackersX = 0, attackersY = 0;
+        java.util.List<int[]> sqZombieSpecs = new java.util.ArrayList<>();
         int walkTick = -1, walkX = 0, walkY = 0;
         int planks = 0, opposite = 0, plankHealth = -1;
+        int metalKind = 0, metalOpp = 0, metalHealth = -1;
         int blockX = 1034, blockY = 1458;
         java.util.Map<Integer, float[]> moves = new java.util.HashMap<>();
         boolean open = false;
+        int lockOverride = -1;
+        int objDmg = -1;
+        boolean glass = false;
         boolean see = false;
         float hurt = -1, corpseX = -1, corpseY = -1;
         int eaters = 0;
@@ -111,6 +119,10 @@ public class ZombieAiProbe {
                 thumpTick = Integer.parseInt(v[0]);
                 thumpX = Integer.parseInt(v[1]);
                 thumpY = Integer.parseInt(v[2]);
+            } else if (kv[0].equals("thumpobj")) {
+                thumpObjTick = Integer.parseInt(v[0]);
+                thumpObjX = Integer.parseInt(v[1]);
+                thumpObjY = Integer.parseInt(v[2]);
             } else if (kv[0].equals("walk")) {
                 walkTick = Integer.parseInt(v[0]);
                 walkX = Integer.parseInt(v[1]);
@@ -119,6 +131,10 @@ public class ZombieAiProbe {
                 planks = Integer.parseInt(v[0]);
                 opposite = Integer.parseInt(v[1]);
                 if (v.length > 2) plankHealth = Integer.parseInt(v[2]);
+            } else if (kv[0].equals("metal")) {
+                metalKind = Integer.parseInt(v[0]);
+                metalOpp = Integer.parseInt(v[1]);
+                if (v.length > 2) metalHealth = Integer.parseInt(v[2]);
             } else if (kv[0].equals("chunks")) {
                 blockX = Integer.parseInt(v[0]);
                 blockY = Integer.parseInt(v[1]);
@@ -135,6 +151,12 @@ public class ZombieAiProbe {
                 if (v.length > 2) eaters = Integer.parseInt(v[2]);
             } else if (kv[0].equals("open")) {
                 open = true;
+            } else if (kv[0].equals("lock")) {
+                lockOverride = Integer.parseInt(v[0]);
+            } else if (kv[0].equals("objdmg")) {
+                objDmg = Integer.parseInt(v[0]);
+            } else if (kv[0].equals("glass")) {
+                glass = true;
             } else if (kv[0].equals("move")) {
                 for (int k = 0; k < v.length; k += 3) {
                     moves.put(Integer.parseInt(v[k]), new float[] {Float.parseFloat(v[k + 1]), Float.parseFloat(v[k + 2])});
@@ -143,10 +165,18 @@ public class ZombieAiProbe {
                 speed = Integer.parseInt(v[0]);
             } else if (kv[0].equals("strength")) {
                 strength = Integer.parseInt(v[0]);
+            } else if (kv[0].equals("cognition")) {
+                cognition = Integer.parseInt(v[0]);
+            } else if (kv[0].equals("fencethumpers")) {
+                fenceThumpers = Integer.parseInt(v[0]);
+            } else if (kv[0].equals("fencedmg")) {
+                fenceDmgMult = Float.parseFloat(v[0]);
             } else if (kv[0].equals("crowd")) {
                 crowd = Integer.parseInt(v[0]);
                 crowdX = Float.parseFloat(v[1]);
                 crowdY = Float.parseFloat(v[2]);
+            } else if (kv[0].equals("sqzombies")) {
+                sqZombieSpecs.add(new int[] {Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2])});
             } else if (kv[0].equals("attackers")) {
                 attackers = Integer.parseInt(v[0]);
                 attackersX = Float.parseFloat(v[1]);
@@ -208,9 +238,23 @@ public class ZombieAiProbe {
             }
         }
         cell.chunkMap[0] = cm;
-        if (thumpTick >= 0) itemTextures();
+        if (thumpTick >= 0 || thumpObjTick >= 0) itemTextures();
+        int savedFenceThumpers = SandboxOptions.instance.lore.fenceThumpersRequired.getValue();
+        double savedFenceDmgMult = SandboxOptions.instance.lore.fenceDamageMultiplier.getValue();
         if (strength >= 0) ActionContextProbe.setOption(SandboxOptions.instance.lore.strength, strength);
         if (speed >= 0) ActionContextProbe.setOption(SandboxOptions.instance.lore.speed, speed);
+        if (cognition >= 0) {
+            ActionContextProbe.setOption(SandboxOptions.instance.lore.cognition, cognition);
+            // Single-player WeatherFxMask.init() populates playerMasks; headless ServerHarness skips it,
+            // which would abort IsoDoor.ToggleDoorActual at forceMaskUpdateAll() before openSprite/RecalcAllWithNeighbours.
+            zombie.iso.weather.fx.WeatherFxMask.PlayerFxMask[] masks =
+                (zombie.iso.weather.fx.WeatherFxMask.PlayerFxMask[]) ActionContextProbe.g(zombie.iso.weather.fx.WeatherFxMask.class, "playerMasks");
+            for (int mi = 0; mi < masks.length; mi++) {
+                if (masks[mi] == null) masks[mi] = new zombie.iso.weather.fx.WeatherFxMask.PlayerFxMask();
+            }
+        }
+        if (fenceThumpers >= 0) ActionContextProbe.setOption(SandboxOptions.instance.lore.fenceThumpersRequired, fenceThumpers);
+        if (fenceDmgMult >= 0) SandboxOptions.instance.lore.fenceDamageMultiplier.setValue(fenceDmgMult);
         // the crowd before the player: its draws and object ids are not in the scenario's sequence
         java.util.List<IsoZombie> crowdZombies = new java.util.ArrayList<>();
         for (int i = 0; i < crowd; i++) {
@@ -220,6 +264,20 @@ public class ZombieAiProbe {
             c.setZ(0);
             cell.getZombieList().add(c);
             crowdZombies.add(c);
+        }
+        java.util.List<IsoZombie> sqZombies = new java.util.ArrayList<>();
+        for (int[] sz : sqZombieSpecs) {
+            IsoGridSquare zsq = cell.getGridSquare(sz[1], sz[2], 0);
+            for (int i = 0; i < sz[0]; i++) {
+                IsoZombie c = new IsoZombie(cell);
+                c.setCurrent(zsq);
+                c.setMovingSquareNow();
+                c.setX(sz[1] + 0.5f);
+                c.setY(sz[2] + 0.5f);
+                c.setZ(0);
+                cell.getZombieList().add(c);
+                sqZombies.add(c);
+            }
         }
         java.util.List<IsoZombie> attackerZombies = new java.util.ArrayList<>();
         for (int i = 0; i < attackers; i++) {
@@ -309,6 +367,7 @@ public class ZombieAiProbe {
         z.setZ(0);
         cell.getObjectList().add(z);
         IsoObject thumpObject = null;
+        boolean thumpIsObj = false;
         zombie.iso.objects.IsoBarricade barricade = null;
         String lastObj = "";
         Runnable restoreThumped = () -> { };
@@ -316,14 +375,59 @@ public class ZombieAiProbe {
             for (IsoObject o : cell.getGridSquare(thumpX, thumpY, 0).getSpecialObjects()) {
                 if (o instanceof zombie.iso.objects.IsoDoor || o instanceof zombie.iso.objects.IsoWindow) thumpObject = o;
             }
-            restoreThumped = snapshot(cell, thumpObject);
+            restoreThumped = snapshot(cell, thumpObject, false);
             if (open) ZombieProbe.set(thumpObject, zombie.iso.objects.IsoWindow.class, "open", true);
+            if (lockOverride >= 0) {
+                boolean lk = lockOverride != 0;
+                if (thumpObject instanceof zombie.iso.objects.IsoDoor d) {
+                    ZombieProbe.set(d, zombie.iso.objects.IsoDoor.class, "locked", lk);
+                    if (!lk) ZombieProbe.set(d, zombie.iso.objects.IsoDoor.class, "lockedByKey", false);
+                } else if (thumpObject instanceof zombie.iso.objects.IsoWindow win) {
+                    ZombieProbe.set(win, zombie.iso.objects.IsoWindow.class, "locked", lk);
+                    if (!lk) ZombieProbe.set(win, zombie.iso.objects.IsoWindow.class, "permaLocked", false);
+                }
+            }
+            if (glass && thumpObject instanceof zombie.iso.objects.IsoWindow win) {
+                int gx = thumpX, gy = thumpY;
+                if (win.getNorth()) { if (zy >= thumpY) gy = thumpY - 1; }
+                else { if (zx >= thumpX) gx = thumpX - 1; }
+                IsoGridSquare gsq = cell.getGridSquare(gx, gy, 0);
+                if (gsq != null) {
+                    zombie.iso.objects.IsoBrokenGlass bg = new zombie.iso.objects.IsoBrokenGlass(cell);
+                    bg.square = gsq;
+                    bg.sprite = zombie.iso.sprite.IsoSpriteManager.instance.getSprite("brokenglass_1_0");
+                    gsq.AddSpecialObject(bg);
+                    gsq.RecalcProperties();
+                }
+            }
             if (planks > 0) {
                 barricade = zombie.iso.objects.IsoBarricade.AddBarricadeToObject((zombie.iso.objects.interfaces.BarricadeAble) thumpObject, opposite == 1);
                 for (int i = 0; i < planks; i++) barricade.addPlank((zombie.characters.IsoGameCharacter) null, (zombie.inventory.InventoryItem) null);
                 if (plankHealth >= 0) barricade.setHealth(plankHealth);
             }
+            if (metalKind > 0) {
+                barricade = zombie.iso.objects.IsoBarricade.AddBarricadeToObject((zombie.iso.objects.interfaces.BarricadeAble) thumpObject, metalOpp == 1);
+                if (metalKind == 1) barricade.addMetal((zombie.characters.IsoGameCharacter) null, (zombie.inventory.InventoryItem) null);
+                else barricade.addMetalBar((zombie.characters.IsoGameCharacter) null, (zombie.inventory.InventoryItem) null);
+                if (metalHealth >= 0) barricade.setHealth(metalHealth);
+            }
             out.println("OBJECT " + thumpObject.getClass().getSimpleName() + " " + thumpX + "," + thumpY + " strength=" + z.strength + " cognition=" + z.cognition);
+        } else if (thumpObjTick >= 0) {
+            IsoGridSquare tsq = cell.getGridSquare(thumpObjX, thumpObjY, 0);
+            for (int oi = 0; oi < tsq.getObjects().size(); oi++) {
+                IsoObject o = tsq.getObjects().get(oi);
+                if (o.getClass() == IsoObject.class
+                    && (zombie.iso.BrokenFences.getInstance().isBreakableObject(o)
+                        || zombie.iso.BentFences.getInstance().isUnbentObject(o))) {
+                    thumpObject = o;
+                    break;
+                }
+            }
+            if (thumpObject == null) throw new IllegalStateException("no breakable/bendable fence on " + thumpObjX + "," + thumpObjY);
+            thumpIsObj = true;
+            restoreThumped = snapshot(cell, thumpObject, true);
+            if (objDmg >= 0) thumpObject.setDamage((short) objDmg);
+            out.println("OBJECT " + thumpObject.getClass().getSimpleName() + " " + thumpObjX + "," + thumpObjY + " strength=" + z.strength + " cognition=" + z.cognition);
         }
         if (see) {
             couldSee(cell, blockX, blockY, true);
@@ -369,7 +473,7 @@ public class ZombieAiProbe {
                     t.printStackTrace(System.err);
                 }
             }
-            if (n == thumpTick) z.setThumpTarget((zombie.iso.objects.interfaces.Thumpable) thumpObject);
+            if (n == thumpTick || n == thumpObjTick) z.setThumpTarget((zombie.iso.objects.interfaces.Thumpable) thumpObject);
             float[] to = moves.get(n);
             if (to != null) {
                 pl.setCurrent(cell.getGridSquare((int) Math.floor(to[0]), (int) Math.floor(to[1]), 0));
@@ -407,7 +511,7 @@ public class ZombieAiProbe {
             // the thumped object and the zombie's thump fields, printed when they change
             if (thumpObject != null) {
                 String obj = objectState(z, thumpObject);
-                if (barricade != null) obj += barricadeState(barricade);
+                if (barricade != null) obj += barricadeState(barricade, metalKind > 0);
                 if (!obj.equals(lastObj)) out.println("OBJ T " + n + " " + obj);
                 lastObj = obj;
             }
@@ -430,8 +534,10 @@ public class ZombieAiProbe {
         // a thump scenario ends with the squares around the object: their matrices (a removed door recalculates them) and
         // their objects
         if (thumpObject != null) {
-            for (int oy = thumpY - 2; oy <= thumpY + 2; oy++) {
-                for (int ox = thumpX - 2; ox <= thumpX + 2; ox++) {
+            int cx0 = thumpIsObj ? thumpObjX : thumpX;
+            int cy0 = thumpIsObj ? thumpObjY : thumpY;
+            for (int oy = cy0 - 2; oy <= cy0 + 2; oy++) {
+                for (int ox = cx0 - 2; ox <= cx0 + 2; ox++) {
                     IsoGridSquare s = cell.getGridSquare(ox, oy, 0);
                     if (s == null) continue;
                     StringBuilder objects = new StringBuilder();
@@ -439,8 +545,24 @@ public class ZombieAiProbe {
                     out.println("SQ " + ox + "," + oy + " c=" + Integer.toHexString((Integer) ActionContextProbe.g(s, "collideMatrix"))
                         + " p=" + Integer.toHexString((Integer) ActionContextProbe.g(s, "pathMatrix"))
                         + " v=" + Integer.toHexString((Integer) ActionContextProbe.g(s, "visionMatrix")) + objects);
+                    if (thumpIsObj) {
+                        StringBuilder sprs = new StringBuilder();
+                        for (int i = 0; i < s.getObjects().size(); i++) {
+                            var sp = s.getObjects().get(i).getSprite();
+                            sprs.append(' ').append(sp == null || sp.getName() == null ? "-" : sp.getName());
+                        }
+                        out.println("SQS " + ox + "," + oy + sprs);
+                    }
                 }
             }
+        }
+        if (glass && !see) {
+            StringBuilder zb = new StringBuilder("ZBLOOD");
+            for (int i = 0; i < zombie.characterTextures.BloodBodyPartType.MAX.index(); i++) {
+                zb.append(' ').append(Math.round(z.getHumanVisual().getBlood(zombie.characterTextures.BloodBodyPartType.FromIndex(i)) * 255.0f));
+            }
+            out.println(zb);
+            out.println("OUTFIT " + OutfitRNG.Next(1000000));
         }
         // where the outfit generator stands (the blood draws on the player and on the zombie)
         if (see) out.println("OUTFIT " + OutfitRNG.Next(1000000));
@@ -488,6 +610,10 @@ public class ZombieAiProbe {
             if (ch != null) ch.soundList.clear();
         }
         cell.getZombieList().removeAll(crowdZombies);
+        cell.getZombieList().removeAll(sqZombies);
+        for (IsoZombie a : sqZombies) {
+            if (a.getCurrentSquare() != null) a.getCurrentSquare().getMovingObjects().remove(a);
+        }
         for (IsoZombie a : attackerZombies) {
             if (a.getCurrentSquare() != null) a.getCurrentSquare().getMovingObjects().remove(a);
         }
@@ -496,34 +622,63 @@ public class ZombieAiProbe {
         IsoPlayer.players[0] = null;
         cell.chunkMap[0] = null;
         GameServer.server = true;
+        ActionContextProbe.setOption(SandboxOptions.instance.lore.fenceThumpersRequired, savedFenceThumpers);
+        SandboxOptions.instance.lore.fenceDamageMultiplier.setValue(savedFenceDmgMult);
         for (java.util.Map.Entry<String, Integer> e : saved.entrySet()) {
             ActionContextProbe.setOption(ActionContextProbe.g(SandboxOptions.instance.lore, Character.toLowerCase(e.getKey().charAt(0)) + e.getKey().substring(1)), e.getValue());
         }
     }
 
-    // what a thump can change, put back after the scenario: the object's health, `destroyed` and sprite, and the object
-    // lists of its square and of the square on its other side (broken glass)
-    static Runnable snapshot(IsoCell cell, IsoObject o) throws Exception {
-        Object health = ActionContextProbe.g(o, "health"), destroyed = ActionContextProbe.g(o, "destroyed");
+    // what a thump can change, put back after the scenario: the object's health, `destroyed`, `open`, `locked` and sprite,
+    // and the object lists, sprites, damage and matrices of the affected squares
+    static Runnable snapshot(IsoCell cell, IsoObject o, boolean wide) throws Exception {
+        boolean isDoor = o instanceof zombie.iso.objects.IsoDoor;
+        boolean isWin = o instanceof zombie.iso.objects.IsoWindow;
+        Object health = (isDoor || isWin) ? ActionContextProbe.g(o, "health") : null;
+        Object destroyed = (isDoor || isWin) ? ActionContextProbe.g(o, "destroyed") : null;
         zombie.iso.sprite.IsoSprite sprite = o.getSprite();
-        Object open = o instanceof zombie.iso.objects.IsoWindow ? ActionContextProbe.g(o, "open") : null;
+        Object open = (isDoor || isWin) ? ActionContextProbe.g(o, "open") : null;
+        Object locked = (isDoor || isWin) ? ActionContextProbe.g(o, "locked") : null;
+        Object lockedByKey = isDoor ? ActionContextProbe.g(o, "lockedByKey") : null;
+        Object permaLocked = isWin ? ActionContextProbe.g(o, "permaLocked") : null;
         IsoGridSquare a = o.getSquare();
         java.util.List<IsoGridSquare> squares = new java.util.ArrayList<>();
-        squares.add(a);
-        for (int[] d : new int[][] {{0, -1}, {-1, 0}}) {
-            IsoGridSquare b = cell.getGridSquare(a.getX() + d[0], a.getY() + d[1], a.getZ());
-            if (b != null) squares.add(b);
+        if (wide) {
+            for (int y = a.getY() - 6; y <= a.getY() + 6; y++) {
+                for (int x = a.getX() - 6; x <= a.getX() + 6; x++) {
+                    IsoGridSquare b = cell.getGridSquare(x, y, a.getZ());
+                    if (b != null) squares.add(b);
+                }
+            }
+        } else {
+            squares.add(a);
+            for (int[] d : new int[][] {{0, -1}, {-1, 0}}) {
+                IsoGridSquare b = cell.getGridSquare(a.getX() + d[0], a.getY() + d[1], a.getZ());
+                if (b != null) squares.add(b);
+            }
         }
         java.util.List<java.util.List<IsoObject>> objects = new java.util.ArrayList<>(), special = new java.util.ArrayList<>();
+        java.util.List<java.util.List<zombie.iso.sprite.IsoSprite>> objSprites = new java.util.ArrayList<>();
+        java.util.List<java.util.List<Short>> objDamages = new java.util.ArrayList<>();
         for (IsoGridSquare s : squares) {
-            objects.add(copy(s.getObjects()));
+            java.util.List<IsoObject> objs = copy(s.getObjects());
+            objects.add(objs);
             special.add(copy(s.getSpecialObjects()));
+            java.util.List<zombie.iso.sprite.IsoSprite> sps = new java.util.ArrayList<>();
+            java.util.List<Short> dmgs = new java.util.ArrayList<>();
+            for (IsoObject x : objs) {
+                sps.add(x.getSprite());
+                dmgs.add(x.getDamage());
+            }
+            objSprites.add(sps);
+            objDamages.add(dmgs);
         }
-        // the matrices a removed object recalculates
+        // the matrices a removed/bent object recalculates
         java.util.List<IsoGridSquare> around = new java.util.ArrayList<>();
         java.util.List<Object[]> matrices = new java.util.ArrayList<>();
-        for (int y = a.getY() - 3; y <= a.getY() + 3; y++) {
-            for (int x = a.getX() - 3; x <= a.getX() + 3; x++) {
+        int r = wide ? 4 : 3;
+        for (int y = a.getY() - r; y <= a.getY() + r; y++) {
+            for (int x = a.getX() - r; x <= a.getX() + r; x++) {
                 for (int level = a.getZ() - 1; level <= a.getZ() + 1; level++) {
                     IsoGridSquare s = cell.getGridSquare(x, y, level);
                     if (s == null) continue;
@@ -534,16 +689,24 @@ public class ZombieAiProbe {
         }
         return () -> {
             try {
-                ZombieProbe.set(o, o.getClass(), "health", health);
-                ZombieProbe.set(o, o.getClass(), "destroyed", destroyed);
+                if (health != null) ZombieProbe.set(o, o.getClass(), "health", health);
+                if (destroyed != null) ZombieProbe.set(o, o.getClass(), "destroyed", destroyed);
                 o.sprite = sprite;
-                if (open != null) ZombieProbe.set(o, zombie.iso.objects.IsoWindow.class, "open", open);
+                if (open != null) ZombieProbe.set(o, o.getClass(), "open", open);
+                if (locked != null) ZombieProbe.set(o, o.getClass(), "locked", locked);
+                if (lockedByKey != null) ZombieProbe.set(o, zombie.iso.objects.IsoDoor.class, "lockedByKey", lockedByKey);
+                if (permaLocked != null) ZombieProbe.set(o, zombie.iso.objects.IsoWindow.class, "permaLocked", permaLocked);
                 for (int i = 0; i < squares.size(); i++) {
                     IsoGridSquare s = squares.get(i);
-                    boolean changed = !copy(s.getObjects()).equals(objects.get(i)) || !copy(s.getSpecialObjects()).equals(special.get(i));
+                    java.util.List<IsoObject> origObjs = objects.get(i);
+                    for (int j = 0; j < origObjs.size(); j++) {
+                        origObjs.get(j).sprite = objSprites.get(i).get(j);
+                        origObjs.get(j).setDamage(objDamages.get(i).get(j));
+                    }
+                    boolean changed = wide || !copy(s.getObjects()).equals(origObjs) || !copy(s.getSpecialObjects()).equals(special.get(i));
                     if (changed) {
                         s.getObjects().clear();
-                        for (IsoObject x : objects.get(i)) s.getObjects().add(x);
+                        for (IsoObject x : origObjs) s.getObjects().add(x);
                         s.getSpecialObjects().clear();
                         for (IsoObject x : special.get(i)) s.getSpecialObjects().add(x);
                         s.RecalcProperties();
@@ -561,13 +724,13 @@ public class ZombieAiProbe {
     }
 
     // The harness loads no textures, so `IsoWorldInventoryObject.updateSprite` (a broken door's planks and doorknob on
-    // the floor, in single-player) would throw on the item's null icon. The items a door drops get an empty `Texture`: its
+    // the floor, in single-player) would throw on the item's null icon. The items a door or fence drops get an empty `Texture`: its
     // name is null, so the sprite takes the original's fallback texture name.
     static void itemTextures() throws Exception {
         java.lang.reflect.Field uf = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
         uf.setAccessible(true);
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) uf.get(null);
-        for (String type : new String[] {"UnusableWood", "MetalBar", "SheetMetal", "MetalPipe", "Wire", "Nails", "Screws", "Plank", "Doorknob", "Hinge", "Sheet"}) {
+        for (String type : new String[] {"UnusableWood", "MetalBar", "SheetMetal", "MetalPipe", "Wire", "Nails", "Screws", "Plank", "Doorknob", "Hinge", "Sheet", "NutsBolts", "SteelChunk", "SteelPiece"}) {
             zombie.scripting.objects.Item item = zombie.scripting.ScriptManager.instance.getItem("Base." + type);
             if (item != null && item.normalTexture == null) {
                 item.normalTexture = (zombie.core.textures.Texture) unsafe.allocateInstance(zombie.core.textures.Texture.class);
@@ -686,10 +849,14 @@ public class ZombieAiProbe {
         }
     }
 
-    static String barricadeState(zombie.iso.objects.IsoBarricade b) throws Exception {
+    static String barricadeState(zombie.iso.objects.IsoBarricade b, boolean showMetal) throws Exception {
         int[] h = (int[]) ActionContextProbe.g(b, "plankHealth");
-        return " barricade=" + h[0] + "," + h[1] + "," + h[2] + "," + h[3] + " bsprite=" + (b.getSprite() == null || b.getSprite().getName() == null ? "-" : b.getSprite().getName())
+        String s = " barricade=" + h[0] + "," + h[1] + "," + h[2] + "," + h[3] + " bsprite=" + (b.getSprite() == null || b.getSprite().getName() == null ? "-" : b.getSprite().getName())
             + " bsquare=" + b.getSquare().getX() + "," + b.getSquare().getY() + " bindex=" + b.getObjectIndex();
+        if (showMetal) {
+            s += " bmetal=" + ActionContextProbe.g(b, "metalHealth") + "," + ActionContextProbe.g(b, "metalBarHealth");
+        }
+        return s;
     }
 
     static String objectState(IsoZombie z, IsoObject o) throws Exception {
@@ -700,6 +867,9 @@ public class ZombieAiProbe {
             sb.append("health=").append(w.getHealth()).append(" destroyed=").append(w.isDestroyed()).append(" open=").append(w.IsOpen())
                 .append(" sprite=").append(w.getSprite() == null ? "-" : w.getSprite().getName())
                 .append(" canClimb=").append(w.canClimbThrough(z));
+        } else {
+            sb.append("damage=").append(o.getDamage())
+                .append(" sprite=").append(o.getSprite() == null || o.getSprite().getName() == null ? "-" : o.getSprite().getName());
         }
         sb.append(" index=").append(o.getObjectIndex()).append(" surrounding=").append(z.getSurroundingThumpers());
         sb.append(" thumpTarget=").append(z.getThumpTarget() == null ? "-" : z.getThumpTarget().getClass().getSimpleName())

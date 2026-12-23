@@ -75,13 +75,16 @@ fn is_hoppable_or_window_frame(rd: &SpRead, o: &IsoObject, north: bool) -> bool 
         || direction(F::WindowN, F::WindowW) == Some(north)
 }
 
-/// IsoGridSquare.getHoppableTo(next) -> getEdgeElementTo(next, getHoppableOrWindowFrame): the object on the edge between
-/// the squares (a square's own north and west edges, the south and east ones are the neighbours').
-pub(crate) fn get_hoppable_to<'a>(
-    rd: &'a SpRead,
-    this: &'a IsoGridSquare,
-    next: &'a IsoGridSquare,
-) -> Option<&'a IsoObject> {
+/// IsoGridSquare.getEdgeElementTo(next, pred) returning the matching object's `ThumpTarget`.
+fn get_edge_target_to<P>(
+    rd: &SpRead,
+    this: &IsoGridSquare,
+    next: &IsoGridSquare,
+    pred: P,
+) -> Option<ThumpTarget>
+where
+    P: Fn(&IsoGridSquare, &IsoObject, bool) -> bool,
+{
     #[derive(Clone, Copy)]
     enum Edge {
         North,
@@ -89,16 +92,21 @@ pub(crate) fn get_hoppable_to<'a>(
         South,
         East,
     }
-    let element = |s: &'a IsoGridSquare, edge: Edge| -> Option<&'a IsoObject> {
+    let element = |s: &IsoGridSquare, edge: Edge| -> Option<ThumpTarget> {
         let (sq, north) = match edge {
             Edge::North => (Some(s), true),
             Edge::West => (Some(s), false),
             Edge::South => (square(rd, s.x, s.y + 1, s.z), true),
             Edge::East => (square(rd, s.x + 1, s.y, s.z), false),
         };
-        sq?.objects
-            .iter()
-            .find(|o| is_hoppable_or_window_frame(rd, o, north))
+        let sq = sq?;
+        let index = sq.objects.iter().position(|o| pred(sq, o, north))?;
+        Some(ThumpTarget {
+            x: sq.x,
+            y: sq.y,
+            z: sq.z,
+            index,
+        })
     };
     if (this.x, this.y, this.z) == (next.x, next.y, next.z) {
         return None;
@@ -117,6 +125,41 @@ pub(crate) fn get_hoppable_to<'a>(
         }
     }
     found
+}
+
+/// IsoGridSquare.getHoppableTo(next) returning the object's `ThumpTarget`.
+pub(crate) fn get_hoppable_to_target(
+    rd: &SpRead,
+    this: &IsoGridSquare,
+    next: &IsoGridSquare,
+) -> Option<ThumpTarget> {
+    get_edge_target_to(rd, this, next, |_, o, north| {
+        is_hoppable_or_window_frame(rd, o, north)
+    })
+}
+
+/// IsoGridSquare.getBendableTo(next) returning the unbent bendable fence's `ThumpTarget`.
+pub(crate) fn get_bendable_to_target(
+    rd: &SpRead,
+    this: &IsoGridSquare,
+    next: &IsoGridSquare,
+) -> Option<ThumpTarget> {
+    let bent = rd.world.bent_fences.as_ref()?;
+    let g = Sq(rd.squares);
+    get_edge_target_to(rd, this, next, |sq, o, north| {
+        bent.is_unbent_object_facing(&rd.world.sprites, &g, sq, o, north)
+    })
+}
+
+/// IsoGridSquare.getHoppableTo(next) -> getEdgeElementTo(next, getHoppableOrWindowFrame): the object on the edge between
+/// the squares (a square's own north and west edges, the south and east ones are the neighbours').
+pub(crate) fn get_hoppable_to<'a>(
+    rd: &'a SpRead,
+    this: &'a IsoGridSquare,
+    next: &'a IsoGridSquare,
+) -> Option<&'a IsoObject> {
+    let t = get_hoppable_to_target(rd, this, next)?;
+    square(rd, t.x, t.y, t.z)?.objects.get(t.index)
 }
 
 /// IsoGridSquare.hasNonHoppableWall(isNorth)
@@ -237,6 +280,7 @@ impl IsoZombie {
     /// state without a transition on it loses it).
     pub(crate) fn climb_over_fence(
         &mut self,
+        world: &mut ZombieWorld,
         rd: &SpRead,
         dir: IsoDirections,
     ) -> Result<(), String> {
@@ -268,18 +312,50 @@ impl IsoZombie {
         }
         // BentFences.checkDamageHoppableFence: enabled and the hoppable object between them is bendable
         if rd.world.fence_thumpers_required >= 1 {
-            if let Some(h) = get_hoppable_to(rd, current, opposite) {
-                if rd.world.is_bendable_name(h) {
-                    return Err(
-                        "BentFences.checkDamageHoppableFence: a bendable fence is not ported"
-                            .into(),
-                    );
+            if let Some(hop) = get_hoppable_to_target(rd, current, opposite) {
+                if let (Some(bent), Some(broken)) =
+                    (&rd.world.bent_fences, &rd.world.broken_fences)
+                {
+                    let dropped: &[(String, Option<i32>)] = rd
+                        .world
+                        .dropped_items
+                        .as_deref()
+                        .map_or(&[], Vec::as_slice);
+                    let mut overlay = super::iso_zombie_thump::OverlaySquares::new(rd.squares);
+                    let mut ctx = crate::zombie::iso::broken_fences::FenceContext {
+                        sm: &rd.world.sprites,
+                        alias: &rd.world.alias,
+                        dropped_items: dropped,
+                        game_sounds: rd.world.game_sounds.as_ref(),
+                        server: false,
+                        rand: &mut world.rand,
+                        log: None,
+                    };
+                    bent.check_damage_hoppable_fence(
+                        &mut overlay,
+                        hop.x,
+                        hop.y,
+                        hop.z,
+                        hop.index,
+                        rd.world.bent_fence_config(),
+                        |qx, qy, qz| self.zombie_count_at(rd, qx, qy, qz),
+                        broken,
+                        &mut ctx,
+                    )?;
+                    overlay.push_edits(&rd.world.thump);
+                } else if let Some(h) = get_hoppable_to(rd, current, opposite) {
+                    if rd.world.is_bendable_name(h) {
+                        return Err(
+                            "BentFences.checkDamageHoppableFence: BentFences/BrokenFences not loaded"
+                                .into(),
+                        );
+                    }
                 }
             }
         }
-        if self.speed_type == 1 {
-            return Err("ClimbOverFenceState: a sprinter's vault is not ported".into());
-        }
+        // Note: in Java 42.21.0, `IsoGameCharacter.isRunning()` reads `IsoGameCharacter.running` (private), which is
+        // never set on `IsoZombie` (`IsoZombie.running` is a separate shadowing field), so `RUN` and `SPRINT` are
+        // always `false` for zombies (including sprinters, `speedType == 1`).
         self.sp.climb.fence = Some(FenceParams {
             start: (x, y),
             z,
@@ -731,9 +807,19 @@ impl IsoZombie {
             && p.zombie_on_floor
             && self.has_broken_glass_at(rd, p.opposite.0, p.opposite.1, p.z)
         {
-            return Err(
-                "ClimbThroughWindowState.execute: blood from the broken glass (not ported)".into(),
-            );
+            // ClimbThroughWindowState.java:107-118: 5x Head (8), 4x Neck (9), 3x Torso_Upper (6)
+            for (part, count) in [(8usize, 5), (9, 4), (6, 3)] {
+                for _ in 0..count {
+                    self.add_blood(
+                        &mut world.outfit_rng,
+                        rd.world.clothing_degradation,
+                        Some(part),
+                        true,
+                        true,
+                        true,
+                    );
+                }
+            }
         }
         self.on_floor = p.zombie_on_floor;
         self.sp.knocked_down = p.zombie_on_floor;

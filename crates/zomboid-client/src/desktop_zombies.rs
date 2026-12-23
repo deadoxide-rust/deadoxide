@@ -510,7 +510,7 @@ mod tests {
                 loaded_chunks:st.chunks.iter().map(|c|(c.wx,c.wy)).collect(),alias:Rc::new(st.world.alias.clone()),sprites:Rc::new(st.world.sprites.clone()),
                 zombie_object_id:1,game_sounds:Some(Rc::new(st.world.scripts.game_sounds.clone())),blood_level:3,corpses:Default::default(),
                 thump:Default::default(),thump_no_chasing:false,trigger_house_alarm:false,zombies_fence_lunge:true,
-                fence_thumpers_required:3,bent_fence_tiles:Some(Rc::new(Default::default())),crowd:Default::default(),attackers:Vec::new(),dropped_items:None})};
+                fence_thumpers_required:3,fence_damage_multiplier:1.0,broken_fences:None,bent_fences:None,bent_fence_tiles:Some(Rc::new(Default::default())),crowd:Default::default(),square_zombies:Default::default(),attackers:Vec::new(),dropped_items:None})};
         let mut marker = Zombie::new(8280.5,11670.5,0,0.);
         let mut actor = prepare_live_actor(&mut world,st,&marker,0)?;
         actor.enable_live_pathfinding();

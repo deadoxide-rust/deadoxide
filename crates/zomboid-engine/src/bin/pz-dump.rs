@@ -191,6 +191,7 @@ fn main() {
         | Some("zombiecrawlmove")
         | Some("zombiethump")
         | Some("zombieclimb")
+        | Some("zombieobstacles")
         | Some("zombieattack")
         | Some("zombieattackx")
             if a.len() >= 4 =>
@@ -11250,15 +11251,30 @@ pub fn zombieai(root: &Path, scenarios: &[String]) -> Result<String, String> {
     // the scripts, only when a scenario hits the zombie with a weapon of them, thumps, or stands on its own chunks (the
     // climbs play sounds)
     let scripts = if scenarios.iter().any(|s| {
-        s.contains(":hit") || s.contains(":thump=") || s.contains(":chunks=") || s.contains(":see=")
+        s.contains(":hit")
+            || s.contains(":thump=")
+            || s.contains(":thumpobj=")
+            || s.contains(":chunks=")
+            || s.contains(":see=")
+            || s.contains(":cognition=")
+            || s.contains(":metal=")
+            || s.contains(":glass=")
+            || s.contains(":fencethumpers=")
     }) {
         Some(zomboid_engine::zombie::scripting::script_manager::ScriptManager::load(root)?)
     } else {
         None
     };
+    // Load BrokenFences + BentFences tables from Lua when scripts/fences are needed.
+    let (broken_fences, bent_fences) = if scripts.is_some() {
+        let (bk, bf) = load_broken_and_bent_fences(root)?;
+        (Some(std::rc::Rc::new(bk)), Some(std::rc::Rc::new(bf)))
+    } else {
+        (None, None)
+    };
     // `ZomboidGlobals`, only when a scenario has a player whose body a bite damages
     let damage_assets = std::rc::Rc::new(damage_assets_of(root, scenarios)?);
-    let globals = if scenarios.iter().any(|s| s.contains(":see=")) {
+    let globals = if scripts.is_some() || scenarios.iter().any(|s| s.contains(":see=")) {
         Some(zomboid_globals(root)?)
     } else {
         None
@@ -11283,12 +11299,65 @@ pub fn zombieai(root: &Path, scenarios: &[String]) -> Result<String, String> {
                 &sprites,
                 scripts.as_ref(),
                 &bent_fence_tiles,
+                broken_fences.as_ref(),
+                bent_fences.as_ref(),
                 globals.as_ref(),
                 &damage_assets,
             )?;
         }
     }
     Ok(sb)
+}
+
+/// Load `BrokenFences` and `BentFences` from the game's original Lua definitions.
+fn load_broken_and_bent_fences(
+    root: &Path,
+) -> Result<
+    (
+        zomboid_engine::zombie::iso::broken_fences::BrokenFences,
+        zomboid_engine::zombie::iso::bent_fences::BentFences,
+    ),
+    String,
+> {
+    use zomboid_engine::se::krka::kahlua::vm::object::Object;
+    use zomboid_engine::zombie::lua::exposed_methods::singleton;
+    use zomboid_engine::zombie::lua::exposed_world::{BentFencesObject, BrokenFencesObject};
+    use zomboid_engine::zombie::lua::exposer::class_named;
+    use zomboid_engine::zombie::lua::lua_manager::{run_lua, LuaManager};
+    let mut lm = LuaManager::init(root).map_err(|e| format!("LuaManager::init: {e:?}"))?;
+    for rel in [
+        "media/lua/server/Items/BrokenFences.lua",
+        "media/lua/server/Items/BentFences.lua",
+    ] {
+        let abs = root.join(rel).to_string_lossy().into_owned();
+        run_lua(&lm.loader, &lm.platform, &lm.env, &mut lm.thread, &abs)
+            .map_err(|e| format!("run_lua {rel}: {e:?}"))?;
+    }
+    let broken = {
+        let obj = singleton(&lm.statics, class_named("zombie.iso.BrokenFences"));
+        let Object::Userdata(u) = obj else {
+            return Err("missing BrokenFences singleton".into());
+        };
+        let bfo = u
+            .as_any()
+            .downcast_ref::<BrokenFencesObject>()
+            .ok_or("BrokenFences downcast failed")?;
+        let cloned = bfo.0.borrow().clone();
+        cloned
+    };
+    let bent = {
+        let obj = singleton(&lm.statics, class_named("zombie.iso.BentFences"));
+        let Object::Userdata(u) = obj else {
+            return Err("missing BentFences singleton".into());
+        };
+        let bfo = u
+            .as_any()
+            .downcast_ref::<BentFencesObject>()
+            .ok_or("BentFences downcast failed")?;
+        let cloned = bfo.0.borrow().clone();
+        cloned
+    };
+    Ok((broken, bent))
 }
 
 /// The quoted names of `media/lua/server/Items/BentFences.lua`.
@@ -11333,6 +11402,8 @@ fn zombie_ai_scenario(
     >,
     scripts: Option<&zomboid_engine::zombie::scripting::script_manager::ScriptManager>,
     bent_fence_tiles: &std::rc::Rc<std::collections::HashSet<String>>,
+    broken_fences: Option<&std::rc::Rc<zomboid_engine::zombie::iso::broken_fences::BrokenFences>>,
+    bent_fences: Option<&std::rc::Rc<zomboid_engine::zombie::iso::bent_fences::BentFences>>,
     globals: Option<&zomboid_engine::zombie::zomboid_globals::ZomboidGlobals>,
     damage_assets: &std::rc::Rc<
         std::collections::HashMap<
@@ -11350,7 +11421,7 @@ fn zombie_ai_scenario(
         PlayerStandIn, SinglePlayerWorld, SpRead,
     };
     use zomboid_engine::zombie::characters::iso_zombie_thump::{
-        add_barricade, SquaresMut, ThumpTarget, DOOR_DROPS,
+        add_barricade, add_metal_barricade, SquaresMut, ThumpTarget, DOOR_DROPS, FENCE_DROPS,
     };
     use zomboid_engine::zombie::core::skinnedmodel::population::outfit_rng::OutfitRng;
 
@@ -11406,10 +11477,15 @@ fn zombie_ai_scenario(
     // target is set to the door or window of the square (x, y, 0), as a collision with it would set it
     let mut at = (8280.5f32, 11670.5f32);
     let mut thump = None;
+    let mut thump_obj = None;
     // `strength=<n>`: ZombieLore.Strength; `crowd=<n>,<x>,<y>`: n zombies standing at (x, y) in the cell's zombie list
     let mut strength = None;
     let mut speed = None;
+    let mut cognition = None;
+    let mut fence_thumpers = None;
+    let mut fence_dmg_mult = None;
     let mut crowd = Vec::new();
+    let mut square_zombies: Vec<(i32, i32, i32)> = Vec::new();
     let mut attackers = Vec::new();
     // `walk=<tick>,<x>,<y>`: before that tick the zombie goes to a sound on square (x, y) in a straight walk: the path
     // finder's turn the line to it would ask for is forced off, the same way on both sides
@@ -11418,6 +11494,12 @@ fn zombie_ai_scenario(
     let mut bumps = std::collections::HashMap::<i32, String>::new();
     // `open=1`: the thump= window is open before the first tick
     let mut open = false;
+    // `lock=<0|1>`: force locked state on the thump= door or window before tick 1
+    let mut lock_override = None;
+    // `objdmg=<d>`: force `damage` on the `thumpobj=` fence before tick 1
+    let mut obj_dmg = None;
+    // `glass=1`: place broken glass on the opposite square of the `thump=` window before tick 1
+    let mut glass = false;
     // `see=1`: the player could see the squares, the zombie has seen its target for a second before every tick, the
     // weather is fixed and the player is printed; `hurt=<h>`: its body parts' health; `corpse=<x>,<y>[,<n>]`: another
     // player's corpse with n zombies already eating it, the zombie's wait before it searches for corpses over
@@ -11428,6 +11510,8 @@ fn zombie_ai_scenario(
     let mut moves: Vec<(i32, f32, f32)> = Vec::new();
     // `barricade=<planks>,<opposite>[,<health>]`: planks on the thumped object's square (0) or the opposite one (1)
     let mut barricade = None;
+    // `metal=<1|2>,<opposite>[,<health>]`: sheet metal (1) or metal bars (2) on the thumped object
+    let mut metal_barricade = None;
     for field in &p[6..] {
         let (key, value) = field
             .split_once('=')
@@ -11446,6 +11530,7 @@ fn zombie_ai_scenario(
         match key {
             "at" => at = (float(0)?, float(1)?),
             "thump" => thump = Some((int(0)?, int(1)?, int(2)?)),
+            "thumpobj" => thump_obj = Some((int(0)?, int(1)?, int(2)?)),
             "walk" => walk = Some((int(0)?, int(1)?, int(2)?)),
             "bump" => {
                 let v: Vec<&str> = value.split(',').collect();
@@ -11460,6 +11545,9 @@ fn zombie_ai_scenario(
                 }
             }
             "open" => open = true,
+            "lock" => lock_override = Some(int(0)? != 0),
+            "objdmg" => obj_dmg = Some(int(0)? as i16),
+            "glass" => glass = true,
             "see" => see = true,
             "hurt" => hurt = Some(float(0)?),
             "corpse" => {
@@ -11475,11 +11563,23 @@ fn zombie_ai_scenario(
                 let health = if v.len() > 2 { Some(int(2)?) } else { None };
                 barricade = Some((int(0)?, int(1)?, health));
             }
+            "metal" => {
+                let health = if v.len() > 2 { Some(int(2)?) } else { None };
+                metal_barricade = Some((int(0)?, int(1)?, health));
+            }
             "strength" => strength = Some(int(0)?),
             "speed" => speed = Some(int(0)?),
+            "cognition" => cognition = Some(int(0)?),
+            "fencethumpers" => fence_thumpers = Some(int(0)?),
+            "fencedmg" => fence_dmg_mult = Some(float(0)?),
             // read by `zombie_block`: the scenario's own chunks
             "chunks" => {}
-            "crowd" => crowd = vec![(float(1)?, float(2)?); int(0)? as usize],
+            "crowd" => crowd.extend(std::iter::repeat_n((float(1)?, float(2)?), int(0)? as usize)),
+            "sqzombies" => {
+                let (cnt, sx, sy) = (int(0)? as usize, int(1)?, int(2)?);
+                square_zombies.extend(std::iter::repeat_n((sx, sy, 0), cnt));
+                crowd.extend(std::iter::repeat_n((sx as f32 + 0.5, sy as f32 + 0.5), cnt));
+            }
             "attackers" => attackers = vec![(float(1)?, float(2)?); int(0)? as usize],
             _ => return Err(format!("{spec}: unknown field {field}")),
         }
@@ -11519,18 +11619,19 @@ fn zombie_ai_scenario(
             .ok_or_else(|| format!("{spec}: no item {hit_weapon_name}"))?;
         Some(HitWeapon::from_item(item)?)
     };
-    let overrides = match (strength, speed) {
-        (None, None) => None,
-        (s, v) => Some(
-            [
-                s.map(|s| format!("Strength={s}")),
-                v.map(|v| format!("Speed={v}")),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(","),
-        ),
+    let override_parts: Vec<String> = [
+        strength.map(|s| format!("Strength={s}")),
+        speed.map(|v| format!("Speed={v}")),
+        cognition.map(|c| format!("Cognition={c}")),
+        fence_thumpers.map(|f| format!("FenceThumpersRequired={f}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let overrides = if override_parts.is_empty() {
+        None
+    } else {
+        Some(override_parts.join(","))
     };
     let sandbox = zombie_sandbox(overrides.as_deref())?;
     let lore = Lore::from_sandbox(&sandbox)?;
@@ -11538,7 +11639,10 @@ fn zombie_ai_scenario(
         let list = m
             .items
             .iter()
-            .filter(|i| DOOR_DROPS.contains(&i.full_name().as_str()))
+            .filter(|i| {
+                DOOR_DROPS.contains(&i.full_name().as_str())
+                    || FENCE_DROPS.contains(&i.full_name().as_str())
+            })
             .map(|i| (i.full_name(), item_model_index_count(i)))
             .collect();
         std::rc::Rc::new(list)
@@ -11554,13 +11658,13 @@ fn zombie_ai_scenario(
         })
         .collect();
     let mut combat = match (see, globals) {
-        (true, Some(globals)) => Some(Box::new(zombie_player(
+        (_, Some(globals)) => Some(Box::new(zombie_player(
             globals,
             zombie_sandbox(overrides.as_deref())?,
             hurt,
         )?)),
         (true, None) => return Err(format!("{spec}: see= needs the globals")),
-        (false, _) => None,
+        (false, None) => None,
     };
     // the scenario's own squares: a thumped door or window changes them
     let mut chunks = chunks.to_vec();
@@ -11599,11 +11703,20 @@ fn zombie_ai_scenario(
         thump_no_chasing: bool_option("ZombieLore.ThumpNoChasing")?,
         trigger_house_alarm: bool_option("ZombieLore.TriggerHouseAlarm")?,
         crowd: crowd.into(),
+        square_zombies: square_zombies.into(),
         attackers,
         zombies_fence_lunge: bool_option("ZombieLore.ZombiesFenceLunge")?,
         fence_thumpers_required: sandbox
             .get_int("ZombieLore.FenceThumpersRequired")
             .ok_or("zombieai: the sandbox has no ZombieLore.FenceThumpersRequired")?,
+        fence_damage_multiplier: fence_dmg_mult.unwrap_or_else(|| {
+            match sandbox.get("ZombieLore.FenceDamageMultiplier") {
+                Some(zomboid_engine::zombie::sandbox_options::Value::Double(d)) => *d as f32,
+                _ => 1.0,
+            }
+        }),
+        broken_fences: broken_fences.cloned(),
+        bent_fences: bent_fences.cloned(),
         bent_fence_tiles: Some(bent_fence_tiles.clone()),
         dropped_items,
     };
@@ -11623,8 +11736,10 @@ fn zombie_ai_scenario(
     };
     let _ = writeln!(sb, "SCENARIO {spec}");
     anim_options_line(sb);
-    if let Some(c) = combat.as_deref_mut() {
-        zombie_player_line(sb, c)?;
+    if see {
+        if let Some(c) = combat.as_deref_mut() {
+            zombie_player_line(sb, c)?;
+        }
     }
     world.player_combat = combat.take();
     let mut z = IsoZombie::new(&mut world)?;
@@ -11645,6 +11760,7 @@ fn zombie_ai_scenario(
     // `z.setCurrent(cell.getGridSquare((int) x, (int) y, 0))`
     z.sp.current = Some((at.0 as i32, at.1 as i32, 0));
     let mut thump_target = None;
+    let mut thump_is_obj = false;
     if let Some((_, x, y)) = thump {
         let sq = grid
             .get_grid_square(x, y, 0)
@@ -11658,6 +11774,36 @@ fn zombie_ai_scenario(
             })
             .ok_or_else(|| format!("{spec}: no door or window on {x},{y}"))?;
         thump_target = Some(ThumpTarget { x, y, z: 0, index });
+        let _ = writeln!(
+            sb,
+            "OBJECT {} {x},{y} strength={} cognition={}",
+            object.kind.class_name(),
+            z.strength,
+            z.cognition
+        );
+    } else if let Some((_, x, y)) = thump_obj {
+        let sq = grid
+            .get_grid_square(x, y, 0)
+            .ok_or_else(|| format!("{spec}: no square {x},{y}"))?;
+        let g = zomboid_engine::zombie::characters::iso_zombie_sp::Sq(&grid);
+        let (index, object) = sq
+            .objects
+            .iter()
+            .enumerate()
+            .find(|(_, o)| {
+                matches!(o.kind, ObjectKind::IsoObject)
+                    && (spw
+                        .broken_fences
+                        .as_ref()
+                        .is_some_and(|bf| bf.is_breakable_object(o, &spw.sprites))
+                        || spw
+                            .bent_fences
+                            .as_ref()
+                            .is_some_and(|bf| bf.is_unbent_object(&spw.sprites, &g, sq, o)))
+            })
+            .ok_or_else(|| format!("{spec}: no breakable/bendable fence on {x},{y}"))?;
+        thump_target = Some(ThumpTarget { x, y, z: 0, index });
+        thump_is_obj = true;
         let _ = writeln!(
             sb,
             "OBJECT {} {x},{y} strength={} cognition={}",
@@ -11680,9 +11826,82 @@ fn zombie_ai_scenario(
             _ => return Err(format!("{spec}: open= needs a window")),
         }
     }
+    if let Some(lk) = lock_override {
+        let t = thump_target.ok_or_else(|| format!("{spec}: lock= needs thump="))?;
+        let mut squares = ZombieChunks(&mut chunks);
+        let object = squares
+            .get_grid_square_mut(t.x, t.y, t.z)
+            .and_then(|s| s.objects.get_mut(t.index));
+        match object.map(|o| &mut o.kind) {
+            Some(ObjectKind::IsoDoor(d)) => {
+                d.locked = lk;
+                if !lk {
+                    d.locked_by_key = false;
+                }
+            }
+            Some(ObjectKind::IsoWindow(w)) => {
+                w.locked = lk;
+                if !lk {
+                    w.perma_locked = false;
+                }
+            }
+            _ => return Err(format!("{spec}: lock= needs a door or window")),
+        }
+    }
+    if let Some(d) = obj_dmg {
+        let t = thump_target.ok_or_else(|| format!("{spec}: objdmg= needs thumpobj="))?;
+        let mut squares = ZombieChunks(&mut chunks);
+        if let Some(o) = squares
+            .get_grid_square_mut(t.x, t.y, t.z)
+            .and_then(|s| s.objects.get_mut(t.index))
+        {
+            o.damage = d;
+        }
+    }
+    if glass {
+        let t = thump_target.ok_or_else(|| format!("{spec}: glass= needs thump="))?;
+        let mut squares = ZombieChunks(&mut chunks);
+        let north = match squares
+            .get_grid_square(t.x, t.y, t.z)
+            .and_then(|s| s.objects.get(t.index))
+            .map(|o| &o.kind)
+        {
+            Some(ObjectKind::IsoWindow(w)) => w.north,
+            _ => return Err(format!("{spec}: glass= needs a window")),
+        };
+        let (gx, gy) = if north {
+            if at.1 >= t.y as f32 {
+                (t.x, t.y - 1)
+            } else {
+                (t.x, t.y)
+            }
+        } else if at.0 >= t.x as f32 {
+            (t.x - 1, t.y)
+        } else {
+            (t.x, t.y)
+        };
+        let spr = spw
+            .sprites
+            .named_map
+            .get("brokenglass_1_0")
+            .copied()
+            .ok_or("glass=: missing brokenglass_1_0")?;
+        if let Some(sq) = squares.get_grid_square_mut(gx, gy, t.z) {
+            // IsoBrokenGlass(cell) constructor draws Rand.Next(4) to pick brokenglass_1_<n>.
+            let _ = world.rand.next(4);
+            let mut o = zomboid_engine::zombie::iso::iso_object::IsoObject::new(
+                ObjectKind::IsoBrokenGlass,
+                Some(spr),
+            );
+            o.special = true;
+            sq.objects.push(o);
+            sq.recalc_properties(&spw.sprites);
+        }
+    }
     let mut prev = world.rand.id();
     let mut corpses_printed = 0;
     let mut barricade_target = None;
+    let show_metal_barricade = metal_barricade.is_some();
     if let Some(b) = spw.bodies.first() {
         z.check_for_corpse_timer = 0.0;
         let _ = writeln!(
@@ -11704,6 +11923,17 @@ fn zombie_ai_scenario(
             t,
             opposite == 1,
             planks as usize,
+            health,
+        )?);
+    }
+    if let (Some((kind, opposite, health)), Some(t)) = (metal_barricade, thump_target) {
+        barricade_target = Some(add_metal_barricade(
+            &mut ZombieChunks(&mut chunks),
+            &spw.sprites,
+            &spw.alias,
+            t,
+            opposite == 1,
+            kind == 2,
             health,
         )?);
     }
@@ -11737,7 +11967,9 @@ fn zombie_ai_scenario(
                 z.sp.hit_reaction
             );
         }
-        if thump.is_some_and(|t| t.0 as usize == n) {
+        if thump.is_some_and(|t| t.0 as usize == n)
+            || thump_obj.is_some_and(|t| t.0 as usize == n)
+        {
             z.sp.thump.target.set(thump_target);
         }
         if let Some(kind) = bumps.get(&(n as i32)) {
@@ -11821,16 +12053,18 @@ fn zombie_ai_scenario(
         );
         prev = draws;
         // the player and what the zombie eats, printed when they change
-        if let Some(c) = world.player_combat.as_deref_mut() {
-            let line = player_state_line(&z, c, &spw.bodies)?;
-            if line != last_player {
-                let _ = writeln!(sb, "PL T {n} {line}");
-                last_player = line;
+        if see {
+            if let Some(c) = world.player_combat.as_deref_mut() {
+                let line = player_state_line(&z, c, &spw.bodies)?;
+                if line != last_player {
+                    let _ = writeln!(sb, "PL T {n} {line}");
+                    last_player = line;
+                }
             }
         }
         // the thumped object and the zombie's thump fields, printed when they change
         if let Some(t) = thump_target {
-            let line = object_state_line(&z, &rd, t, barricade_target)?;
+            let line = object_state_line(&z, &rd, t, barricade_target, show_metal_barricade)?;
             if line != last_object {
                 let _ = writeln!(sb, "OBJ T {n} {line}");
                 last_object = line;
@@ -11845,7 +12079,7 @@ fn zombie_ai_scenario(
         }
     }
     // a thump scenario ends with the squares around the object
-    if let Some((_, tx, ty)) = thump {
+    if let Some((_, tx, ty)) = thump.or(thump_obj) {
         let grid = ZombieGrid::new(&chunks);
         for y in ty - 2..=ty + 2 {
             for x in tx - 2..=tx + 2 {
@@ -11862,8 +12096,35 @@ fn zombie_ai_scenario(
                     "SQ {x},{y} c={:x} p={:x} v={:x}{objects}",
                     s.collide_matrix, s.path_matrix, s.vision_matrix
                 );
+                if thump_is_obj {
+                    let sprs: String = s
+                        .objects
+                        .iter()
+                        .map(|o| {
+                            format!(
+                                " {}",
+                                o.sprite
+                                    .and_then(|r| spw.sprites.sprite(r).name.as_deref())
+                                    .unwrap_or("-")
+                            )
+                        })
+                        .collect();
+                    let _ = writeln!(sb, "SQS {x},{y}{sprs}");
+                }
             }
         }
+    }
+    if glass && !see {
+        let mut zb = String::from("ZBLOOD");
+        for i in 0..18usize {
+            let _ = write!(
+                zb,
+                " {}",
+                (z.character.human_visual.get_blood(i) * 255.0).round() as i32
+            );
+        }
+        let _ = writeln!(sb, "{zb}");
+        let _ = writeln!(sb, "OUTFIT {}", world.outfit_rng.next(1_000_000));
     }
     // where the outfit generator stands (the blood draws on the player and on the zombie)
     if see {
@@ -11930,8 +12191,12 @@ pub fn zombiesense(root: &Path) -> Result<String, String> {
         trigger_house_alarm: false,
         zombies_fence_lunge: true,
         fence_thumpers_required: 3,
+        fence_damage_multiplier: 1.0,
+        broken_fences: None,
+        bent_fences: None,
         bent_fence_tiles: Some(bent_fence_tiles.clone()),
         crowd: Default::default(),
+        square_zombies: Default::default(),
         attackers: Vec::new(),
         dropped_items: None,
     };
@@ -13517,15 +13782,18 @@ fn apply_square_edits(
     Ok(())
 }
 
-/// The `OBJ` line of `tests/original_probe/ZombieAiProbe.java`: the thumped door or window and the zombie's thump fields.
+/// The `OBJ` line of `tests/original_probe/ZombieAiProbe.java`: the thumped door, window or fence and the zombie's thump fields.
 fn object_state_line(
     z: &zomboid_engine::zombie::characters::iso_zombie::IsoZombie,
     rd: &zomboid_engine::zombie::characters::iso_zombie_sp::SpRead,
     t: zomboid_engine::zombie::characters::iso_zombie_thump::ThumpTarget,
     barricade: Option<zomboid_engine::zombie::characters::iso_zombie_thump::ThumpTarget>,
+    show_metal_barricade: bool,
 ) -> Result<String, String> {
     use zomboid_engine::java::float_to_string as fl;
-    use zomboid_engine::zombie::characters::iso_zombie_thump::{barricade_planks, thumped_state};
+    use zomboid_engine::zombie::characters::iso_zombie_thump::{
+        barricade_state_full, fence_object_state, thumped_state,
+    };
     let square = rd
         .squares
         .get_grid_square(t.x, t.y, t.z)
@@ -13533,29 +13801,55 @@ fn object_state_line(
     let thump = rd.world.thump.borrow();
     let (object, index) = match thump.removed_object(t) {
         Some(o) => (o.clone(), -1),
-        None => (
-            square.objects.get(t.index).ok_or("OBJ: no object")?.clone(),
-            t.index as i32,
-        ),
+        None => match square.objects.get(t.index) {
+            Some(o) => (o.clone(), t.index as i32),
+            None => (
+                zomboid_engine::zombie::iso::iso_object::IsoObject::new(
+                    ObjectKind::IsoObject,
+                    None,
+                ),
+                -1,
+            ),
+        },
     };
     drop(thump);
-    let state = thumped_state(rd, t)?;
-    let mut line = format!("health={} destroyed={}", state.health, state.destroyed);
-    match &object.kind {
-        ObjectKind::IsoDoor(d) => line.push_str(&format!(" open={}", d.open)),
+    let mut line = match &object.kind {
+        ObjectKind::IsoDoor(d) => {
+            let state = thumped_state(rd, t)?;
+            format!(
+                "health={} destroyed={} open={}",
+                state.health,
+                state.destroyed,
+                d.open || state.open
+            )
+        }
         ObjectKind::IsoWindow(w) => {
+            let state = thumped_state(rd, t)?;
             let name = object
                 .sprite
                 .and_then(|s| rd.world.sprites.sprite(s).name.clone());
-            line.push_str(&format!(
-                " open={} sprite={} canClimb={}",
-                w.open,
+            format!(
+                "health={} destroyed={} open={} sprite={} canClimb={}",
+                state.health,
+                state.destroyed,
+                w.open || state.open,
                 name.as_deref().unwrap_or("-"),
                 z.can_climb_through_window(rd, t)?
-            ));
+            )
         }
-        _ => return Err("OBJ: not a door or window".into()),
-    }
+        ObjectKind::IsoObject => {
+            let dmg = if index == -1 {
+                0
+            } else {
+                fence_object_state(rd, t)?.0
+            };
+            let name = object
+                .sprite
+                .and_then(|s| rd.world.sprites.sprite(s).name.clone());
+            format!("damage={} sprite={}", dmg, name.as_deref().unwrap_or("-"))
+        }
+        _ => return Err("OBJ: unsupported object".into()),
+    };
     let target = match z.sp.thump.target.get() {
         None => "-",
         Some(o) => rd
@@ -13573,7 +13867,8 @@ fn object_state_line(
         fl(z.sp.thump.condition)
     ));
     if let Some(b) = barricade {
-        let h = barricade_planks(rd, b)?;
+        let bs = barricade_state_full(rd, b)?;
+        let h = bs.plank_health;
         let thump = rd.world.thump.borrow();
         let (object, index) = match thump.removed_object(b) {
             Some(o) => (o, -1),
@@ -13598,6 +13893,12 @@ fn object_state_line(
             b.x,
             b.y
         ));
+        if show_metal_barricade {
+            line.push_str(&format!(
+                " bmetal={},{}",
+                bs.metal_health, bs.metal_bar_health
+            ));
+        }
     }
     Ok(line)
 }

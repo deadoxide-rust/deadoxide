@@ -137,7 +137,7 @@ pub struct Tile {
 }
 
 /// zombie.iso.BrokenFences (one instance: BrokenFences.getInstance()).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct BrokenFences {
     /// THashMaps in the original: their order is not observable through the class.
     pub unbroken_map: HashMap<String, Rc<RefCell<Tile>>>,

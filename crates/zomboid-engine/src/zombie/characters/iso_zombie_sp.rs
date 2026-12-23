@@ -182,17 +182,23 @@ pub struct SinglePlayerWorld {
     /// `SandboxOptions.instance.lore.thumpNoChasing` and `triggerHouseAlarm`
     pub thump_no_chasing: bool,
     pub trigger_house_alarm: bool,
-    /// `SandboxOptions.instance.lore.zombiesFenceLunge` and `fenceThumpersRequired`
+    /// `SandboxOptions.instance.lore.zombiesFenceLunge`, `fenceThumpersRequired` and `fenceDamageMultiplier`
     pub zombies_fence_lunge: bool,
     pub fence_thumpers_required: i32,
+    pub fence_damage_multiplier: f32,
+    /// `BrokenFences` and `BentFences` loaded from `BrokenFences.lua` and `BentFences.lua` (`None`: not loaded)
+    pub broken_fences: Option<Rc<crate::zombie::iso::broken_fences::BrokenFences>>,
+    pub bent_fences: Option<Rc<crate::zombie::iso::bent_fences::BentFences>>,
     /// every tile name `media/lua/server/Items/BentFences.lua` names (`None`: not read, every fence counts as bendable)
     pub bent_fence_tiles: Option<Rc<std::collections::HashSet<String>>>,
     /// the positions of the other zombies of the cell's zombie list that stand by (`getSurroundingThumpers` counts them)
     pub crowd: CrowdPositions,
+    /// extra zombies occupying squares in `sq.movingObjects` (`IsoGridSquare.getZombieCount` for `BentFences.getThumpData`)
+    pub square_zombies: Rc<[(i32, i32, i32)]>,
     /// Extra attacking zombies for the headless combat probe.
     pub attackers: Vec<(f32, f32)>,
-    /// the item scripts a broken door drops, each with its `modelIndex` list size (`None`: the item scripts are not
-    /// loaded and a door cannot break)
+    /// the item scripts a broken door or fence drops, each with its `modelIndex` list size (`None`: the item scripts are not
+    /// loaded and a door/fence cannot drop items)
     pub dropped_items: Option<Rc<super::iso_zombie_thump::DroppedItems>>,
 }
 
@@ -206,9 +212,20 @@ impl SinglePlayerWorld {
         else {
             return false;
         };
+        if let Some(bf) = &self.bent_fences {
+            return bf.fence_map.contains_key(name);
+        }
         self.bent_fence_tiles
             .as_ref()
             .is_none_or(|t| t.contains(name))
+    }
+
+    /// `BentFences` configuration from sandbox options.
+    pub(crate) fn bent_fence_config(&self) -> crate::zombie::iso::bent_fences::BentFenceConfig {
+        crate::zombie::iso::bent_fences::BentFenceConfig {
+            fence_thumpers_required: self.fence_thumpers_required,
+            fence_damage_multiplier: self.fence_damage_multiplier,
+        }
     }
 }
 

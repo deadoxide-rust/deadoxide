@@ -1240,6 +1240,23 @@ impl IsoGridSquare {
                 ObjectKind::IsoThumpable(t)=>t.is_door&&t.north==north&&!t.open,_=>false})
     }
 
+    /// zombie.iso.IsoGridSquare.isDoorBlockedTo -> IsoGridSquare.isBlockedDoor -> IsoDoor.isBlocked / IsoThumpable.isBlockedDoor
+    pub fn is_door_blocked_to<G: GetSquare>(&self, other: &IsoGridSquare, g: &G) -> bool {
+        self.is_edge_element_to(other, g, &|s, north| {
+            s.objects.iter().any(|o| match &o.kind {
+                ObjectKind::IsoDoor(d) => {
+                    d.north == north && (!d.open || s.has_barricade_at_edge(north, g))
+                }
+                ObjectKind::IsoThumpable(t) => {
+                    t.is_door
+                        && t.north == north
+                        && (!t.open || s.has_barricade_at_edge(north, g))
+                }
+                _ => false,
+            })
+        })
+    }
+
     /// zombie.iso.IsoGridSquare.isBlockedTo: wall, closed window, closed door or the top of a staircase between the squares.
     pub fn is_blocked_to<G: GetSquare>(&self, other: &IsoGridSquare, g: &G) -> bool {
         self.is_wall_to(other, g)
@@ -1783,6 +1800,98 @@ pub fn line_clear<G: GetSquare>(
         b = a;
         dist += 1;
     }
+}
+
+/// zombie.iso.LosUtil.lineClearCollide(x1, y1, z1, x0, y0, z0, bIgnoreDoors): walks from `(x0, y0, z0)` to
+/// `(x1, y1, z1)` along the longest axis, returning `true` when any adjacent step collides or crosses a blocked door.
+#[allow(clippy::too_many_arguments)]
+pub fn line_clear_collide<G: GetSquare>(
+    alias: &TilePropertyAliasMap,
+    g: &G,
+    x1: i32,
+    y1: i32,
+    z1: i32,
+    mut x0: i32,
+    mut y0: i32,
+    mut z0: i32,
+    ignore_doors: bool,
+) -> bool {
+    let (dy, dx, dz) = (y1 - y0, x1 - x0, z1 - z0);
+    let (mut t, mut t2) = (0.5f32, 0.5f32);
+    let mut b = g.get_grid_square(x0, y0, z0);
+    if dx.abs() > dy.abs() && dx.abs() > dz.abs() {
+        let mut m = dy as f32 / dx as f32;
+        let mut m2 = dz as f32 / dx as f32;
+        t += y0 as f32;
+        t2 += z0 as f32;
+        let step = if dx < 0 { -1 } else { 1 };
+        m *= step as f32;
+        m2 *= step as f32;
+        while x0 != x1 {
+            x0 += step;
+            t += m;
+            t2 += m2;
+            let a = g.get_grid_square(x0, pz_fastfloor(t), pz_fastfloor(t2));
+            if let (Some(a), Some(b)) = (a, b) {
+                let mut blocked = a.calculate_collide(alias, Some(b), false, false, true, true, g);
+                if !ignore_doors && a.is_door_blocked_to(b, g) {
+                    blocked = true;
+                }
+                if blocked {
+                    return true;
+                }
+            }
+            b = a;
+        }
+    } else if dy.abs() >= dx.abs() && dy.abs() > dz.abs() {
+        let mut m = dx as f32 / dy as f32;
+        let mut m2 = dz as f32 / dy as f32;
+        t += x0 as f32;
+        t2 += z0 as f32;
+        let step = if dy < 0 { -1 } else { 1 };
+        m *= step as f32;
+        m2 *= step as f32;
+        while y0 != y1 {
+            y0 += step;
+            t += m;
+            t2 += m2;
+            let a = g.get_grid_square(pz_fastfloor(t), y0, pz_fastfloor(t2));
+            if let (Some(a), Some(b)) = (a, b) {
+                let mut blocked = a.calculate_collide(alias, Some(b), false, false, true, true, g);
+                if !ignore_doors && a.is_door_blocked_to(b, g) {
+                    blocked = true;
+                }
+                if blocked {
+                    return true;
+                }
+            }
+            b = a;
+        }
+    } else {
+        if dz == 0 {
+            return false;
+        }
+        let mut m = dx as f32 / dz as f32;
+        let mut m2 = dy as f32 / dz as f32;
+        t += x0 as f32;
+        t2 += y0 as f32;
+        let step = if dz < 0 { -1 } else { 1 };
+        m *= step as f32;
+        m2 *= step as f32;
+        while z0 != z1 {
+            z0 += step;
+            t += m;
+            t2 += m2;
+            let a = g.get_grid_square(pz_fastfloor(t), pz_fastfloor(t2), z0);
+            if let (Some(a), Some(b)) = (a, b) {
+                if a.calculate_collide(alias, Some(b), false, false, true, true, g) {
+                    return true;
+                }
+            }
+            b = a;
+        }
+    }
+    false
 }
 
 fn pz_fastfloor(v: f32) -> i32 {

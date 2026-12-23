@@ -313,10 +313,13 @@ impl IsoZombie {
 
     /// IsoMovingObject.checkBreakHoppable + checkHitHoppable + checkBreakBendableFence(current) after a collision
     /// (`last` is the square the zombie was on). A walking zombie that hit a hoppable fence head on climbs it
-    /// (`climbOverFence`, from the current square). A crawling zombie thumping a hoppable object or window frame and a
-    /// zombie thumping a bendable fence are not ported: an `Err` when the flags that would start it are on the collided
-    /// edge.
-    fn check_collision_edge_effects(&mut self, rd: &SpRead) -> Result<(), String> {
+    /// (`climbOverFence`), a crawler hitting a breakable hoppable fence targets it (`BrokenFences`), and a zombie
+    /// hitting an unbent non-hoppable bendable fence targets it (`BentFences`).
+    fn check_collision_edge_effects(
+        &mut self,
+        world: &mut ZombieWorld,
+        rd: &SpRead,
+    ) -> Result<(), String> {
         let state = self.current_state;
         if matches!(
             state,
@@ -335,9 +338,51 @@ impl IsoZombie {
         };
         let beside =
             |dx: i32, dy: i32| rd.squares.get_grid_square(last.x + dx, last.y + dy, last.z);
-        // the four head-on cases in the order the checks run: the side, the square holding the edge, the neighbour
-        // on that side, whether the edge runs east-west
         use IsoDirections as D;
+        let head_on_dir = || {
+            let mut dir = None;
+            if w && !n && !s {
+                dir = Some(D::W);
+            }
+            if n && !e && !w {
+                dir = Some(D::N);
+            }
+            if s && !e && !w {
+                dir = Some(D::S);
+            }
+            if e && !n && !s {
+                dir = Some(D::E);
+            }
+            dir
+        };
+        // 1. IsoMovingObject.checkBreakHoppable (crawlers)
+        if self.crawling && state != Some(ZombieState::CrawlingTurn) {
+            if let Some(dir) = head_on_dir() {
+                if let Some(adj) = beside(dir.dx(), dir.dy()) {
+                    if let Some(hop) =
+                        super::iso_zombie_climb::get_hoppable_to_target(rd, last, adj)
+                    {
+                        let thumpable = match rd
+                            .squares
+                            .get_grid_square(hop.x, hop.y, hop.z)
+                            .and_then(|sq| sq.objects.get(hop.index))
+                            .map(|o| &o.kind)
+                        {
+                            Some(crate::zombie::iso::iso_object::ObjectKind::IsoThumpable(t))
+                                if !t.is_thumpable =>
+                            {
+                                true
+                            }
+                            _ => self.thumpable_for(rd, hop)?.is_some(),
+                        };
+                        if thumpable {
+                            self.sp.thump.target.set(Some(hop));
+                        }
+                    }
+                }
+            }
+        }
+        // 2. IsoMovingObject.checkHitHoppable (walking zombies)
         let sides = [
             (w && !n && !s, Some(last), beside(-1, 0), false, D::W),
             (n && !e && !w, Some(last), beside(0, -1), true, D::N),
@@ -348,51 +393,64 @@ impl IsoZombie {
             state,
             Some(ZombieState::ClimbFence) | Some(ZombieState::ClimbWindow)
         );
-        for (hit, holder, neighbour, north, dir) in sides {
-            if !hit {
-                continue;
-            }
-            let Some(holder) = holder else { continue };
-            let (hop, frame) = if north {
-                (F::HoppableN, F::WindowN)
-            } else {
-                (F::HoppableW, F::WindowW)
-            };
-            // checkBreakHoppable (crawlers): `getHoppableTo` finds a hoppable object or a window frame
-            if self.crawling
-                && state != Some(ZombieState::CrawlingTurn)
-                && (holder.has(hop) || holder.has(frame))
-            {
-                return Err(
-                    "IsoMovingObject.checkBreakHoppable: a crawler thumping a fence or window frame is not ported"
-                        .into(),
-                );
-            }
-            // checkHitHoppable (walking zombies): the fence flag, no staircase along it
-            let stairs = |sq: &IsoGridSquare| {
-                if north {
-                    sq.has_stairs_west()
-                } else {
-                    sq.has_stairs_north()
+        if !self.crawling && !climbing {
+            for (hit, holder, neighbour, north, dir) in sides {
+                if !hit {
+                    continue;
                 }
-            };
-            if !self.crawling
-                && !climbing
-                && holder.has(hop)
-                && !stairs(last)
-                && !neighbour.is_some_and(stairs)
-            {
-                self.climb_over_fence(rd, dir)?;
+                let Some(holder) = holder else { continue };
+                let hop = if north { F::HoppableN } else { F::HoppableW };
+                let stairs = |sq: &IsoGridSquare| {
+                    if north {
+                        sq.has_stairs_west()
+                    } else {
+                        sq.has_stairs_north()
+                    }
+                };
+                if holder.has(hop) && !stairs(last) && !neighbour.is_some_and(stairs) {
+                    self.climb_over_fence(world, rd, dir)?;
+                }
             }
-            // checkBreakBendableFence: an unbent bendable fence on the edge
-            if state != Some(ZombieState::CrawlingTurn)
-                && rd.world.fence_thumpers_required >= 1
-                && holder.objects.iter().any(|o| rd.world.is_bendable_name(o))
-            {
-                return Err(
-                    "IsoMovingObject.checkBreakBendableFence: a bendable fence is not ported"
-                        .into(),
-                );
+        }
+        // 3. IsoMovingObject.checkBreakBendableFence
+        if state != Some(ZombieState::CrawlingTurn) && rd.world.fence_thumpers_required >= 1 {
+            if let Some(dir) = head_on_dir() {
+                if let Some(adj) = beside(dir.dx(), dir.dy()) {
+                    if rd.world.bent_fences.is_some() {
+                        if let Some(bend) =
+                            super::iso_zombie_climb::get_bendable_to_target(rd, last, adj)
+                        {
+                            let thumpable = match rd
+                                .squares
+                                .get_grid_square(bend.x, bend.y, bend.z)
+                                .and_then(|sq| sq.objects.get(bend.index))
+                                .map(|o| &o.kind)
+                            {
+                                Some(
+                                    crate::zombie::iso::iso_object::ObjectKind::IsoThumpable(t),
+                                ) if !t.is_thumpable => true,
+                                _ => self.thumpable_for(rd, bend)?.is_some(),
+                            };
+                            if thumpable {
+                                self.sp.thump.target.set(Some(bend));
+                            }
+                        }
+                    } else {
+                        let holder = match dir {
+                            D::W | D::N => Some(last),
+                            D::S | D::E => Some(adj),
+                            _ => None,
+                        };
+                        if holder.is_some_and(|h| {
+                            h.objects.iter().any(|o| rd.world.is_bendable_name(o))
+                        }) {
+                            return Err(
+                                "IsoMovingObject.checkBreakBendableFence: BentFences not loaded"
+                                    .into(),
+                            );
+                        }
+                    }
+                }
             }
         }
         Ok(())
@@ -400,7 +458,12 @@ impl IsoZombie {
 
     /// IsoMovingObject.DoCollide(favour): the zombie's next position against the squares' walls. Returns whether it
     /// collided (and sets the `collided*` flags and `current`). `Err` where the original would run a branch not ported.
-    fn do_collide(&mut self, rd: &SpRead, favour: i32) -> Result<bool, String> {
+    fn do_collide(
+        &mut self,
+        world: &mut ZombieWorld,
+        rd: &SpRead,
+        favour: i32,
+    ) -> Result<bool, String> {
         let (nx, ny, z) = (self.sp.next_x, self.sp.next_y, self.character.moving.z);
         self.set_current_square_from_position(rd, nx, ny, z);
         // chr.isRagdollSimulationActive(): no ragdoll controller exists
@@ -436,7 +499,7 @@ impl IsoZombie {
                     self.sp.collided_n = true;
                 }
                 self.sp.current = self.sp.last;
-                self.check_collision_edge_effects(rd)?;
+                self.check_collision_edge_effects(world, rd)?;
                 self.favour_collided_axes(favour);
                 self.sp.collided_this_frame = true;
                 return Ok(true);
@@ -490,7 +553,7 @@ impl IsoZombie {
                         if cur.1 > feeler.1 {
                             self.sp.collided_n = true;
                         }
-                        self.check_collision_edge_effects(rd)?;
+                        self.check_collision_edge_effects(world, rd)?;
                         self.favour_collided_axes(favour);
                     }
                     self.sp.collided_this_frame = true;
@@ -578,9 +641,9 @@ impl IsoZombie {
         let mut b_did_collide = false;
         // `collidable` is true: the collision passes, the favoured axis alternating from tick to tick
         let alt = self.sp.alt_collide;
-        self.do_collide(rd, if alt { 2 } else { 1 })?;
+        self.do_collide(world, rd, if alt { 2 } else { 1 })?;
         self.undo_collided_axes();
-        self.do_collide(rd, if alt { 1 } else { 2 })?;
+        self.do_collide(world, rd, if alt { 1 } else { 2 })?;
         self.sp.alt_collide = !self.sp.alt_collide;
         if self.undo_collided_axes() {
             b_did_collide = true;
@@ -591,9 +654,9 @@ impl IsoZombie {
         self.sp.next_y = ony;
         if b_did_collide {
             let alt = self.sp.alt_collide;
-            self.do_collide(rd, if alt { 2 } else { 1 })?;
+            self.do_collide(world, rd, if alt { 2 } else { 1 })?;
             self.undo_collided_axes();
-            self.do_collide(rd, if alt { 1 } else { 2 })?;
+            self.do_collide(world, rd, if alt { 1 } else { 2 })?;
             self.undo_collided_axes();
             if (self.sp.next_x - self.sp.last_x).abs() + (self.sp.next_y - self.sp.last_y).abs()
                 < len
