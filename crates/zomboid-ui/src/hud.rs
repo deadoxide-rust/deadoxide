@@ -114,32 +114,6 @@ pub fn loot_item_rect(row: usize) -> UiRect {
     UiRect::new(loot_panel_x() + 4.0, ry - 1.0, INV_PANEL_W - 8.0, INV_ROW_H)
 }
 
-/// Pause / main menu overlay item rectangles (1:1 `MainScreen.lua:543-625` left-aligned layout).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PauseMenuLayout {
-    pub modal: UiRect,
-    pub resume: UiRect,
-    pub options: UiRect,
-    pub save: UiRect,
-    pub quit: UiRect,
-}
-
-/// Compute 1:1 `MainScreen.lua` in-game pause menu item rectangles for viewport `(vw, vh)`.
-pub fn pause_menu_layout(vw: f32, vh: f32) -> PauseMenuLayout {
-    let bx = 72.0;
-    let bw = 260.0;
-    let bh = 36.0;
-    let by0 = 196.0;
-    let step = 48.0;
-    PauseMenuLayout {
-        modal: UiRect::new(0.0, 0.0, vw, vh),
-        resume: UiRect::new(bx, by0, bw, bh),
-        options: UiRect::new(bx, by0 + step, bw, bh),
-        save: UiRect::new(bx, by0 + 2.0 * step, bw, bh),
-        quit: UiRect::new(bx, by0 + 3.0 * step, bw, bh),
-    }
-}
-
 /// One instanced 2D UI primitive (solid/rounded rect, border ring, font glyph, or RGBA sprite).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -384,8 +358,6 @@ const PANEL_HEADER_BG: [f32; 4] = [0.13, 0.14, 0.16, 0.94];
 const PANEL_BORDER: [f32; 4] = [0.36, 0.38, 0.40, 0.90];
 const TEXT_PRIMARY: [f32; 4] = [0.92, 0.93, 0.90, 1.0];
 const TEXT_MUTED: [f32; 4] = [0.64, 0.67, 0.66, 1.0];
-const WATCH_BG: [f32; 4] = [0.05, 0.07, 0.06, 0.92];
-const WATCH_BEZEL: [f32; 4] = [0.42, 0.44, 0.42, 0.95];
 const WATCH_LED: [f32; 4] = [0.58, 0.92, 0.54, 1.0];
 const WATCH_AMBER: [f32; 4] = [0.95, 0.78, 0.34, 1.0];
 const BAR_TRACK: [f32; 4] = [0.14, 0.15, 0.17, 0.95];
@@ -437,17 +409,12 @@ pub fn build_hud_with_assets(
         return dl;
     }
 
-    if state.show_main_menu {
-        draw_pause_menu(&mut dl, vw, vh, assets);
-        return dl;
-    }
-
     if state.show_worldmap {
         draw_worldmap_fullscreen(&mut dl, vw, vh, snap, state, assets);
         return dl;
     }
 
-    draw_watch_widget(&mut dl, vw, snap, assets);
+    draw_speed_strip(&mut dl, vw, snap, assets);
     draw_moodle_badges(&mut dl, vw, &snap.player.moodles, assets);
     draw_bottom_hotbar(&mut dl, vw, vh, snap, assets);
     draw_left_rail(&mut dl, state, assets);
@@ -482,7 +449,11 @@ pub fn build_hud_with_assets(
     }
 
     if state.show_crafting {
-        let craft_x = if state.show_health { PANEL_X + 398.0 } else { PANEL_X };
+        let craft_x = if state.show_health {
+            PANEL_X + 398.0
+        } else {
+            PANEL_X
+        };
         let craft_y = 256.0;
         draw_crafting_panel(&mut dl, craft_x, craft_y, state, assets);
     }
@@ -520,81 +491,13 @@ pub fn speed_indicator(paused: bool, speed: u8) -> &'static str {
     }
 }
 
-fn draw_watch_widget(
-    dl: &mut HudDrawList,
-    vw: f32,
-    snap: &GameSnapshot,
-    assets: Option<&UiAssets>,
-) {
+fn draw_speed_strip(dl: &mut HudDrawList, vw: f32, snap: &GameSnapshot, assets: Option<&UiAssets>) {
     let w = WATCH_W;
-    let h = WATCH_H;
     let x = vw - w - WATCH_MARGIN;
-    let y = WATCH_MARGIN;
 
-    // Outer watch case + metallic bezel
-    dl.push_rect(x, y, w, h, WATCH_BG, 6.0);
-    dl.push_border(x, y, w, h, WATCH_BEZEL, 6.0, 2.0);
-    // Inner LCD inset
-    dl.push_rect(
-        x + 6.0,
-        y + 6.0,
-        w - 12.0,
-        34.0,
-        [0.09, 0.13, 0.10, 0.95],
-        3.0,
-    );
-
-    let tod = snap.time.time_of_day.rem_euclid(24.0);
-    let hour = tod.floor() as i32;
-    let minute = ((tod - hour as f32) * 60.0).floor() as i32;
-    let time_str = format!("{hour:02}:{minute:02}");
-    let date_str = format!("{:02}/{:02}", snap.time.day.max(1), snap.time.month.max(1));
-    let temp_str = format!("{:.1}°C", snap.climate.temperature_c);
+    // The clock itself is zombie.ui.Clock (the ported class, drawn by the client); only the speed strip below
+    // (SpeedControls, not ported yet: PLACEHOLDER) stays here.
     let spd_str = speed_indicator(snap.paused, snap.speed);
-
-    // Big digital clock: use real PZ ClockDigitsLarge0..9.png + ClockDivideLarge.png when loaded
-    let drew_clock_sprites = if let Some(a) = assets {
-        let h1 = ((hour / 10).rem_euclid(10)) as u8;
-        let h2 = (hour.rem_euclid(10)) as u8;
-        let m1 = ((minute / 10).rem_euclid(10)) as u8;
-        let m2 = (minute.rem_euclid(10)) as u8;
-        if let (Some(d0), Some(d1), Some(col), Some(d2), Some(d3)) = (
-            a.clock_digit(h1),
-            a.clock_digit(h2),
-            a.clock_colon(),
-            a.clock_digit(m1),
-            a.clock_digit(m2),
-        ) {
-            dl.texts.push(time_str.clone());
-            let digit_h = 24.0;
-            let digit_w = 13.0;
-            let colon_w = 7.0;
-            let dy = y + 11.0;
-            let mut cx = x + 12.0;
-            dl.push_sprite(cx, dy, digit_w, digit_h, d0.uv, WATCH_LED);
-            cx += digit_w + 2.0;
-            dl.push_sprite(cx, dy, digit_w, digit_h, d1.uv, WATCH_LED);
-            cx += digit_w + 2.0;
-            dl.push_sprite(cx, dy, colon_w, digit_h, col.uv, WATCH_LED);
-            cx += colon_w + 2.0;
-            dl.push_sprite(cx, dy, digit_w, digit_h, d2.uv, WATCH_LED);
-            cx += digit_w + 2.0;
-            dl.push_sprite(cx, dy, digit_w, digit_h, d3.uv, WATCH_LED);
-            true
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-
-    if !drew_clock_sprites {
-        dl.push_text_styled(x + 12.0, y + 11.0, &time_str, 3.0, WATCH_LED, assets);
-    }
-
-    // Date & temp stacked on right inside LCD
-    dl.push_text_right_styled(x + w - 12.0, y + 10.0, &date_str, 1.5, WATCH_LED, assets);
-    dl.push_text_right_styled(x + w - 12.0, y + 25.0, &temp_str, 1.5, WATCH_AMBER, assets);
 
     // Bottom speed control strip
     let strip = watch_speed_rect(vw);
@@ -776,10 +679,28 @@ fn draw_bottom_hotbar(
     for (i, (num, slot_label)) in slots.iter().enumerate() {
         let sx = x0 + i as f32 * (slot_size + slot_gap);
         dl.push_rect(sx, y, slot_size, slot_size, [0.0, 0.0, 0.0, 0.48], 0.0);
-        dl.push_border(sx, y, slot_size, slot_size, [0.42, 0.42, 0.42, 0.95], 0.0, 1.0);
-        dl.push_text_styled(sx + 4.0, y + 3.0, num, 1.2, [0.78, 0.78, 0.78, 0.95], assets);
+        dl.push_border(
+            sx,
+            y,
+            slot_size,
+            slot_size,
+            [0.42, 0.42, 0.42, 0.95],
+            0.0,
+            1.0,
+        );
+        dl.push_text_styled(
+            sx + 4.0,
+            y + 3.0,
+            num,
+            1.2,
+            [0.78, 0.78, 0.78, 0.95],
+            assets,
+        );
         let sub = if i == 0 {
-            snap.player.equipped_primary.as_deref().unwrap_or(slot_label)
+            snap.player
+                .equipped_primary
+                .as_deref()
+                .unwrap_or(slot_label)
         } else {
             slot_label
         };
@@ -810,7 +731,15 @@ fn draw_left_rail(dl: &mut HudDrawList, state: &UiState, assets: Option<&UiAsset
         dl.push_sprite(main_x, main_y, main_sz, main_sz, sp.uv, [1.0; 4]);
     } else {
         dl.push_rect(main_x, main_y, main_sz, main_sz, [0.0, 0.0, 0.0, 0.55], 0.0);
-        dl.push_border(main_x, main_y, main_sz, main_sz, [0.42, 0.42, 0.42, 0.9], 0.0, 1.0);
+        dl.push_border(
+            main_x,
+            main_y,
+            main_sz,
+            main_sz,
+            [0.42, 0.42, 0.42, 0.9],
+            0.0,
+            1.0,
+        );
     }
     let sec_x = main_x + 36.0;
     let sec_y = main_y + 22.0;
@@ -823,7 +752,12 @@ fn draw_left_rail(dl: &mut HudDrawList, state: &UiState, assets: Option<&UiAsset
     let buttons: [(&str, &str, bool, &str); 7] = [
         ("rail_heart_on", "rail_heart_off", state.show_health, "HP"),
         ("rail_inv_on", "rail_inv_off", state.show_inventory, "INV"),
-        ("rail_craft_on", "rail_craft_off", state.show_crafting, "CRF"),
+        (
+            "rail_craft_on",
+            "rail_craft_off",
+            state.show_crafting,
+            "CRF",
+        ),
         ("rail_build_on", "rail_build_off", false, "BLD"),
         ("rail_furn_on", "rail_furn_off", false, "MOV"),
         ("rail_search_on", "rail_search_off", false, "SRC"),
@@ -835,12 +769,39 @@ fn draw_left_rail(dl: &mut HudDrawList, state: &UiState, assets: Option<&UiAsset
         let by = LEFT_RAIL_Y + idx as f32 * (LEFT_RAIL_BTN_SIZE + LEFT_RAIL_GAP);
         let key = if *active { on_key } else { off_key };
         if let Some(sp) = assets.and_then(|a| a.sprite(key)) {
-            dl.push_sprite(bx, by, LEFT_RAIL_BTN_SIZE, LEFT_RAIL_BTN_SIZE, sp.uv, [1.0; 4]);
+            dl.push_sprite(
+                bx,
+                by,
+                LEFT_RAIL_BTN_SIZE,
+                LEFT_RAIL_BTN_SIZE,
+                sp.uv,
+                [1.0; 4],
+            );
         } else {
-            let bg = if *active { [0.24, 0.24, 0.24, 0.90] } else { [0.0, 0.0, 0.0, 0.55] };
+            let bg = if *active {
+                [0.24, 0.24, 0.24, 0.90]
+            } else {
+                [0.0, 0.0, 0.0, 0.55]
+            };
             dl.push_rect(bx, by, LEFT_RAIL_BTN_SIZE, LEFT_RAIL_BTN_SIZE, bg, 0.0);
-            dl.push_border(bx, by, LEFT_RAIL_BTN_SIZE, LEFT_RAIL_BTN_SIZE, [0.42, 0.42, 0.42, 0.9], 0.0, 1.0);
-            dl.push_text_centered_styled(bx, by + 13.0, LEFT_RAIL_BTN_SIZE, fallback, 1.15, TEXT_PRIMARY, assets);
+            dl.push_border(
+                bx,
+                by,
+                LEFT_RAIL_BTN_SIZE,
+                LEFT_RAIL_BTN_SIZE,
+                [0.42, 0.42, 0.42, 0.9],
+                0.0,
+                1.0,
+            );
+            dl.push_text_centered_styled(
+                bx,
+                by + 13.0,
+                LEFT_RAIL_BTN_SIZE,
+                fallback,
+                1.15,
+                TEXT_PRIMARY,
+                assets,
+            );
         }
     }
 }
@@ -938,12 +899,21 @@ pub fn char_tab_rect(panel_x: f32, panel_y: f32, idx: usize) -> UiRect {
     let title_h = 18.0;
     let tab_h = 20.0;
     let tab_w = (w - 2.0) / 4.0;
-    UiRect::new(panel_x + 1.0 + idx as f32 * tab_w, panel_y + title_h + 1.0, tab_w, tab_h)
+    UiRect::new(
+        panel_x + 1.0 + idx as f32 * tab_w,
+        panel_y + title_h + 1.0,
+        tab_w,
+        tab_h,
+    )
 }
 
 /// Rectangle for the `CRAFT (B)` button in `ISHandCraftWindow`.
 pub fn craft_action_button_rect(state: &UiState) -> UiRect {
-    let x = if state.show_health { PANEL_X + 398.0 } else { PANEL_X };
+    let x = if state.show_health {
+        PANEL_X + 398.0
+    } else {
+        PANEL_X
+    };
     let y = 256.0;
     let w = 340.0;
     let h = 236.0;
@@ -1102,10 +1072,32 @@ fn draw_health_panel(
     dl.push_rect(x, y, w, h, [0.0, 0.0, 0.0, 0.84], 0.0);
     dl.push_border(x, y, w, h, [0.40, 0.40, 0.40, 1.0], 0.0, 1.0);
     // Title bar
-    dl.push_rect(x + 1.0, y + 1.0, w - 2.0, title_h, [0.08, 0.08, 0.08, 0.96], 0.0);
-    dl.push_rect(x + 1.0, y + title_h, w - 2.0, 1.0, [0.35, 0.35, 0.35, 0.9], 0.0);
+    dl.push_rect(
+        x + 1.0,
+        y + 1.0,
+        w - 2.0,
+        title_h,
+        [0.08, 0.08, 0.08, 0.96],
+        0.0,
+    );
+    dl.push_rect(
+        x + 1.0,
+        y + title_h,
+        w - 2.0,
+        1.0,
+        [0.35, 0.35, 0.35, 0.9],
+        0.0,
+    );
     dl.push_text_styled(x + 6.0, y + 3.0, "x", 1.2, TEXT_MUTED, assets);
-    dl.push_text_centered_styled(x, y + 3.0, w, titles[active_tab], 1.25, TEXT_PRIMARY, assets);
+    dl.push_text_centered_styled(
+        x,
+        y + 3.0,
+        w,
+        titles[active_tab],
+        1.25,
+        TEXT_PRIMARY,
+        assets,
+    );
 
     // Authentic ISCharacterInfoWindow tabs: Info | Health | Skills | Protection
     let tab_y = y + title_h + 1.0;
@@ -1113,7 +1105,11 @@ fn draw_health_panel(
     for (i, tab) in tabs.iter().enumerate() {
         let tr = char_tab_rect(x, y, i);
         let active = i == active_tab;
-        let bg = if active { [0.18, 0.18, 0.18, 0.96] } else { [0.04, 0.04, 0.04, 0.92] };
+        let bg = if active {
+            [0.18, 0.18, 0.18, 0.96]
+        } else {
+            [0.04, 0.04, 0.04, 0.92]
+        };
         dl.push_rect(tr.x, tr.y, tr.w, tr.h, bg, 0.0);
         dl.push_border(tr.x, tr.y, tr.w, tr.h, [0.36, 0.36, 0.36, 0.95], 0.0, 1.0);
         dl.push_text_centered_styled(
@@ -1140,11 +1136,46 @@ fn draw_health_panel(
             draw_body_silhouette(dl, body_box_x, content_y, body_box_w, body_box_h, assets);
             let ci = &state.char_info;
             dl.push_text_styled(rx, content_y + 2.0, &ci.name, 1.35, WATCH_AMBER, assets);
-            dl.push_text_styled(rx, content_y + 24.0, &format!("Profession: {}", ci.profession), 1.15, TEXT_PRIMARY, assets);
-            dl.push_text_styled(rx, content_y + 44.0, &format!("Weight: {:.1} kg", ci.weight_kg), 1.15, TEXT_PRIMARY, assets);
-            dl.push_text_styled(rx, content_y + 64.0, &format!("Survived: {:.1} hrs", ci.hours_survived), 1.15, TEXT_MUTED, assets);
-            dl.push_text_styled(rx, content_y + 84.0, &format!("Zombies Killed: {}", ci.zombie_kills), 1.15, TEXT_MUTED, assets);
-            dl.push_text_styled(rx, content_y + 108.0, "Traits: Survivor", 1.15, [0.65, 0.85, 0.65, 0.95], assets);
+            dl.push_text_styled(
+                rx,
+                content_y + 24.0,
+                &format!("Profession: {}", ci.profession),
+                1.15,
+                TEXT_PRIMARY,
+                assets,
+            );
+            dl.push_text_styled(
+                rx,
+                content_y + 44.0,
+                &format!("Weight: {:.1} kg", ci.weight_kg),
+                1.15,
+                TEXT_PRIMARY,
+                assets,
+            );
+            dl.push_text_styled(
+                rx,
+                content_y + 64.0,
+                &format!("Survived: {:.1} hrs", ci.hours_survived),
+                1.15,
+                TEXT_MUTED,
+                assets,
+            );
+            dl.push_text_styled(
+                rx,
+                content_y + 84.0,
+                &format!("Zombies Killed: {}", ci.zombie_kills),
+                1.15,
+                TEXT_MUTED,
+                assets,
+            );
+            dl.push_text_styled(
+                rx,
+                content_y + 108.0,
+                "Traits: Survivor",
+                1.15,
+                [0.65, 0.85, 0.65, 0.95],
+                assets,
+            );
         }
         2 => {
             // ISCharacterInfo.lua (Skills tab with authentic 10-square perk level bars)
@@ -1166,17 +1197,39 @@ fn draw_health_panel(
                     dl.push_rect(qx, ry + 2.0, sq, 13.0, fill, 0.0);
                     dl.push_border(qx, ry + 2.0, sq, 13.0, [0.32, 0.32, 0.32, 0.9], 0.0, 1.0);
                 }
-                dl.push_text_right_styled(x + w - 12.0, ry + 2.0, &format!("{lvl}/10"), 1.1, TEXT_MUTED, assets);
+                dl.push_text_right_styled(
+                    x + w - 12.0,
+                    ry + 2.0,
+                    &format!("{lvl}/10"),
+                    1.1,
+                    TEXT_MUTED,
+                    assets,
+                );
             }
         }
         3 => {
             // ISCharacterProtection.lua (Protection tab: male_base + Bite/Scratch %)
             draw_body_silhouette(dl, body_box_x, content_y, body_box_w, body_box_h, assets);
             dl.push_text_styled(rx, content_y + 2.0, "Body Part", 1.15, WATCH_AMBER, assets);
-            dl.push_text_styled(rx + 110.0, content_y + 2.0, "Bite", 1.15, WATCH_AMBER, assets);
-            dl.push_text_right_styled(rx + rw, content_y + 2.0, "Scratch", 1.15, WATCH_AMBER, assets);
+            dl.push_text_styled(
+                rx + 110.0,
+                content_y + 2.0,
+                "Bite",
+                1.15,
+                WATCH_AMBER,
+                assets,
+            );
+            dl.push_text_right_styled(
+                rx + rw,
+                content_y + 2.0,
+                "Scratch",
+                1.15,
+                WATCH_AMBER,
+                assets,
+            );
             dl.push_rect(rx, content_y + 18.0, rw, 1.0, [0.35, 0.35, 0.35, 0.9], 0.0);
-            for (i, (part, bite, scratch)) in state.char_info.protection.iter().take(6).enumerate() {
+            for (i, (part, bite, scratch)) in state.char_info.protection.iter().take(6).enumerate()
+            {
                 let ry = content_y + 24.0 + i as f32 * 24.0;
                 dl.push_text_styled(rx, ry, part, 1.15, TEXT_PRIMARY, assets);
                 let bcol = if *bite > 0 { WATCH_LED } else { TEXT_MUTED };
@@ -1200,15 +1253,44 @@ fn draw_health_panel(
             };
             let hp_frac = (p.health / 100.0).clamp(0.0, 1.0);
 
-            dl.push_text_styled(rx, content_y + 2.0, "Overall Body Status:", 1.2, TEXT_PRIMARY, assets);
-            dl.push_text_right_styled(rx + rw, content_y + 2.0, status, 1.2, health_bar_color(hp_frac), assets);
+            dl.push_text_styled(
+                rx,
+                content_y + 2.0,
+                "Overall Body Status:",
+                1.2,
+                TEXT_PRIMARY,
+                assets,
+            );
+            dl.push_text_right_styled(
+                rx + rw,
+                content_y + 2.0,
+                status,
+                1.2,
+                health_bar_color(hp_frac),
+                assets,
+            );
 
             let bar_y = content_y + 20.0;
             let hp_str = format!("HP: {:.0}/100", p.health.clamp(0.0, 100.0));
             dl.push_rect(rx, bar_y, rw, 14.0, [0.06, 0.06, 0.06, 0.95], 0.0);
             dl.push_border(rx, bar_y, rw, 14.0, [0.38, 0.38, 0.38, 0.95], 0.0, 1.0);
-            dl.push_rect(rx + 1.0, bar_y + 1.0, (rw - 2.0) * hp_frac, 12.0, health_bar_color(hp_frac), 0.0);
-            dl.push_text_centered_styled(rx, bar_y + 1.0, rw, &hp_str, 1.15, [0.98, 0.98, 0.98, 1.0], assets);
+            dl.push_rect(
+                rx + 1.0,
+                bar_y + 1.0,
+                (rw - 2.0) * hp_frac,
+                12.0,
+                health_bar_color(hp_frac),
+                0.0,
+            );
+            dl.push_text_centered_styled(
+                rx,
+                bar_y + 1.0,
+                rw,
+                &hp_str,
+                1.15,
+                [0.98, 0.98, 0.98, 1.0],
+                assets,
+            );
 
             let row2_y = bar_y + 24.0;
             let temp_str = format!("Body Temp: {:.1}°C", p.body_temp_c);
@@ -1238,8 +1320,21 @@ fn draw_health_panel(
             let inj_h = (y + h - 10.0 - inj_y).max(28.0);
             dl.push_rect(rx, inj_y, rw, inj_h, [0.05, 0.05, 0.05, 0.85], 0.0);
             dl.push_border(rx, inj_y, rw, inj_h, [0.30, 0.30, 0.30, 0.9], 0.0, 1.0);
-            let inj_label = if p.dead { "Deceased" } else if p.health < 99.0 { "Wounded" } else { "No injuries" };
-            dl.push_text_styled(rx + 8.0, inj_y + 8.0, inj_label, 1.15, health_bar_color(hp_frac), assets);
+            let inj_label = if p.dead {
+                "Deceased"
+            } else if p.health < 99.0 {
+                "Wounded"
+            } else {
+                "No injuries"
+            };
+            dl.push_text_styled(
+                rx + 8.0,
+                inj_y + 8.0,
+                inj_label,
+                1.15,
+                health_bar_color(hp_frac),
+                assets,
+            );
         }
     }
 
@@ -1260,8 +1355,22 @@ fn draw_crafting_panel(
 
     dl.push_rect(x, y, w, h, [0.0, 0.0, 0.0, 0.86], 0.0);
     dl.push_border(x, y, w, h, [0.40, 0.40, 0.40, 1.0], 0.0, 1.0);
-    dl.push_rect(x + 1.0, y + 1.0, w - 2.0, title_h, [0.08, 0.08, 0.08, 0.96], 0.0);
-    dl.push_rect(x + 1.0, y + title_h, w - 2.0, 1.0, [0.35, 0.35, 0.35, 0.9], 0.0);
+    dl.push_rect(
+        x + 1.0,
+        y + 1.0,
+        w - 2.0,
+        title_h,
+        [0.08, 0.08, 0.08, 0.96],
+        0.0,
+    );
+    dl.push_rect(
+        x + 1.0,
+        y + title_h,
+        w - 2.0,
+        1.0,
+        [0.35, 0.35, 0.35, 0.9],
+        0.0,
+    );
     dl.push_text_styled(x + 6.0, y + 3.0, "x", 1.2, TEXT_MUTED, assets);
     dl.push_text_centered_styled(x, y + 3.0, w, "CRAFTING", 1.25, TEXT_PRIMARY, assets);
 
@@ -1271,19 +1380,62 @@ fn draw_crafting_panel(
 
     let list_y = body_y + 20.0;
     let list_h = h - (list_y - y) - 38.0;
-    dl.push_rect(x + 8.0, list_y, w - 16.0, list_h, [0.05, 0.05, 0.05, 0.85], 0.0);
-    dl.push_border(x + 8.0, list_y, w - 16.0, list_h, [0.30, 0.30, 0.30, 0.9], 0.0, 1.0);
+    dl.push_rect(
+        x + 8.0,
+        list_y,
+        w - 16.0,
+        list_h,
+        [0.05, 0.05, 0.05, 0.85],
+        0.0,
+    );
+    dl.push_border(
+        x + 8.0,
+        list_y,
+        w - 16.0,
+        list_h,
+        [0.30, 0.30, 0.30, 0.9],
+        0.0,
+        1.0,
+    );
 
     if state.craft_recipes.is_empty() {
-        dl.push_text_styled(x + 16.0, list_y + 12.0, "No recipes available", 1.15, TEXT_MUTED, assets);
+        dl.push_text_styled(
+            x + 16.0,
+            list_y + 12.0,
+            "No recipes available",
+            1.15,
+            TEXT_MUTED,
+            assets,
+        );
     } else {
         for (i, r) in state.craft_recipes.iter().take(6).enumerate() {
             let ry = list_y + 4.0 + i as f32 * 24.0;
             if i == 0 {
-                dl.push_rect(x + 10.0, ry - 1.0, w - 20.0, 22.0, [0.18, 0.22, 0.18, 0.85], 0.0);
+                dl.push_rect(
+                    x + 10.0,
+                    ry - 1.0,
+                    w - 20.0,
+                    22.0,
+                    [0.18, 0.22, 0.18, 0.85],
+                    0.0,
+                );
             }
-            dl.push_text_styled(x + 16.0, ry + 3.0, &truncate_label(&r.name, 22), 1.2, TEXT_PRIMARY, assets);
-            dl.push_text_right_styled(x + w - 16.0, ry + 3.0, &truncate_label(&r.detail, 18), 1.1, TEXT_MUTED, assets);
+            dl.push_text_styled(
+                x + 16.0,
+                ry + 3.0,
+                &truncate_label(&r.name, 22),
+                1.2,
+                TEXT_PRIMARY,
+                assets,
+            );
+            dl.push_text_right_styled(
+                x + w - 16.0,
+                ry + 3.0,
+                &truncate_label(&r.detail, 18),
+                1.1,
+                TEXT_MUTED,
+                assets,
+            );
         }
     }
 
@@ -1293,8 +1445,24 @@ fn draw_crafting_panel(
     let btn_x = x + w - btn_w - 8.0;
     let btn_y = y + h - btn_h - 8.0;
     dl.push_rect(btn_x, btn_y, btn_w, btn_h, [0.10, 0.20, 0.10, 0.95], 0.0);
-    dl.push_border(btn_x, btn_y, btn_w, btn_h, [0.42, 0.66, 0.42, 1.0], 0.0, 1.0);
-    dl.push_text_centered_styled(btn_x, btn_y + 5.0, btn_w, "CRAFT (B)", 1.15, TEXT_PRIMARY, assets);
+    dl.push_border(
+        btn_x,
+        btn_y,
+        btn_w,
+        btn_h,
+        [0.42, 0.66, 0.42, 1.0],
+        0.0,
+        1.0,
+    );
+    dl.push_text_centered_styled(
+        btn_x,
+        btn_y + 5.0,
+        btn_w,
+        "CRAFT (B)",
+        1.15,
+        TEXT_PRIMARY,
+        assets,
+    );
 }
 
 /// Back button rectangle of the 1:1 `MainOptions.lua` settings screen.
@@ -1307,7 +1475,13 @@ pub fn options_back_rect(vw: f32, vh: f32) -> UiRect {
 }
 
 /// 1:1 Project Zomboid `MainOptions.lua` settings screen with interactive tabs.
-fn draw_options_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, assets: Option<&UiAssets>) {
+fn draw_options_screen(
+    dl: &mut HudDrawList,
+    vw: f32,
+    vh: f32,
+    state: &UiState,
+    assets: Option<&UiAssets>,
+) {
     dl.push_rect(0.0, 0.0, vw, vh, [0.0, 0.0, 0.0, 0.78], 0.0);
 
     let pw = (vw - 120.0).min(860.0);
@@ -1322,14 +1496,33 @@ fn draw_options_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
     dl.push_text_centered_styled(px, py + 12.0, pw, "OPTIONS", 2.0, TEXT_PRIMARY, assets);
 
     // Authentic MainOptions.lua tabs
-    let tabs = ["DISPLAY", "AUDIO", "KEY BINDINGS", "CONTROLLER", "UI", "ACCESSIBILITY"];
+    let tabs = [
+        "DISPLAY",
+        "AUDIO",
+        "KEY BINDINGS",
+        "CONTROLLER",
+        "UI",
+        "ACCESSIBILITY",
+    ];
     for (i, tab) in tabs.iter().enumerate() {
         let tr = options_tab_rect(vw, vh, i);
         let active = i == active_tab;
-        let bg = if active { [0.18, 0.18, 0.18, 0.96] } else { [0.06, 0.06, 0.06, 0.92] };
+        let bg = if active {
+            [0.18, 0.18, 0.18, 0.96]
+        } else {
+            [0.06, 0.06, 0.06, 0.92]
+        };
         dl.push_rect(tr.x, tr.y, tr.w, tr.h, bg, 0.0);
         dl.push_border(tr.x, tr.y, tr.w, tr.h, [0.38, 0.38, 0.38, 0.95], 0.0, 1.0);
-        dl.push_text_centered_styled(tr.x, tr.y + 5.0, tr.w, tab, 1.15, if active { TEXT_PRIMARY } else { TEXT_MUTED }, assets);
+        dl.push_text_centered_styled(
+            tr.x,
+            tr.y + 5.0,
+            tr.w,
+            tab,
+            1.15,
+            if active { TEXT_PRIMARY } else { TEXT_MUTED },
+            assets,
+        );
     }
 
     let cy = py + 84.0;
@@ -1346,7 +1539,10 @@ fn draw_options_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
                 ("Climate Lighting", "Live ClimateManager RGB + Fog"),
                 ("Texture Atlas", "8192 x 8192 (2x Tiles)"),
                 ("Frame Rate", "60 FPS (VSync)"),
-            ].iter().enumerate() {
+            ]
+            .iter()
+            .enumerate()
+            {
                 let ry = cy + i as f32 * 38.0;
                 dl.push_text_styled(label_x, ry, k, 1.25, TEXT_PRIMARY, assets);
                 dl.push_text_styled(val_x, ry, v, 1.25, WATCH_LED, assets);
@@ -1363,7 +1559,10 @@ fn draw_options_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
                 ("B42 Crafting", "B"),
                 ("World Map Minimap", "M"),
                 ("Pause Menu", "ESC"),
-            ].iter().enumerate() {
+            ]
+            .iter()
+            .enumerate()
+            {
                 let ry = cy + i as f32 * 34.0;
                 dl.push_text_styled(label_x, ry, k, 1.2, TEXT_PRIMARY, assets);
                 dl.push_text_styled(val_x + 40.0, ry, v, 1.2, WATCH_AMBER, assets);
@@ -1384,15 +1583,58 @@ fn draw_options_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
             for (i, (label, val)) in sliders.iter().enumerate() {
                 let ry = cy + i as f32 * 40.0;
                 dl.push_text_styled(label_x, ry + 2.0, label, 1.3, TEXT_PRIMARY, assets);
-                dl.push_rect(track_x, ry + 4.0, track_w, 12.0, [0.12, 0.12, 0.12, 0.95], 0.0);
-                dl.push_border(track_x, ry + 4.0, track_w, 12.0, [0.40, 0.40, 0.40, 0.95], 0.0, 1.0);
-                dl.push_rect(track_x + 1.0, ry + 5.0, (track_w - 2.0) * *val, 10.0, [0.45, 0.68, 0.45, 0.95], 0.0);
+                dl.push_rect(
+                    track_x,
+                    ry + 4.0,
+                    track_w,
+                    12.0,
+                    [0.12, 0.12, 0.12, 0.95],
+                    0.0,
+                );
+                dl.push_border(
+                    track_x,
+                    ry + 4.0,
+                    track_w,
+                    12.0,
+                    [0.40, 0.40, 0.40, 0.95],
+                    0.0,
+                    1.0,
+                );
+                dl.push_rect(
+                    track_x + 1.0,
+                    ry + 5.0,
+                    (track_w - 2.0) * *val,
+                    10.0,
+                    [0.45, 0.68, 0.45, 0.95],
+                    0.0,
+                );
                 let pct = format!("{:.0}%", val * 100.0);
-                dl.push_text_styled(track_x + track_w + 12.0, ry + 2.0, &pct, 1.2, TEXT_MUTED, assets);
+                dl.push_text_styled(
+                    track_x + track_w + 12.0,
+                    ry + 2.0,
+                    &pct,
+                    1.2,
+                    TEXT_MUTED,
+                    assets,
+                );
             }
             let info_y = cy + sliders.len() as f32 * 40.0 + 14.0;
-            dl.push_text_styled(label_x, info_y, "Audio Engine: FMOD Studio (3,490 events indexed, 2D Spatial Mix)", 1.2, WATCH_LED, assets);
-            dl.push_text_styled(label_x, info_y + 22.0, "Renderer: WGPU Metal | Resolution: 1280x720 | Build: 42.21.0", 1.2, TEXT_MUTED, assets);
+            dl.push_text_styled(
+                label_x,
+                info_y,
+                "Audio Engine: FMOD Studio (3,490 events indexed, 2D Spatial Mix)",
+                1.2,
+                WATCH_LED,
+                assets,
+            );
+            dl.push_text_styled(
+                label_x,
+                info_y + 22.0,
+                "Renderer: WGPU Metal | Resolution: 1280x720 | Build: 42.23.0",
+                1.2,
+                TEXT_MUTED,
+                assets,
+            );
         }
     }
 
@@ -1416,14 +1658,41 @@ fn draw_dead_banner(dl: &mut HudDrawList, vw: f32, vh: f32, assets: Option<&UiAs
     let y = vh * 0.30;
     dl.push_rect(x, y, w, h, [0.05, 0.02, 0.02, 0.92], 0.0);
     dl.push_border(x, y, w, h, [0.78, 0.16, 0.16, 1.0], 0.0, 1.0);
-    dl.push_text_centered_styled(x, y + 14.0, w, "YOU DIED", 2.8, [0.96, 0.24, 0.22, 1.0], assets);
-    dl.push_text_centered_styled(x, y + 54.0, w, "You survived for 2.5 hours.", 1.25, TEXT_PRIMARY, assets);
-    dl.push_text_centered_styled(x, y + 74.0, w, "This is how you died.", 1.15, TEXT_MUTED, assets);
+    dl.push_text_centered_styled(
+        x,
+        y + 14.0,
+        w,
+        "YOU DIED",
+        2.8,
+        [0.96, 0.24, 0.22, 1.0],
+        assets,
+    );
+    dl.push_text_centered_styled(
+        x,
+        y + 54.0,
+        w,
+        "You survived for 2.5 hours.",
+        1.25,
+        TEXT_PRIMARY,
+        assets,
+    );
+    dl.push_text_centered_styled(
+        x,
+        y + 74.0,
+        w,
+        "This is how you died.",
+        1.15,
+        TEXT_MUTED,
+        assets,
+    );
 
     let btn_w = 114.0;
     let btn_h = 26.0;
     let by = y + h - btn_h - 12.0;
-    for (i, lbl) in ["NEW CHARACTER", "QUIT TO MENU", "QUIT TO DESKTOP"].iter().enumerate() {
+    for (i, lbl) in ["NEW CHARACTER", "QUIT TO MENU", "QUIT TO DESKTOP"]
+        .iter()
+        .enumerate()
+    {
         let bx = x + 12.0 + i as f32 * (btn_w + 7.0);
         dl.push_rect(bx, by, btn_w, btn_h, [0.10, 0.06, 0.06, 0.95], 0.0);
         dl.push_border(bx, by, btn_w, btn_h, [0.55, 0.30, 0.30, 0.95], 0.0, 1.0);
@@ -1448,10 +1717,25 @@ fn draw_worldmap_fullscreen(
     let map_w = vw - 36.0;
     let map_h = vh - 96.0;
     dl.push_rect(map_x, map_y, map_w, map_h, [0.13, 0.14, 0.12, 1.0], 0.0);
-    dl.push_border(map_x, map_y, map_w, map_h, [0.40, 0.40, 0.38, 1.0], 0.0, 1.0);
+    dl.push_border(
+        map_x,
+        map_y,
+        map_w,
+        map_h,
+        [0.40, 0.40, 0.38, 1.0],
+        0.0,
+        1.0,
+    );
 
     // Top bar
-    dl.push_text_styled(20.0, 12.0, "WORLD MAP — ROSEWOOD, KY", 1.7, TEXT_PRIMARY, assets);
+    dl.push_text_styled(
+        20.0,
+        12.0,
+        "WORLD MAP — ROSEWOOD, KY",
+        1.7,
+        TEXT_PRIMARY,
+        assets,
+    );
     let coords = format!(
         "Player: ({}, {})  |  Buildings: {}  |  Vehicles: {}  |  Zombies: {}",
         snap.player.x.floor() as i32,
@@ -1513,23 +1797,54 @@ fn draw_worldmap_fullscreen(
     // Vehicles (cyan squares)
     for &(vx, vy) in &state.minimap.vehicles {
         let (sx, sy) = project(vx, vy);
-        if sx >= map_x + 4.0 && sx <= map_x + map_w - 4.0 && sy >= map_y + 4.0 && sy <= map_y + map_h - 4.0 {
+        if sx >= map_x + 4.0
+            && sx <= map_x + map_w - 4.0
+            && sy >= map_y + 4.0
+            && sy <= map_y + map_h - 4.0
+        {
             dl.push_rect(sx - 4.0, sy - 4.0, 8.0, 8.0, [0.24, 0.80, 1.0, 1.0], 0.0);
-            dl.push_border(sx - 4.0, sy - 4.0, 8.0, 8.0, [0.05, 0.15, 0.22, 1.0], 0.0, 1.0);
+            dl.push_border(
+                sx - 4.0,
+                sy - 4.0,
+                8.0,
+                8.0,
+                [0.05, 0.15, 0.22, 1.0],
+                0.0,
+                1.0,
+            );
         }
     }
 
     // Live 3D zombies (red dots)
     for &(zx, zy) in &state.minimap.zombies {
         let (sx, sy) = project(zx, zy);
-        if sx >= map_x + 3.0 && sx <= map_x + map_w - 3.0 && sy >= map_y + 3.0 && sy <= map_y + map_h - 3.0 {
+        if sx >= map_x + 3.0
+            && sx <= map_x + map_w - 3.0
+            && sy >= map_y + 3.0
+            && sy <= map_y + map_h - 3.0
+        {
             dl.push_rect(sx - 3.0, sy - 3.0, 6.0, 6.0, [0.95, 0.22, 0.20, 0.95], 3.0);
         }
     }
 
     // Player marker at center
-    dl.push_rect(map_cx - 5.0, map_cy - 5.0, 10.0, 10.0, [0.25, 0.94, 0.40, 1.0], 5.0);
-    dl.push_border(map_cx - 5.0, map_cy - 5.0, 10.0, 10.0, [1.0, 1.0, 1.0, 1.0], 5.0, 1.5);
+    dl.push_rect(
+        map_cx - 5.0,
+        map_cy - 5.0,
+        10.0,
+        10.0,
+        [0.25, 0.94, 0.40, 1.0],
+        5.0,
+    );
+    dl.push_border(
+        map_cx - 5.0,
+        map_cy - 5.0,
+        10.0,
+        10.0,
+        [1.0, 1.0, 1.0, 1.0],
+        5.0,
+        1.5,
+    );
 
     // Legend box top-right inside map
     let leg_w = 166.0;
@@ -1537,13 +1852,24 @@ fn draw_worldmap_fullscreen(
     let leg_x = map_x + map_w - leg_w - 12.0;
     let leg_y = map_y + 12.0;
     dl.push_rect(leg_x, leg_y, leg_w, leg_h, [0.04, 0.04, 0.04, 0.85], 0.0);
-    dl.push_border(leg_x, leg_y, leg_w, leg_h, [0.38, 0.38, 0.38, 0.95], 0.0, 1.0);
+    dl.push_border(
+        leg_x,
+        leg_y,
+        leg_w,
+        leg_h,
+        [0.38, 0.38, 0.38, 0.95],
+        0.0,
+        1.0,
+    );
     for (i, (col, lbl)) in [
         ([0.25, 0.94, 0.40, 1.0], "Player"),
         ([0.74, 0.58, 0.32, 1.0], "Visited Building"),
         ([0.24, 0.80, 1.0, 1.0], "Saved Vehicle"),
         ([0.95, 0.22, 0.20, 1.0], "Live Zombie"),
-    ].iter().enumerate() {
+    ]
+    .iter()
+    .enumerate()
+    {
         let ly = leg_y + 10.0 + i as f32 * 21.0;
         dl.push_rect(leg_x + 10.0, ly + 2.0, 10.0, 10.0, *col, 0.0);
         dl.push_text_styled(leg_x + 28.0, ly, lbl, 1.15, TEXT_PRIMARY, assets);
@@ -1553,23 +1879,74 @@ fn draw_worldmap_fullscreen(
     let close_r = worldmap_close_rect(vw, vh);
     for (i, lbl) in ["CENTER", "SYMBOLS", "LEGEND"].iter().enumerate() {
         let bx = 18.0 + i as f32 * 106.0;
-        dl.push_rect(bx, close_r.y, 98.0, close_r.h, [0.08, 0.08, 0.08, 0.95], 0.0);
-        dl.push_border(bx, close_r.y, 98.0, close_r.h, [0.42, 0.42, 0.42, 1.0], 0.0, 1.0);
+        dl.push_rect(
+            bx,
+            close_r.y,
+            98.0,
+            close_r.h,
+            [0.08, 0.08, 0.08, 0.95],
+            0.0,
+        );
+        dl.push_border(
+            bx,
+            close_r.y,
+            98.0,
+            close_r.h,
+            [0.42, 0.42, 0.42, 1.0],
+            0.0,
+            1.0,
+        );
         dl.push_text_centered_styled(bx, close_r.y + 6.0, 98.0, lbl, 1.15, TEXT_PRIMARY, assets);
     }
-    dl.push_rect(close_r.x, close_r.y, close_r.w, close_r.h, [0.14, 0.08, 0.08, 0.95], 0.0);
-    dl.push_border(close_r.x, close_r.y, close_r.w, close_r.h, [0.65, 0.35, 0.35, 1.0], 0.0, 1.0);
-    dl.push_text_centered_styled(close_r.x, close_r.y + 6.0, close_r.w, "CLOSE (M)", 1.15, TEXT_PRIMARY, assets);
+    dl.push_rect(
+        close_r.x,
+        close_r.y,
+        close_r.w,
+        close_r.h,
+        [0.14, 0.08, 0.08, 0.95],
+        0.0,
+    );
+    dl.push_border(
+        close_r.x,
+        close_r.y,
+        close_r.w,
+        close_r.h,
+        [0.65, 0.35, 0.35, 1.0],
+        0.0,
+        1.0,
+    );
+    dl.push_text_centered_styled(
+        close_r.x,
+        close_r.y + 6.0,
+        close_r.w,
+        "CLOSE (M)",
+        1.15,
+        TEXT_PRIMARY,
+        assets,
+    );
 }
 
 /// 1:1 Project Zomboid `LoadGameScreen.lua` reading real saves from `profile/Saves/`.
-fn draw_load_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, assets: Option<&UiAssets>) {
+fn draw_load_screen(
+    dl: &mut HudDrawList,
+    vw: f32,
+    vh: f32,
+    state: &UiState,
+    assets: Option<&UiAssets>,
+) {
     dl.push_rect(0.0, 0.0, vw, vh, [0.02, 0.02, 0.02, 1.0], 0.0);
     if let Some(sp) = assets.and_then(|a| a.sprite("title_bg")) {
         let scale = (vw / sp.width.max(1) as f32).max(vh / sp.height.max(1) as f32);
         let dw = sp.width as f32 * scale;
         let dh = sp.height as f32 * scale;
-        dl.push_sprite(vw - dw, (vh - dh) * 0.5, dw, dh, sp.uv, [0.45, 0.45, 0.45, 1.0]);
+        dl.push_sprite(
+            vw - dw,
+            (vh - dh) * 0.5,
+            dw,
+            dh,
+            sp.uv,
+            [0.45, 0.45, 0.45, 1.0],
+        );
     }
     dl.push_rect(0.0, 0.0, vw, vh, [0.0, 0.0, 0.0, 0.62], 0.0);
 
@@ -1587,8 +1964,23 @@ fn draw_load_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, ass
     let list_y = py + 48.0;
     let list_w = pw * 0.52;
     let list_h = ph - 102.0;
-    dl.push_rect(list_x, list_y, list_w, list_h, [0.03, 0.03, 0.03, 0.95], 0.0);
-    dl.push_border(list_x, list_y, list_w, list_h, [0.32, 0.32, 0.32, 0.95], 0.0, 1.0);
+    dl.push_rect(
+        list_x,
+        list_y,
+        list_w,
+        list_h,
+        [0.03, 0.03, 0.03, 0.95],
+        0.0,
+    );
+    dl.push_border(
+        list_x,
+        list_y,
+        list_w,
+        list_h,
+        [0.32, 0.32, 0.32, 0.95],
+        0.0,
+        1.0,
+    );
 
     let slots: Vec<crate::SaveSlotSummary> = if state.save_slots.is_empty() {
         vec![crate::SaveSlotSummary {
@@ -1596,7 +1988,7 @@ fn draw_load_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, ass
             mode: "Sandbox".into(),
             survivor_name: state.char_info.name.clone(),
             map_name: "Muldraugh, KY (Rosewood)".into(),
-            version: "42.21.0".into(),
+            version: "42.23.0".into(),
         }]
     } else {
         state.save_slots.clone()
@@ -1604,28 +1996,111 @@ fn draw_load_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, ass
 
     for (i, s) in slots.iter().take(6).enumerate() {
         let ry = list_y + 6.0 + i as f32 * 64.0;
-        let bg = if i == 0 { [0.16, 0.20, 0.16, 0.92] } else { [0.06, 0.06, 0.06, 0.85] };
+        let bg = if i == 0 {
+            [0.16, 0.20, 0.16, 0.92]
+        } else {
+            [0.06, 0.06, 0.06, 0.85]
+        };
         dl.push_rect(list_x + 4.0, ry, list_w - 8.0, 58.0, bg, 0.0);
-        dl.push_border(list_x + 4.0, ry, list_w - 8.0, 58.0, [0.34, 0.34, 0.34, 0.9], 0.0, 1.0);
-        dl.push_text_styled(list_x + 14.0, ry + 8.0, &s.folder, 1.3, TEXT_PRIMARY, assets);
-        dl.push_text_styled(list_x + 14.0, ry + 28.0, &format!("{}  —  {}", s.mode, s.survivor_name), 1.15, WATCH_AMBER, assets);
-        dl.push_text_right_styled(list_x + list_w - 14.0, ry + 8.0, &s.version, 1.1, WATCH_LED, assets);
+        dl.push_border(
+            list_x + 4.0,
+            ry,
+            list_w - 8.0,
+            58.0,
+            [0.34, 0.34, 0.34, 0.9],
+            0.0,
+            1.0,
+        );
+        dl.push_text_styled(
+            list_x + 14.0,
+            ry + 8.0,
+            &s.folder,
+            1.3,
+            TEXT_PRIMARY,
+            assets,
+        );
+        dl.push_text_styled(
+            list_x + 14.0,
+            ry + 28.0,
+            &format!("{}  —  {}", s.mode, s.survivor_name),
+            1.15,
+            WATCH_AMBER,
+            assets,
+        );
+        dl.push_text_right_styled(
+            list_x + list_w - 14.0,
+            ry + 8.0,
+            &s.version,
+            1.1,
+            WATCH_LED,
+            assets,
+        );
     }
 
     // Right details card for selected save
     let det_x = list_x + list_w + 14.0;
     let det_w = pw - list_w - 46.0;
     dl.push_rect(det_x, list_y, det_w, list_h, [0.04, 0.04, 0.04, 0.92], 0.0);
-    dl.push_border(det_x, list_y, det_w, list_h, [0.32, 0.32, 0.32, 0.95], 0.0, 1.0);
+    dl.push_border(
+        det_x,
+        list_y,
+        det_w,
+        list_h,
+        [0.32, 0.32, 0.32, 0.95],
+        0.0,
+        1.0,
+    );
     if let Some(sel) = slots.first() {
         draw_body_silhouette(dl, det_x + 14.0, list_y + 14.0, 96.0, 160.0, assets);
         let tx = det_x + 122.0;
-        dl.push_text_styled(tx, list_y + 16.0, &sel.survivor_name, 1.35, WATCH_AMBER, assets);
-        dl.push_text_styled(tx, list_y + 40.0, &format!("Mode: {}", sel.mode), 1.15, TEXT_PRIMARY, assets);
-        dl.push_text_styled(tx, list_y + 62.0, &format!("Version: {}", sel.version), 1.15, WATCH_LED, assets);
-        dl.push_text_styled(det_x + 14.0, list_y + 190.0, &format!("Save: {}", sel.folder), 1.15, TEXT_PRIMARY, assets);
-        dl.push_text_styled(det_x + 14.0, list_y + 214.0, &format!("Map: {}", sel.map_name), 1.15, TEXT_MUTED, assets);
-        dl.push_text_styled(det_x + 14.0, list_y + 238.0, "WorldDB: players.db + vehicles.db + map/*.bin", 1.1, TEXT_MUTED, assets);
+        dl.push_text_styled(
+            tx,
+            list_y + 16.0,
+            &sel.survivor_name,
+            1.35,
+            WATCH_AMBER,
+            assets,
+        );
+        dl.push_text_styled(
+            tx,
+            list_y + 40.0,
+            &format!("Mode: {}", sel.mode),
+            1.15,
+            TEXT_PRIMARY,
+            assets,
+        );
+        dl.push_text_styled(
+            tx,
+            list_y + 62.0,
+            &format!("Version: {}", sel.version),
+            1.15,
+            WATCH_LED,
+            assets,
+        );
+        dl.push_text_styled(
+            det_x + 14.0,
+            list_y + 190.0,
+            &format!("Save: {}", sel.folder),
+            1.15,
+            TEXT_PRIMARY,
+            assets,
+        );
+        dl.push_text_styled(
+            det_x + 14.0,
+            list_y + 214.0,
+            &format!("Map: {}", sel.map_name),
+            1.15,
+            TEXT_MUTED,
+            assets,
+        );
+        dl.push_text_styled(
+            det_x + 14.0,
+            list_y + 238.0,
+            "WorldDB: players.db + vehicles.db + map/*.bin",
+            1.1,
+            TEXT_MUTED,
+            assets,
+        );
     }
 
     // Bottom buttons: BACK | DELETE | MORE... | PLAY
@@ -1633,9 +2108,22 @@ fn draw_load_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, ass
     let play = load_play_rect(vw, vh);
     let more = UiRect::new(play.x - 106.0, play.y, 96.0, play.h);
     let del = UiRect::new(more.x - 106.0, play.y, 96.0, play.h);
-    for (r, lbl, hi) in [(back, "BACK", false), (del, "DELETE", false), (more, "MORE...", false), (play, "PLAY", true)] {
-        let bg = if hi { [0.10, 0.22, 0.10, 0.96] } else { [0.08, 0.08, 0.08, 0.95] };
-        let bd = if hi { [0.42, 0.72, 0.42, 1.0] } else { [0.44, 0.44, 0.44, 1.0] };
+    for (r, lbl, hi) in [
+        (back, "BACK", false),
+        (del, "DELETE", false),
+        (more, "MORE...", false),
+        (play, "PLAY", true),
+    ] {
+        let bg = if hi {
+            [0.10, 0.22, 0.10, 0.96]
+        } else {
+            [0.08, 0.08, 0.08, 0.95]
+        };
+        let bd = if hi {
+            [0.42, 0.72, 0.42, 1.0]
+        } else {
+            [0.44, 0.44, 0.44, 1.0]
+        };
         dl.push_rect(r.x, r.y, r.w, r.h, bg, 0.0);
         dl.push_border(r.x, r.y, r.w, r.h, bd, 0.0, 1.0);
         dl.push_text_centered_styled(r.x, r.y + 6.0, r.w, lbl, 1.2, TEXT_PRIMARY, assets);
@@ -1643,13 +2131,26 @@ fn draw_load_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, ass
 }
 
 /// 1:1 Project Zomboid `NewGameScreen.lua` (`PLAYSTYLE` selector over `Title.png`).
-fn draw_newgame_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, assets: Option<&UiAssets>) {
+fn draw_newgame_screen(
+    dl: &mut HudDrawList,
+    vw: f32,
+    vh: f32,
+    state: &UiState,
+    assets: Option<&UiAssets>,
+) {
     dl.push_rect(0.0, 0.0, vw, vh, [0.02, 0.02, 0.02, 1.0], 0.0);
     if let Some(sp) = assets.and_then(|a| a.sprite("title_bg")) {
         let scale = (vw / sp.width.max(1) as f32).max(vh / sp.height.max(1) as f32);
         let dw = sp.width as f32 * scale;
         let dh = sp.height as f32 * scale;
-        dl.push_sprite(vw - dw, (vh - dh) * 0.5, dw, dh, sp.uv, [0.45, 0.45, 0.45, 1.0]);
+        dl.push_sprite(
+            vw - dw,
+            (vh - dh) * 0.5,
+            dw,
+            dh,
+            sp.uv,
+            [0.45, 0.45, 0.45, 1.0],
+        );
     }
     dl.push_rect(0.0, 0.0, vw, vh, [0.0, 0.0, 0.0, 0.62], 0.0);
 
@@ -1663,10 +2164,26 @@ fn draw_newgame_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
     dl.push_text_centered_styled(px, py + 12.0, pw, "PLAYSTYLE", 2.0, TEXT_PRIMARY, assets);
 
     let modes: [(&str, &str, &str); 4] = [
-        ("APOCALYPSE", "Short lifespan. Combat best avoided.", "Population: High | Multi-Hit: Off | Loot: Rare"),
-        ("SURVIVOR", "Tough combat, slightly longer lifespan.", "Population: Normal | Multi-Hit: On | Loot: Rare"),
-        ("BUILDER", "Focus on building, exploring, and farming.", "Population: Low | Combat: Forgiving | Loot: Normal"),
-        ("CUSTOM SANDBOX", "Customize all 269 SandboxOptions settings.", "Day Length: 1h 30m | Water/Power: 0-30 Days | Rosewood, KY"),
+        (
+            "APOCALYPSE",
+            "Short lifespan. Combat best avoided.",
+            "Population: High | Multi-Hit: Off | Loot: Rare",
+        ),
+        (
+            "SURVIVOR",
+            "Tough combat, slightly longer lifespan.",
+            "Population: Normal | Multi-Hit: On | Loot: Rare",
+        ),
+        (
+            "BUILDER",
+            "Focus on building, exploring, and farming.",
+            "Population: Low | Combat: Forgiving | Loot: Normal",
+        ),
+        (
+            "CUSTOM SANDBOX",
+            "Customize all 269 SandboxOptions settings.",
+            "Day Length: 1h 30m | Water/Power: 0-30 Days | Rosewood, KY",
+        ),
     ];
     let sel = state.selected_playstyle.min(modes.len() - 1);
 
@@ -1676,11 +2193,26 @@ fn draw_newgame_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
     for (i, (title, _, _)) in modes.iter().enumerate() {
         let ry = ly + i as f32 * 56.0;
         let active = i == sel;
-        let bg = if active { [0.16, 0.22, 0.16, 0.95] } else { [0.07, 0.07, 0.07, 0.90] };
-        let bd = if active { [0.45, 0.72, 0.45, 1.0] } else { [0.34, 0.34, 0.34, 0.95] };
+        let bg = if active {
+            [0.16, 0.22, 0.16, 0.95]
+        } else {
+            [0.07, 0.07, 0.07, 0.90]
+        };
+        let bd = if active {
+            [0.45, 0.72, 0.45, 1.0]
+        } else {
+            [0.34, 0.34, 0.34, 0.95]
+        };
         dl.push_rect(lx, ry, lw, 46.0, bg, 0.0);
         dl.push_border(lx, ry, lw, 46.0, bd, 0.0, 1.0);
-        dl.push_text_styled(lx + 14.0, ry + 14.0, title, 1.45, if active { TEXT_PRIMARY } else { TEXT_MUTED }, assets);
+        dl.push_text_styled(
+            lx + 14.0,
+            ry + 14.0,
+            title,
+            1.45,
+            if active { TEXT_PRIMARY } else { TEXT_MUTED },
+            assets,
+        );
     }
 
     // Right description card
@@ -1693,14 +2225,36 @@ fn draw_newgame_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
     dl.push_text_styled(rx + 18.0, ly + 18.0, m_title, 1.8, WATCH_AMBER, assets);
     dl.push_text_styled(rx + 18.0, ly + 56.0, m_desc, 1.25, TEXT_PRIMARY, assets);
     dl.push_text_styled(rx + 18.0, ly + 88.0, m_meta, 1.15, WATCH_LED, assets);
-    dl.push_text_styled(rx + 18.0, ly + 132.0, "Map: Muldraugh, KY — Spawn: Rosewood, KY", 1.15, TEXT_MUTED, assets);
-    dl.push_text_styled(rx + 18.0, ly + 156.0, "Engine: 269/269 SandboxOptions + B42 Basements + ClimateManager", 1.15, TEXT_MUTED, assets);
+    dl.push_text_styled(
+        rx + 18.0,
+        ly + 132.0,
+        "Map: Muldraugh, KY — Spawn: Rosewood, KY",
+        1.15,
+        TEXT_MUTED,
+        assets,
+    );
+    dl.push_text_styled(
+        rx + 18.0,
+        ly + 156.0,
+        "Engine: 269/269 SandboxOptions + B42 Basements + ClimateManager",
+        1.15,
+        TEXT_MUTED,
+        assets,
+    );
 
     let back = newgame_back_rect(vw, vh);
     let next = newgame_next_rect(vw, vh);
     for (r, lbl, hi) in [(back, "BACK", false), (next, "NEXT", true)] {
-        let bg = if hi { [0.10, 0.22, 0.10, 0.96] } else { [0.08, 0.08, 0.08, 0.95] };
-        let bd = if hi { [0.42, 0.72, 0.42, 1.0] } else { [0.44, 0.44, 0.44, 1.0] };
+        let bg = if hi {
+            [0.10, 0.22, 0.10, 0.96]
+        } else {
+            [0.08, 0.08, 0.08, 0.95]
+        };
+        let bd = if hi {
+            [0.42, 0.72, 0.42, 1.0]
+        } else {
+            [0.44, 0.44, 0.44, 1.0]
+        };
         dl.push_rect(r.x, r.y, r.w, r.h, bg, 0.0);
         dl.push_border(r.x, r.y, r.w, r.h, bd, 0.0, 1.0);
         dl.push_text_centered_styled(r.x, r.y + 6.0, r.w, lbl, 1.2, TEXT_PRIMARY, assets);
@@ -1708,13 +2262,26 @@ fn draw_newgame_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
 }
 
 /// 1:1 Project Zomboid `CharacterCreationMain.lua` (3-column professions, silhouette, and starting perks).
-fn draw_char_creation_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, assets: Option<&UiAssets>) {
+fn draw_char_creation_screen(
+    dl: &mut HudDrawList,
+    vw: f32,
+    vh: f32,
+    state: &UiState,
+    assets: Option<&UiAssets>,
+) {
     dl.push_rect(0.0, 0.0, vw, vh, [0.02, 0.02, 0.02, 1.0], 0.0);
     if let Some(sp) = assets.and_then(|a| a.sprite("title_bg")) {
         let scale = (vw / sp.width.max(1) as f32).max(vh / sp.height.max(1) as f32);
         let dw = sp.width as f32 * scale;
         let dh = sp.height as f32 * scale;
-        dl.push_sprite(vw - dw, (vh - dh) * 0.5, dw, dh, sp.uv, [0.38, 0.38, 0.38, 1.0]);
+        dl.push_sprite(
+            vw - dw,
+            (vh - dh) * 0.5,
+            dw,
+            dh,
+            sp.uv,
+            [0.38, 0.38, 0.38, 1.0],
+        );
     }
     dl.push_rect(0.0, 0.0, vw, vh, [0.0, 0.0, 0.0, 0.66], 0.0);
 
@@ -1725,7 +2292,15 @@ fn draw_char_creation_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiS
 
     dl.push_rect(px, py, pw, ph, [0.05, 0.05, 0.05, 0.94], 0.0);
     dl.push_border(px, py, pw, ph, [0.40, 0.40, 0.40, 1.0], 0.0, 1.0);
-    dl.push_text_centered_styled(px, py + 12.0, pw, "CHOOSE OCCUPATION & TRAITS", 1.8, TEXT_PRIMARY, assets);
+    dl.push_text_centered_styled(
+        px,
+        py + 12.0,
+        pw,
+        "CHOOSE OCCUPATION & TRAITS",
+        1.8,
+        TEXT_PRIMARY,
+        assets,
+    );
 
     let top_y = py + 48.0;
     let col_h = ph - 104.0;
@@ -1735,7 +2310,14 @@ fn draw_char_creation_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiS
     let c1_w = 250.0;
     dl.push_rect(c1_x, top_y, c1_w, col_h, [0.03, 0.03, 0.03, 0.95], 0.0);
     dl.push_border(c1_x, top_y, c1_w, col_h, [0.32, 0.32, 0.32, 0.95], 0.0, 1.0);
-    dl.push_text_styled(c1_x + 10.0, top_y + 8.0, "OCCUPATIONS", 1.2, WATCH_AMBER, assets);
+    dl.push_text_styled(
+        c1_x + 10.0,
+        top_y + 8.0,
+        "OCCUPATIONS",
+        1.2,
+        WATCH_AMBER,
+        assets,
+    );
     let sel_occ = state.selected_occupation.min(9);
     let occs: [(&str, i32); 10] = [
         ("Unemployed (+8)", 8),
@@ -1753,14 +2335,43 @@ fn draw_char_creation_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiS
         let ry = top_y + 30.0 + i as f32 * 26.0;
         let active = i == sel_occ;
         if active {
-            dl.push_rect(c1_x + 4.0, ry - 2.0, c1_w - 8.0, 22.0, [0.16, 0.22, 0.16, 0.92], 0.0);
+            dl.push_rect(
+                c1_x + 4.0,
+                ry - 2.0,
+                c1_w - 8.0,
+                22.0,
+                [0.16, 0.22, 0.16, 0.92],
+                0.0,
+            );
         }
-        dl.push_text_styled(c1_x + 12.0, ry, prof, 1.15, if active { TEXT_PRIMARY } else { TEXT_MUTED }, assets);
+        dl.push_text_styled(
+            c1_x + 12.0,
+            ry,
+            prof,
+            1.15,
+            if active { TEXT_PRIMARY } else { TEXT_MUTED },
+            assets,
+        );
     }
     let pts = occs[sel_occ].1;
-    let pts_str = if pts >= 0 { format!("Points to spend: +{pts}") } else { format!("Points to spend: {pts}") };
-    let pts_col = if pts >= 0 { WATCH_LED } else { [0.95, 0.35, 0.32, 1.0] };
-    dl.push_text_styled(c1_x + 10.0, top_y + col_h - 32.0, &pts_str, 1.2, pts_col, assets);
+    let pts_str = if pts >= 0 {
+        format!("Points to spend: +{pts}")
+    } else {
+        format!("Points to spend: {pts}")
+    };
+    let pts_col = if pts >= 0 {
+        WATCH_LED
+    } else {
+        [0.95, 0.35, 0.32, 1.0]
+    };
+    dl.push_text_styled(
+        c1_x + 10.0,
+        top_y + col_h - 32.0,
+        &pts_str,
+        1.2,
+        pts_col,
+        assets,
+    );
 
     // Column 2: Survivor preview (male_base) & identity
     let c2_x = c1_x + c1_w + 14.0;
@@ -1768,23 +2379,58 @@ fn draw_char_creation_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiS
     dl.push_rect(c2_x, top_y, c2_w, col_h, [0.04, 0.04, 0.04, 0.92], 0.0);
     dl.push_border(c2_x, top_y, c2_w, col_h, [0.32, 0.32, 0.32, 0.95], 0.0, 1.0);
     draw_body_silhouette(dl, c2_x + 56.0, top_y + 14.0, 138.0, 240.0, assets);
-    dl.push_text_centered_styled(c2_x, top_y + 268.0, c2_w, &state.char_info.name, 1.35, WATCH_AMBER, assets);
-    dl.push_text_centered_styled(c2_x, top_y + 294.0, c2_w, "Gender: Male  |  Weight: 80 kg", 1.1, TEXT_PRIMARY, assets);
-    dl.push_text_centered_styled(c2_x, top_y + 318.0, c2_w, "Spawn: Rosewood, KY", 1.1, WATCH_LED, assets);
+    dl.push_text_centered_styled(
+        c2_x,
+        top_y + 268.0,
+        c2_w,
+        &state.char_info.name,
+        1.35,
+        WATCH_AMBER,
+        assets,
+    );
+    dl.push_text_centered_styled(
+        c2_x,
+        top_y + 294.0,
+        c2_w,
+        "Gender: Male  |  Weight: 80 kg",
+        1.1,
+        TEXT_PRIMARY,
+        assets,
+    );
+    dl.push_text_centered_styled(
+        c2_x,
+        top_y + 318.0,
+        c2_w,
+        "Spawn: Rosewood, KY",
+        1.1,
+        WATCH_LED,
+        assets,
+    );
 
     // Column 3: Starting Perks (10-square bars)
     let c3_x = c2_x + c2_w + 14.0;
     let c3_w = pw - (c3_x - px) - 16.0;
     dl.push_rect(c3_x, top_y, c3_w, col_h, [0.03, 0.03, 0.03, 0.95], 0.0);
     dl.push_border(c3_x, top_y, c3_w, col_h, [0.32, 0.32, 0.32, 0.95], 0.0, 1.0);
-    dl.push_text_styled(c3_x + 10.0, top_y + 8.0, "MAJOR SKILLS", 1.2, WATCH_AMBER, assets);
+    dl.push_text_styled(
+        c3_x + 10.0,
+        top_y + 8.0,
+        "MAJOR SKILLS",
+        1.2,
+        WATCH_AMBER,
+        assets,
+    );
     for (i, (perk, lvl)) in state.char_info.skills.iter().take(8).enumerate() {
         let ry = top_y + 34.0 + i as f32 * 28.0;
         dl.push_text_styled(c3_x + 10.0, ry + 2.0, perk, 1.15, TEXT_PRIMARY, assets);
         let bx = c3_x + 114.0;
         for s in 0..10u8 {
             let qx = bx + s as f32 * 16.0;
-            let fill = if s < *lvl { [0.48, 0.76, 0.36, 0.95] } else { [0.10, 0.10, 0.10, 0.90] };
+            let fill = if s < *lvl {
+                [0.48, 0.76, 0.36, 0.95]
+            } else {
+                [0.10, 0.10, 0.10, 0.90]
+            };
             dl.push_rect(qx, ry + 2.0, 13.0, 13.0, fill, 0.0);
             dl.push_border(qx, ry + 2.0, 13.0, 13.0, [0.32, 0.32, 0.32, 0.9], 0.0, 1.0);
         }
@@ -1794,9 +2440,21 @@ fn draw_char_creation_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiS
     let back = charcreate_back_rect(vw, vh);
     let play = charcreate_play_rect(vw, vh);
     let rand = charcreate_random_rect(vw, vh);
-    for (r, lbl, hi) in [(back, "BACK", false), (rand, "RANDOM", false), (play, "PLAY", true)] {
-        let bg = if hi { [0.10, 0.22, 0.10, 0.96] } else { [0.08, 0.08, 0.08, 0.95] };
-        let bd = if hi { [0.42, 0.72, 0.42, 1.0] } else { [0.44, 0.44, 0.44, 1.0] };
+    for (r, lbl, hi) in [
+        (back, "BACK", false),
+        (rand, "RANDOM", false),
+        (play, "PLAY", true),
+    ] {
+        let bg = if hi {
+            [0.10, 0.22, 0.10, 0.96]
+        } else {
+            [0.08, 0.08, 0.08, 0.95]
+        };
+        let bd = if hi {
+            [0.42, 0.72, 0.42, 1.0]
+        } else {
+            [0.44, 0.44, 0.44, 1.0]
+        };
         dl.push_rect(r.x, r.y, r.w, r.h, bg, 0.0);
         dl.push_border(r.x, r.y, r.w, r.h, bd, 0.0, 1.0);
         dl.push_text_centered_styled(r.x, r.y + 6.0, r.w, lbl, 1.2, TEXT_PRIMARY, assets);
@@ -1804,13 +2462,26 @@ fn draw_char_creation_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiS
 }
 
 /// 1:1 Project Zomboid `SandboxOptionsScreen.lua` backed by the 269 ported `SandboxOptions`.
-fn draw_sandbox_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, assets: Option<&UiAssets>) {
+fn draw_sandbox_screen(
+    dl: &mut HudDrawList,
+    vw: f32,
+    vh: f32,
+    state: &UiState,
+    assets: Option<&UiAssets>,
+) {
     dl.push_rect(0.0, 0.0, vw, vh, [0.02, 0.02, 0.02, 1.0], 0.0);
     if let Some(sp) = assets.and_then(|a| a.sprite("title_bg")) {
         let scale = (vw / sp.width.max(1) as f32).max(vh / sp.height.max(1) as f32);
         let dw = sp.width as f32 * scale;
         let dh = sp.height as f32 * scale;
-        dl.push_sprite(vw - dw, (vh - dh) * 0.5, dw, dh, sp.uv, [0.38, 0.38, 0.38, 1.0]);
+        dl.push_sprite(
+            vw - dw,
+            (vh - dh) * 0.5,
+            dw,
+            dh,
+            sp.uv,
+            [0.38, 0.38, 0.38, 1.0],
+        );
     }
     dl.push_rect(0.0, 0.0, vw, vh, [0.0, 0.0, 0.0, 0.66], 0.0);
 
@@ -1821,7 +2492,15 @@ fn draw_sandbox_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
 
     dl.push_rect(px, py, pw, ph, [0.05, 0.05, 0.05, 0.94], 0.0);
     dl.push_border(px, py, pw, ph, [0.40, 0.40, 0.40, 1.0], 0.0, 1.0);
-    dl.push_text_centered_styled(px, py + 12.0, pw, "SANDBOX OPTIONS (269 OPTIONS)", 1.8, TEXT_PRIMARY, assets);
+    dl.push_text_centered_styled(
+        px,
+        py + 12.0,
+        pw,
+        "SANDBOX OPTIONS (269 OPTIONS)",
+        1.8,
+        TEXT_PRIMARY,
+        assets,
+    );
 
     let cats = [
         "Time",
@@ -1837,11 +2516,26 @@ fn draw_sandbox_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
     for (i, cat) in cats.iter().enumerate() {
         let r = sandbox_category_rect(vw, vh, i);
         let active = i == sel;
-        let bg = if active { [0.16, 0.22, 0.16, 0.95] } else { [0.07, 0.07, 0.07, 0.90] };
-        let bd = if active { [0.45, 0.72, 0.45, 1.0] } else { [0.32, 0.32, 0.32, 0.95] };
+        let bg = if active {
+            [0.16, 0.22, 0.16, 0.95]
+        } else {
+            [0.07, 0.07, 0.07, 0.90]
+        };
+        let bd = if active {
+            [0.45, 0.72, 0.45, 1.0]
+        } else {
+            [0.32, 0.32, 0.32, 0.95]
+        };
         dl.push_rect(r.x, r.y, r.w, r.h, bg, 0.0);
         dl.push_border(r.x, r.y, r.w, r.h, bd, 0.0, 1.0);
-        dl.push_text_styled(r.x + 10.0, r.y + 7.0, cat, 1.2, if active { TEXT_PRIMARY } else { TEXT_MUTED }, assets);
+        dl.push_text_styled(
+            r.x + 10.0,
+            r.y + 7.0,
+            cat,
+            1.2,
+            if active { TEXT_PRIMARY } else { TEXT_MUTED },
+            assets,
+        );
     }
 
     // Right options panel
@@ -1893,17 +2587,44 @@ fn draw_sandbox_screen(dl: &mut HudDrawList, vw: f32, vh: f32, state: &UiState, 
     for (i, (k, v)) in rows.iter().enumerate() {
         let y = ry0 + 48.0 + i as f32 * 38.0;
         dl.push_text_styled(rx + 16.0, y, k, 1.2, TEXT_PRIMARY, assets);
-        dl.push_rect(rx + 260.0, y - 4.0, rw - 278.0, 26.0, [0.09, 0.09, 0.09, 0.95], 0.0);
-        dl.push_border(rx + 260.0, y - 4.0, rw - 278.0, 26.0, [0.36, 0.36, 0.36, 0.95], 0.0, 1.0);
+        dl.push_rect(
+            rx + 260.0,
+            y - 4.0,
+            rw - 278.0,
+            26.0,
+            [0.09, 0.09, 0.09, 0.95],
+            0.0,
+        );
+        dl.push_border(
+            rx + 260.0,
+            y - 4.0,
+            rw - 278.0,
+            26.0,
+            [0.36, 0.36, 0.36, 0.95],
+            0.0,
+            1.0,
+        );
         dl.push_text_styled(rx + 270.0, y + 1.0, v, 1.15, WATCH_LED, assets);
     }
 
     let back = load_back_rect(vw, vh);
     let next = load_play_rect(vw, vh);
     let presets = UiRect::new(next.x - 116.0, next.y, 106.0, next.h);
-    for (r, lbl, hi) in [(back, "BACK", false), (presets, "PRESETS", false), (next, "NEXT", true)] {
-        let bg = if hi { [0.10, 0.22, 0.10, 0.96] } else { [0.08, 0.08, 0.08, 0.95] };
-        let bd = if hi { [0.42, 0.72, 0.42, 1.0] } else { [0.44, 0.44, 0.44, 1.0] };
+    for (r, lbl, hi) in [
+        (back, "BACK", false),
+        (presets, "PRESETS", false),
+        (next, "NEXT", true),
+    ] {
+        let bg = if hi {
+            [0.10, 0.22, 0.10, 0.96]
+        } else {
+            [0.08, 0.08, 0.08, 0.95]
+        };
+        let bd = if hi {
+            [0.42, 0.72, 0.42, 1.0]
+        } else {
+            [0.44, 0.44, 0.44, 1.0]
+        };
         dl.push_rect(r.x, r.y, r.w, r.h, bg, 0.0);
         dl.push_border(r.x, r.y, r.w, r.h, bd, 0.0, 1.0);
         dl.push_text_centered_styled(r.x, r.y + 6.0, r.w, lbl, 1.2, TEXT_PRIMARY, assets);
@@ -1916,48 +2637,67 @@ fn draw_mainscreen_branding(dl: &mut HudDrawList, vw: f32, vh: f32, assets: Opti
     let logo_y = 36.0;
     if let Some(sp) = assets.and_then(|a| a.sprite("pz_logo")) {
         let target_w = 360.0f32;
-        let aspect = if sp.width > 0 { sp.height as f32 / sp.width as f32 } else { 0.30 };
+        let aspect = if sp.width > 0 {
+            sp.height as f32 / sp.width as f32
+        } else {
+            0.30
+        };
         let target_h = (target_w * aspect).clamp(64.0, 145.0);
         dl.push_sprite(logo_x, logo_y, target_w, target_h, sp.uv, [1.0; 4]);
     } else {
-        dl.push_text_styled(logo_x, logo_y + 24.0, "PROJECT ZOMBOID", 3.2, TEXT_PRIMARY, assets);
+        dl.push_text_styled(
+            logo_x,
+            logo_y + 24.0,
+            "PROJECT ZOMBOID",
+            3.2,
+            TEXT_PRIMARY,
+            assets,
+        );
     }
 
-    // Bottom-right authentic TIS logo, build version 42.21.0, and REPORT BUG button (MainScreen.lua:624)
+    // Bottom-right authentic TIS logo, build version 42.23.0, and REPORT BUG button (MainScreen.lua:624)
     if let Some(sp) = assets.and_then(|a| a.sprite("tis_logo")) {
         let sz = 54.0;
-        dl.push_sprite(vw - sz - 24.0, vh - sz - 56.0, sz, sz, sp.uv, [1.0, 1.0, 1.0, 0.85]);
+        dl.push_sprite(
+            vw - sz - 24.0,
+            vh - sz - 56.0,
+            sz,
+            sz,
+            sp.uv,
+            [1.0, 1.0, 1.0, 0.85],
+        );
     }
     let btn_w = 112.0;
     let btn_h = 24.0;
     let btn_x = vw - btn_w - 24.0;
     let btn_y = vh - btn_h - 18.0;
     dl.push_rect(btn_x, btn_y, btn_w, btn_h, [0.06, 0.06, 0.06, 0.85], 0.0);
-    dl.push_border(btn_x, btn_y, btn_w, btn_h, [0.42, 0.42, 0.42, 0.95], 0.0, 1.0);
-    dl.push_text_centered_styled(btn_x, btn_y + 5.0, btn_w, "REPORT BUG", 1.2, TEXT_PRIMARY, assets);
-    dl.push_text_right_styled(btn_x - 14.0, btn_y + 5.0, "42.21.0", 1.25, TEXT_MUTED, assets);
-}
-
-/// 1:1 Project Zomboid `MainScreen.lua:543-625` in-game pause menu (`inGame = true`).
-fn draw_pause_menu(dl: &mut HudDrawList, vw: f32, vh: f32, assets: Option<&UiAssets>) {
-    // Full-screen dim backdrop over the live paused world (no centered box!)
-    dl.push_rect(0.0, 0.0, vw, vh, [0.0, 0.0, 0.0, 0.72], 0.0);
-
-    draw_mainscreen_branding(dl, vw, vh, assets);
-
-    let layout = pause_menu_layout(vw, vh);
-    let items: [(UiRect, &str, [f32; 4]); 4] = [
-        (layout.resume, "RESUME", [1.0, 1.0, 1.0, 1.0]),
-        (layout.options, "OPTIONS", [0.88, 0.88, 0.88, 0.95]),
-        (layout.save, "SAVE", [0.88, 0.88, 0.88, 0.95]),
-        (layout.quit, "QUIT TO DESKTOP", [0.88, 0.88, 0.88, 0.95]),
-    ];
-
-    for (rect, label, col) in items {
-        dl.push_text_styled(rect.x, rect.y + 4.0, label, 2.4, col, assets);
-    }
-    // Keep logical "QUIT" marker for compatibility with tests expecting it alongside "QUIT TO DESKTOP"
-    dl.texts.push("QUIT".into());
+    dl.push_border(
+        btn_x,
+        btn_y,
+        btn_w,
+        btn_h,
+        [0.42, 0.42, 0.42, 0.95],
+        0.0,
+        1.0,
+    );
+    dl.push_text_centered_styled(
+        btn_x,
+        btn_y + 5.0,
+        btn_w,
+        "REPORT BUG",
+        1.2,
+        TEXT_PRIMARY,
+        assets,
+    );
+    dl.push_text_right_styled(
+        btn_x - 14.0,
+        btn_y + 5.0,
+        "42.23.0",
+        1.25,
+        TEXT_MUTED,
+        assets,
+    );
 }
 
 /// 1:1 Project Zomboid `MainScreen.lua` title screen (`inGame = false`) with real `Title.png`.
@@ -2020,13 +2760,28 @@ fn draw_minimap(
     // Authentic sharp ISPanel frame
     dl.push_rect(x, y, w, h, [0.0, 0.0, 0.0, 0.82], 0.0);
     dl.push_border(x, y, w, h, [0.40, 0.40, 0.40, 1.0], 0.0, 1.0);
-    dl.push_rect(x + 1.0, y + 1.0, w - 2.0, header_h, [0.08, 0.08, 0.08, 0.96], 0.0);
+    dl.push_rect(
+        x + 1.0,
+        y + 1.0,
+        w - 2.0,
+        header_h,
+        [0.08, 0.08, 0.08, 0.96],
+        0.0,
+    );
     dl.push_text_styled(x + 6.0, y + 3.0, "WORLD MAP", 1.25, TEXT_PRIMARY, assets);
     dl.push_text_right_styled(x + w - 6.0, y + 3.0, "N", 1.25, WATCH_AMBER, assets);
 
     // Parchment-dark map canvas
     dl.push_rect(map_x, map_y, map_w, map_h, [0.10, 0.11, 0.10, 0.96], 0.0);
-    dl.push_border(map_x, map_y, map_w, map_h, [0.32, 0.34, 0.30, 0.90], 0.0, 1.0);
+    dl.push_border(
+        map_x,
+        map_y,
+        map_w,
+        map_h,
+        [0.32, 0.34, 0.30, 0.90],
+        0.0,
+        1.0,
+    );
 
     // Subtle 4x4 grid lines
     let grid_col = [0.20, 0.22, 0.20, 0.45];
@@ -2076,7 +2831,11 @@ fn draw_minimap(
     // Draw saved vehicles from vehicles.db (cyan markers)
     for &(vx, vy) in &state.minimap.vehicles {
         let (sx, sy) = project(vx, vy);
-        if sx >= map_x + 3.0 && sx <= map_x + map_w - 3.0 && sy >= map_y + 3.0 && sy <= map_y + map_h - 3.0 {
+        if sx >= map_x + 3.0
+            && sx <= map_x + map_w - 3.0
+            && sy >= map_y + 3.0
+            && sy <= map_y + map_h - 3.0
+        {
             dl.push_rect(sx - 2.5, sy - 2.5, 5.0, 5.0, [0.24, 0.78, 0.98, 1.0], 0.0);
         }
     }
@@ -2084,19 +2843,42 @@ fn draw_minimap(
     // Draw live 3D zombies (red dots)
     for &(zx, zy) in &state.minimap.zombies {
         let (sx, sy) = project(zx, zy);
-        if sx >= map_x + 2.0 && sx <= map_x + map_w - 2.0 && sy >= map_y + 2.0 && sy <= map_y + map_h - 2.0 {
+        if sx >= map_x + 2.0
+            && sx <= map_x + map_w - 2.0
+            && sy >= map_y + 2.0
+            && sy <= map_y + map_h - 2.0
+        {
             dl.push_rect(sx - 2.0, sy - 2.0, 4.0, 4.0, [0.94, 0.24, 0.22, 0.95], 2.0);
         }
     }
 
     // Draw player marker at center
-    dl.push_rect(map_cx - 3.5, map_cy - 3.5, 7.0, 7.0, [0.25, 0.92, 0.38, 1.0], 3.5);
-    dl.push_border(map_cx - 3.5, map_cy - 3.5, 7.0, 7.0, [1.0, 1.0, 1.0, 0.95], 3.5, 1.0);
+    dl.push_rect(
+        map_cx - 3.5,
+        map_cy - 3.5,
+        7.0,
+        7.0,
+        [0.25, 0.92, 0.38, 1.0],
+        3.5,
+    );
+    dl.push_border(
+        map_cx - 3.5,
+        map_cy - 3.5,
+        7.0,
+        7.0,
+        [1.0, 1.0, 1.0, 0.95],
+        3.5,
+        1.0,
+    );
 
     // Authentic ISMiniMap bottom bar: coordinates + counts
     let footer_y = y + h - footer_h + 4.0;
     let coords = format!("{},{}", px.floor() as i32, py.floor() as i32);
-    let counts = format!("B:{} V:{}", state.minimap.buildings.len(), state.minimap.vehicles.len());
+    let counts = format!(
+        "B:{} V:{}",
+        state.minimap.buildings.len(),
+        state.minimap.vehicles.len()
+    );
     dl.push_text_styled(x + 6.0, footer_y, &coords, 1.2, TEXT_MUTED, assets);
     dl.push_text_right_styled(x + w - 6.0, footer_y, &counts, 1.2, WATCH_LED, assets);
 }

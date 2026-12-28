@@ -89,6 +89,27 @@ impl DataChunk {
         }
     }
 
+    /// `setOrAddSquare(x, y, z, flags, true)`
+    pub fn set_or_add_square(&mut self, x: i32, y: i32, z: i32, flags: u8) {
+        self.ensure_squares(z);
+        let i = usize::try_from(Self::coord_1d(x, y, z)).ok();
+        if let Some(f) = i.and_then(|i| self.square_flags.as_mut()?.get_mut(i)) {
+            *f = flags;
+        }
+    }
+
+    /// `DataChunk.save(ByteBuffer)`: its length, the highest level, the count of flags and the flags.
+    pub fn save(&self) -> Vec<u8> {
+        let n = (self.highest_z + 1) * 8 * 8;
+        let flags = self.square_flags.as_deref().unwrap_or_default();
+        let mut out = Vec::with_capacity(12 + n as usize);
+        for v in [n + 12, self.highest_z, n] {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        out.extend(flags.iter().take(n as usize));
+        out
+    }
+
     /// `DataChunk.load(ByteBuffer, int, boolean)`: an optional length, the highest level, a byte count, then that
     /// many flag bytes. The original catches and logs every exception, keeping what was set before it.
     pub fn load(&mut self, bb: &mut ByteBuffer, _world_version: i32, read_length: bool) {
@@ -147,6 +168,15 @@ impl DataRoot {
         self.cells
             .get(&hash(chunkx / 32, chunky / 32))?
             .get(&hash(chunkx, chunky))
+    }
+
+    /// `updateExistingSquare`: of a chunk that is known
+    pub fn update_existing_square(&mut self, (x, y, z): (i32, i32, i32), flags: u8) {
+        let (cx, cy) = (pz_math::coordmodulo(x, 8), pz_math::coordmodulo(y, 8));
+        let cell = self.cells.get_mut(&hash(x / 256, y / 256));
+        if let Some(chunk) = cell.and_then(|c| c.get_mut(&hash(x / 8, y / 8))) {
+            chunk.set_or_add_square(cx, cy, z, flags);
+        }
     }
 
     /// `getAllChunks`, sorted by (chunk x, chunk y) for printing.

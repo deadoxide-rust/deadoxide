@@ -68,10 +68,7 @@ impl ConfigFile {
     /// zombie.config.ConfigFile.read: false when the file does not exist or a line raises an exception (the options
     /// read before it stay in `options`). Lines are the text `BufferedReader.readLine` returns (the file read as
     /// UTF-8), trimmed; blank lines and `#` comments are skipped; a line without '=' is only logged; the others are
-    /// `line.split("=")` (trailing empty pieces dropped): the `versionString` key sets `version`
-    /// (`Integer.parseInt(ss[1])`, a NumberFormatException only logged), any other key becomes an option with value
-    /// `ss[1]` or "". `ss[0]` or `ss[1]` past the end of the array (a line of only '=', or "Version=") and an empty
-    /// key (IllegalArgumentException) end the read with false.
+    /// split at the first '=' only. Invalid version numbers are logged and ignored. Empty keys fail.
     pub fn read(&mut self, file_name: &str) -> bool {
         self.options = Vec::new();
         self.version = 0;
@@ -88,24 +85,15 @@ impl ConfigFile {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            if !line.contains('=') {
-                // fileError: DebugLog only
+            let Some((key, value)) = line.split_once('=') else {
                 continue;
-            }
-            let ss = java::split_char(line, '=');
-            let Some(key) = ss.first() else {
-                return false;
             };
-            if self.version_string == *key {
-                let Some(value) = ss.get(1) else {
-                    return false;
-                };
+            if self.version_string == key {
                 if let Some(v) = java::parse_int(value) {
                     self.version = v;
                 }
             } else {
-                let Ok(option) = StringConfigOption::new(key, ss.get(1).copied().unwrap_or(""))
-                else {
+                let Ok(option) = StringConfigOption::new(key, value) else {
                     return false;
                 };
                 self.options.push(option);

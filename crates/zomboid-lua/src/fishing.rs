@@ -216,7 +216,7 @@ fn parse_fishing_save(data: &[u8]) -> std::io::Result<FishingSave> {
         return Err(invalid());
     }
     let mut chum = Vec::with_capacity(count);
-    for entry in data[12..expected].chunks_exact(16) {
+    for entry in data[12..expected].as_chunks::<16>().0 {
         chum.push(ChumEntry {
             key: i64::from_be_bytes(entry[0..8].try_into().map_err(|_| invalid())?),
             max_force_time: int(&entry[8..12])?,
@@ -810,7 +810,9 @@ mod tests {
             .unwrap();
         let bytes: Vec<u8> = hex
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
             .collect();
         let save = parse_fishing_save(&bytes).unwrap();

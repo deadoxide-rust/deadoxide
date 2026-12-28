@@ -1,6 +1,6 @@
 //! zombie.iso.IsoMovingObject: the position, facing and modData a save stores for anything that moves (characters,
 //! corpses, vehicles).
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTable;
 
 /// zombie.iso.IsoMovingObject, the saved fields.
@@ -23,6 +23,24 @@ pub struct IsoMovingObject {
 }
 
 impl IsoMovingObject {
+    /// zombie.iso.IsoMovingObject.save: the serialised player class id, offsets, position, direction and modData.
+    pub fn save_player(&self, output: &mut ByteBufferWriter) {
+        output.put(1);
+        output.put(1);
+        output.put_float(self.offset_x);
+        output.put_float(self.offset_y);
+        output.put_float(self.x);
+        output.put_float(self.y);
+        output.put_float(self.z);
+        output.put_int(self.dir & 7);
+        if let Some(table) = self.table.as_ref().filter(|t| !t.entries.is_empty()) {
+            output.put(1);
+            table.save(output);
+        } else {
+            output.put(0);
+        }
+    }
+
     /// zombie.iso.IsoMovingObject.load. `IsoWorld.saveoffsetx/saveoffsety` are 0 outside the old world-shift code.
     pub fn load(b: &mut ByteBuffer, world_version: i32) -> Result<Self, String> {
         let offset_x = b.get_float()?;

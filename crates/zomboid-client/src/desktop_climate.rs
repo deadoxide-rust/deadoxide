@@ -79,6 +79,10 @@ pub fn tick_desktop_climate<R: JavaRandom>(
     clock: &GameClock,
     rand: &mut RandAbstract<R>,
 ) -> ClimateSight {
+    // the session's ClimateManager.instance is the game's one
+    if let Some((serial, time)) = crate::session_ui::world_time() {
+        return climate.follow(serial, &time);
+    }
     climate.sync_clock(
         clock.time,
         clock.year,

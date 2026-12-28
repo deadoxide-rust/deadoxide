@@ -2,20 +2,20 @@
 use super::language::Language;
 use super::language_file::LanguageFile;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// zombie.core.Languages: the languages in list order (EN first, then the folders in the order the file system
 /// lists them) and the default language (EN).
 #[derive(Clone, Debug)]
 pub struct Languages {
-    pub languages: Vec<Rc<Language>>,
-    pub default_language: Rc<Language>,
+    pub languages: Vec<Arc<Language>>,
+    pub default_language: Arc<Language>,
 }
 
 impl Default for Languages {
     /// zombie.core.Languages(): only the built-in English.
     fn default() -> Self {
-        let en = Rc::new(english());
+        let en = Arc::new(english());
         Languages {
             languages: vec![en.clone()],
             default_language: en,
@@ -37,27 +37,36 @@ impl Languages {
     /// zombie.core.Languages.init: the built-in English, then `loadTranslateDirectory` of the game's
     /// `media/lua/shared/Translate` (`ZomboidFileSystem.getMediaPath`). Mods are not ported (no mod is active in the
     /// compared runs).
+    /// Then the loaded mods' folders, the common one before the version's.
     pub fn init(&mut self, base: &Path) {
         self.languages.clear();
-        self.default_language = Rc::new(english());
+        self.default_language = Arc::new(english());
         self.languages.push(self.default_language.clone());
         self.load_translate_directory(&base.join("media/lua/shared/Translate"));
+        for m in &crate::zombie::modding::loaded_mods::of(base).mods {
+            for dir in [&m.common_dir, &m.version_dir] {
+                let dir = Path::new(dir).join("media/lua/shared/Translate");
+                if dir.is_dir() {
+                    self.load_translate_directory(&dir);
+                }
+            }
+        }
     }
 
     /// zombie.core.Languages.getDefaultLanguage.
-    pub fn get_default_language(&self) -> Rc<Language> {
+    pub fn get_default_language(&self) -> Arc<Language> {
         self.default_language.clone()
     }
 
     /// zombie.core.Languages.getByIndex.
-    pub fn get_by_index(&self, index: i32) -> Option<Rc<Language>> {
+    pub fn get_by_index(&self, index: i32) -> Option<Arc<Language>> {
         usize::try_from(index)
             .ok()
             .and_then(|i| self.languages.get(i).cloned())
     }
 
     /// zombie.core.Languages.getByName: the first language whose name equals `name` ignoring case (none for null).
-    pub fn get_by_name(&self, name: Option<&str>) -> Option<Rc<Language>> {
+    pub fn get_by_name(&self, name: Option<&str>) -> Option<Arc<Language>> {
         let name = name?;
         self.languages
             .iter()
@@ -93,7 +102,7 @@ impl Languages {
             let Ok(data) = LanguageFile::new(&name, &path.join("language.json")) else {
                 continue;
             };
-            let lang = Rc::new(Language {
+            let lang = Arc::new(Language {
                 name: data.name.clone(),
                 text: data.language_name,
                 base: data.base,

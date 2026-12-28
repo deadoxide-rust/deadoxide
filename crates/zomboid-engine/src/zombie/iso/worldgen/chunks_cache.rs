@@ -60,42 +60,74 @@ impl ChunksCache {
 
     /// ChunksCache.getMinChunkX.
     pub fn get_min_chunk_x(&self) -> i32 {
-        if self.initialized { self.min_chunk_x } else { i32::MAX }
+        if self.initialized {
+            self.min_chunk_x
+        } else {
+            i32::MAX
+        }
     }
 
     /// ChunksCache.getMaxChunkX.
     pub fn get_max_chunk_x(&self) -> i32 {
-        if self.initialized { self.max_chunk_x } else { i32::MIN }
+        if self.initialized {
+            self.max_chunk_x
+        } else {
+            i32::MIN
+        }
     }
 
     /// ChunksCache.getMinChunkY.
     pub fn get_min_chunk_y(&self) -> i32 {
-        if self.initialized { self.min_chunk_y } else { i32::MAX }
+        if self.initialized {
+            self.min_chunk_y
+        } else {
+            i32::MAX
+        }
     }
 
     /// ChunksCache.getMaxChunkY.
     pub fn get_max_chunk_y(&self) -> i32 {
-        if self.initialized { self.max_chunk_y } else { i32::MIN }
+        if self.initialized {
+            self.max_chunk_y
+        } else {
+            i32::MIN
+        }
     }
 
     /// ChunksCache.getMinTileX.
     pub fn get_min_tile_x(&self) -> i32 {
-        if self.initialized { self.min_chunk_x.wrapping_mul(8) } else { i32::MAX }
+        if self.initialized {
+            self.min_chunk_x.wrapping_mul(8)
+        } else {
+            i32::MAX
+        }
     }
 
     /// ChunksCache.getMaxTileX.
     pub fn get_max_tile_x(&self) -> i32 {
-        if self.initialized { self.max_chunk_x.wrapping_add(1).wrapping_mul(8) } else { i32::MIN }
+        if self.initialized {
+            self.max_chunk_x.wrapping_add(1).wrapping_mul(8)
+        } else {
+            i32::MIN
+        }
     }
 
     /// ChunksCache.getMinTileY.
     pub fn get_min_tile_y(&self) -> i32 {
-        if self.initialized { self.min_chunk_y.wrapping_mul(8) } else { i32::MAX }
+        if self.initialized {
+            self.min_chunk_y.wrapping_mul(8)
+        } else {
+            i32::MAX
+        }
     }
 
     /// ChunksCache.getMaxTileY.
     pub fn get_max_tile_y(&self) -> i32 {
-        if self.initialized { self.max_chunk_y.wrapping_add(1).wrapping_mul(8) } else { i32::MIN }
+        if self.initialized {
+            self.max_chunk_y.wrapping_add(1).wrapping_mul(8)
+        } else {
+            i32::MIN
+        }
     }
 
     /// ChunksCache.getGridSquare: cache-local coordinates, not absolute world coordinates. Java's
@@ -103,16 +135,25 @@ impl ChunksCache {
     pub fn get_grid_square(&self, local_x: i32, local_y: i32, z: i32) -> Option<&IsoGridSquare> {
         let cx = local_x / 8;
         let cy = local_y / 8;
-        let chunk = self.get(ChunkCoord::new(self.get_min_chunk_x() + cx, self.get_min_chunk_y() + cy))?;
+        let chunk = self.get(ChunkCoord::new(
+            self.get_min_chunk_x() + cx,
+            self.get_min_chunk_y() + cy,
+        ))?;
         chunk.get_grid_square(local_x - cx * 8, local_y - cy * 8, z)
     }
 
     /// ChunksCache.getGridSquare, mutable variant for the engine's owned square storage.
-    pub fn get_grid_square_mut(&mut self, local_x: i32, local_y: i32, z: i32) -> Option<&mut IsoGridSquare> {
+    pub fn get_grid_square_mut(
+        &mut self,
+        local_x: i32,
+        local_y: i32,
+        z: i32,
+    ) -> Option<&mut IsoGridSquare> {
         let cx = local_x / 8;
         let cy = local_y / 8;
         let key = ChunkCoord::new(self.get_min_chunk_x() + cx, self.get_min_chunk_y() + cy);
-        self.get_mut(key)?.get_grid_square_mut(local_x - cx * 8, local_y - cy * 8, z)
+        self.get_mut(key)?
+            .get_grid_square_mut(local_x - cx * 8, local_y - cy * 8, z)
     }
 
     /// HashMap.containsKey.

@@ -32,3 +32,4 @@
 //! `AdjustCurrXAndCopyToSEL`, ported here as 1.5.4.
 pub mod core;
 pub mod engine;
+pub mod offset;

@@ -1,10 +1,9 @@
-//! zombie.iso.MetaTracker (the read side of `metadata.bin`), with the two classes it loads: zombie.iso.Helicopter
+//! zombie.iso.MetaTracker (`metadata.bin`), with the two classes it loads: zombie.iso.Helicopter
 //! (the part a save keeps) and the alarm list of zombie.AmbientStreamManager (zombie.iso.Alarm).
 //!
-//! Not ported: `save`, the helicopter's and the alarms' update and sound code, and the single-player branch of
-//! `Helicopter.load` (`active && !GameServer.server && !GameClient.client` takes `IsoPlayer.players[0]` as the target
-//! and sets the move vector; it needs the player). What is proved is the dedicated-server run of the original.
-use crate::java_nio::ByteBuffer;
+//! The rest of the helicopter, with the single-player branch of its `load`, is in `helicopter.rs`. What is proved here
+//! is the dedicated-server run of the original.
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 
 /// zombie.iso.Helicopter.State
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,13 +41,14 @@ impl HelicopterState {
     }
 }
 
-/// zombie.iso.Helicopter, the saved fields.
+/// zombie.iso.Helicopter: the saved fields, and the `flight`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Helicopter {
     pub state: Option<HelicopterState>,
     pub active: bool,
     pub x: f32,
     pub y: f32,
+    pub flight: super::helicopter::Flight,
 }
 
 impl Helicopter {
@@ -113,4 +113,22 @@ pub fn load(
     let world_version = bb.get_int()?;
     helicopter.load(&mut bb, world_version)?;
     ambient_stream_manager_load(alarm_list, &mut bb, world_version)
+}
+
+/// zombie.iso.MetaTracker.save: the bytes of `metadata.bin` (Helicopter.save, then AmbientStreamManager.save).
+pub fn save(helicopter: &Helicopter, alarm_list: &[Alarm]) -> Vec<u8> {
+    let mut w = ByteBufferWriter::new();
+    w.put_int(253);
+    w.put(i8::from(helicopter.active));
+    w.put_int(helicopter.state.map_or(0, |s| s as i32));
+    w.put_float(helicopter.x);
+    w.put_float(helicopter.y);
+    w.put_short(alarm_list.len() as i16);
+    for a in alarm_list {
+        // Alarm.save
+        w.put_int(a.x);
+        w.put_int(a.y);
+        w.put_float(a.end_game_time);
+    }
+    w.bytes().to_vec()
 }

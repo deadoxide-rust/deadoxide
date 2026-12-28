@@ -224,12 +224,13 @@ pub struct ClimateForecaster {
 impl ClimateForecaster {
     /// zombie.iso.weather.ClimateForecaster.getForecast(int): the forecast `offset` days from today.
     pub fn get_forecast(&self, offset: i32) -> Option<&DayForecast> {
+        self.index_of_offset(offset).map(|i| &self.days[i])
+    }
+
+    /// `getForecast(offset)`, as its place in `days`.
+    pub fn index_of_offset(&self, offset: i32) -> Option<usize> {
         let target = OFFSET_TODAY + offset;
-        if target >= 0 && (target as usize) < self.forecasts.len() {
-            Some(&self.days[self.forecasts[target as usize]])
-        } else {
-            None
-        }
+        self.forecasts.get(usize::try_from(target).ok()?).copied()
     }
 
     /// The position in `forecasts` of an arena index (`ArrayList.indexOf` by identity), -1 when absent.

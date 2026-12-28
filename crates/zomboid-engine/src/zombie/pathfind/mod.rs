@@ -1,6 +1,7 @@
 //! Package `zombie.pathfind`: the geometry helpers the world's zones use, the part of `PathFindBehavior2` a zombie's
 //! `pathToLocation` writes and the squares-only part of `LineClearCollideMain`.
 pub mod a_star;
+pub mod collide_with_obstacles;
 pub mod highlevel;
 pub mod liang_barsky;
 pub mod line_clear_collide;

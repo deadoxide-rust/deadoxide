@@ -1,5 +1,5 @@
 //! zombie.iso.weather.ClimateColorInfo: the interior and the exterior colour of a climate value.
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 
 /// zombie.core.Color as a climate colour holds it: r, g, b, a.
 pub type Rgba = [f32; 4];
@@ -24,6 +24,14 @@ impl Default for ClimateColorInfo {
 }
 
 impl ClimateColorInfo {
+    /// zombie.iso.weather.ClimateColorInfo.save(DataOutputStream): interior, then exterior RGBA floats.
+    pub fn save(&self, output: &mut ByteBufferWriter) {
+        for color in [&self.interior, &self.exterior] {
+            for &channel in color {
+                output.put_float(channel);
+            }
+        }
+    }
     /// zombie.iso.weather.ClimateColorInfo(float, float, float, float): the same colour inside and outside, stored
     /// as given (no clamping).
     pub fn new(r: f32, g: f32, b: f32, a: f32) -> Self {

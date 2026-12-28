@@ -1,0 +1,140 @@
+# The new game screens (UiScriptProbe's format): the modes, the spawn map and the sandbox options
+# the terms' ACCEPT
+frame 609 506 0 0 0
+frame 609 506 1 0 0
+frame 609 506 0 0 0
+lua function shown() local m, s = MainScreen.instance, '' for _, n in ipairs({ 'soloScreen', 'worldSelect', 'mapSpawnSelect', 'sandOptions', 'charCreationProfession', 'charCreationMain', 'loadScreen' }) do if m[n] and m[n]:isVisible() then s = s .. n .. ' ' end end return s end
+# SOLO
+frame 170 433 0 0 0
+frame 170 433 1 0 0
+frame 170 433 0 0 0
+# Sandbox
+frame 956 520 0 0 0
+frame 956 520 1 0 0
+frame 956 520 0 0 1
+# the map itself is a GL drawer of the original's: its state is printed and the element hidden, and the random seed typed over
+lua function map() local a = MapSpawnSelect.instance.mapPanel.mapAPI return a:getCenterWorldX(), a:getCenterWorldY(), a:getZoomF(), MapSpawnSelect.instance.listbox.selected end
+# NEXT: the spawn map
+frame 1228 698 0 0 0
+frame 1228 698 1 0 0
+frame 1228 698 0 0 0
+lua MapSpawnSelect.instance.seedPanel.seedTextBox:setText('seed')
+lua return map()
+lua return shown()
+# another town of the list
+frame 150 150 0 0 0
+lua return map()
+frame 150 150 1 0 0
+lua return map()
+frame 150 150 0 0 0
+lua return map()
+frame 800 300 0 0 0
+lua return map()
+# the wheel zooms the map
+frame 800 300 0 1 0
+lua return map()
+frame 800 300 0 -1 0
+lua return map()
+frame 800 300 0 -1 0
+lua return map()
+# and a drag moves it
+frame 800 300 1 0 0
+lua return map()
+frame 700 350 1 0 0
+lua return map()
+frame 700 350 0 0 0
+lua return map()
+lua MapSpawnSelect.instance.mapPanel:setVisible(false)
+# the seed is typed over
+frame 125 656 0 0 0
+frame 125 656 1 0 0
+frame 125 656 0 0 1
+frame 125 656 0 0 0 +29
+frame 125 656 0 0 1 +30 -30
+frame 125 656 0 0 0 -29
+frame 125 656 0 0 1 =seed42
+# the save's name
+frame 214 62 0 0 0
+frame 214 62 1 0 0
+frame 214 62 0 0 1
+frame 214 62 0 0 0 +29
+frame 214 62 0 0 0 +30 -30
+frame 214 62 0 0 0 -29
+# a space is not a valid name
+frame 214 62 0 0 1 =my_save
+frame 214 62 0 0 1
+frame 214 62 0 0 1 +14 *14 *14 *14 *14 -14
+frame 214 62 0 0 1
+lua return MapSpawnSelect.instance.textEntry:getText(), MapSpawnSelect.instance.listbox.selected
+# NEXT: the sandbox options
+frame 1228 698 0 0 0
+frame 1228 698 1 0 0
+frame 1228 698 0 0 1
+lua return shown()
+lua function opts() local s, o = '', getSandboxOptions() for i = 1, o:getNumOptions() do local v = o:getOptionByIndex(i - 1) s = s .. v:getName() .. '=' .. v:getValueAsString() .. ';' end return s end
+lua return opts()
+# a combo box of the time page
+frame 808 150 0 0 0
+frame 808 150 1 0 0
+frame 808 150 0 0 1
+# and one of its lines
+frame 808 205 0 0 0
+frame 808 205 1 0 0
+frame 808 205 0 0 1
+# a page of the list
+frame 61 115 0 0 0
+frame 61 115 1 0 0
+frame 61 115 0 0 1
+# a page of the list
+frame 61 140 0 0 0
+frame 61 140 1 0 0
+frame 61 140 0 0 1
+# a page of the list
+frame 61 165 0 0 0
+frame 61 165 1 0 0
+frame 61 165 0 0 1
+# a page of the list
+frame 61 190 0 0 0
+frame 61 190 1 0 0
+frame 61 190 0 0 1
+# a page of the list
+frame 61 215 0 0 0
+frame 61 215 1 0 0
+frame 61 215 0 0 1
+# a page of the list
+frame 61 240 0 0 0
+frame 61 240 1 0 0
+frame 61 240 0 0 1
+# the search
+frame 640 62 0 0 0
+frame 640 62 1 0 0
+frame 640 62 0 0 1
+frame 640 62 0 0 1 =rain
+frame 640 62 0 0 1
+frame 640 62 0 0 1 +14 *14 *14 *14 -14
+frame 640 62 0 0 1
+# the advanced tick box
+frame 816 698 0 0 0
+frame 816 698 1 0 0
+frame 816 698 0 0 1
+# the presets
+frame 600 698 0 0 0
+frame 600 698 1 0 0
+frame 600 698 0 0 1
+# one of them
+frame 600 640 0 0 0
+frame 600 640 1 0 0
+frame 600 640 0 0 1
+lua return opts()
+frame 700 380 0 1 1
+frame 700 380 0 1 1
+# BACK
+frame 51 698 0 0 0
+frame 51 698 1 0 0
+frame 51 698 0 0 1
+lua return shown()
+# BACK
+frame 51 698 0 0 0
+frame 51 698 1 0 0
+frame 51 698 0 0 1
+lua return shown()

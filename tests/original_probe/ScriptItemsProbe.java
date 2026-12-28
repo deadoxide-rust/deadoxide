@@ -7,7 +7,7 @@ public class ScriptItemsProbe {
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-script-probe");
         ZomboidFileSystem.instance.init();
-        zombie.core.random.RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         try { ScriptManager.instance.Load(); } catch (UnsatisfiedLinkError ex) { System.out.println("PROBE native-unavailable=" + ex.getClass().getSimpleName()); }
         var items = ScriptManager.instance.getAllItems();
         System.out.println("PROBE size=" + items.size());

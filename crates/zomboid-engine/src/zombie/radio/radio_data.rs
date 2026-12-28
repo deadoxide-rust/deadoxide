@@ -376,7 +376,7 @@ fn search_for_files(path: &Path, extension: &str, files: &mut Vec<String>) {
     }
 }
 
-/// `RadioData.fetchAllRadioData()` for the vanilla files of the game folder `root` (`media/radio/*.xml`): every file that
+/// `RadioData.fetchAllRadioData()` for the files of the game folder `root` (`media/radio/*.xml`) and of the loaded mods: every file that
 /// reads as radio data, loaded with its scripts (`loadRadioScripts`); one whose scripts fail to load is dropped, and an
 /// exception that escapes `loadRadioScripts` is returned (the original lets it through to `ZomboidRadio.Init`'s catch).
 /// The broadcasts of all files are in the returned arena.
@@ -388,6 +388,25 @@ pub fn fetch_all_radio_data<R: JavaRandom, T: RadioText>(
     let mut files = Vec::new();
     search_for_files(&root.join("media").join("radio"), "xml", &mut files);
     let vanilla = files.clone();
+    // `loadMods`: each loaded mod's files; one its common folder has is not read again from the version's. A mod's come
+    // in name order (the original: a HashMap's)
+    let mods = crate::zombie::modding::loaded_mods::of(root);
+    for m in &mods.mods {
+        let mut of_mod = std::collections::BTreeMap::new();
+        for dir in [&m.common_dir, &m.version_dir] {
+            let mut found = Vec::new();
+            search_for_files(
+                &Path::new(dir).join("media").join("radio"),
+                "xml",
+                &mut found,
+            );
+            for file in found {
+                let rel = file.get(dir.len()..).unwrap_or(&file).to_lowercase();
+                of_mod.entry(rel).or_insert(file);
+            }
+        }
+        files.extend(of_mod.into_values());
+    }
     let mut list: Vec<RadioData> = Vec::new();
     for file in &files {
         let rd = std::fs::read(file)
@@ -448,7 +467,9 @@ fn decode_xml(bytes: &[u8]) -> Option<String> {
             return None;
         }
         let units: Vec<u16> = body
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| {
                 if enc == Enc::Utf16Be {
                     u16::from_be_bytes([c[0], c[1]])

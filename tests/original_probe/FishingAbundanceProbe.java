@@ -12,7 +12,7 @@ import gnu.trove.map.hash.TLongObjectHashMap;
 public class FishingAbundanceProbe {
  static void run(String s)throws Exception{Object[] r=LuaManager.thread.pcall(LuaCompiler.loadstring(s,"zones",LuaManager.env),new Object[0]);if(!Boolean.TRUE.equals(r[0]))throw new IllegalStateException(Arrays.toString(r));}
  @SuppressWarnings("unchecked") public static void main(String[] a)throws Exception {
-  ZomboidFileSystem.instance.setCacheDir("/tmp/pz-abundance-probe");ZomboidFileSystem.instance.init();RandStandard.INSTANCE.init();LuaManager.init();run(Files.readString(Path.of(a[0])));
+  ZomboidFileSystem.instance.setCacheDir("/tmp/pz-abundance-probe");ZomboidFileSystem.instance.init();LuaManager.init();run(Files.readString(Path.of(a[0])));
   GameTime game=new GameTime();GameTime.setInstance(game);GregorianCalendar cal=new GregorianCalendar(TimeZone.getTimeZone("UTC"));cal.clear();game.setCalender(new PZCalendar(cal));game.setYear(1993);game.setMonth(6);game.setDay(8);
   FishSchoolManager f=FishSchoolManager.getInstance();Field seed=FishSchoolManager.class.getDeclaredField("seed");seed.setAccessible(true);
   Field ch=FishSchoolManager.class.getDeclaredField("chumPoints");ch.setAccessible(true);TLongObjectHashMap<FishSchoolManager.ChumData> chum=(TLongObjectHashMap<FishSchoolManager.ChumData>)ch.get(null);

@@ -1,12 +1,10 @@
 //! zombie.characters.BodyDamage.BodyPart: the wound, bandage and infection state of one body part, with the setters
-//! `BodyDamage.load` calls in their original order and side effects. Setters that draw from the global `Rand` (a new
-//! cut, scratch or bite, removing stitches or a bullet) return `not ported:`; the saved values overwrite what they
-//! would draw, but the draws themselves cannot be reproduced.
+//! `BodyDamage.load` calls in their original order, side effects and `Rand` draws.
 use super::body_part_type;
 use crate::java;
 use crate::java::JavaRandom;
-use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::core::math::pz_math;
+use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::inventory::inventory_item::not_ported;
 
 /// The sandbox options the setters read (`SandboxOptions.instance`).
@@ -69,15 +67,82 @@ pub struct BodyPart {
     pub wetness: f32,
     /// `damageScaler`: field initialiser 0.0057142857F, times 5 for the neck
     pub damage_scaler: f32,
+    /// `manipulatingUsername`: who is treating the part now (not saved)
+    pub manipulating_username: Option<String>,
 }
 
 type R = Result<(), String>;
 
 impl BodyPart {
+    /// Takes over the fields that differ between `before` and `now`, the same part at two moments of another copy of the
+    /// body.
+    pub fn take_changes(&mut self, before: &BodyPart, now: &BodyPart) {
+        macro_rules! take {
+            ($($field:ident),*) => {
+                // every field: a new one does not compile until it is here
+                let BodyPart { index: _, $($field),* } = now;
+                $(if *$field != before.$field {
+                    self.$field.clone_from($field);
+                })*
+            };
+        }
+        take!(
+            health,
+            bandaged,
+            bitten,
+            bleeding,
+            is_bleeding_stemmed,
+            is_cauterized,
+            scratched,
+            stitched,
+            deep_wounded,
+            is_infected,
+            is_fake_infected,
+            bandage_life,
+            scratch_time,
+            bite_time,
+            alcoholic_bandage,
+            stiffness,
+            wound_infection_level,
+            infected_wound,
+            bleeding_time,
+            deep_wound_time,
+            have_glass,
+            stitch_time,
+            alcohol_level,
+            additional_pain,
+            bandage_type,
+            get_bandage_xp,
+            get_stitch_xp,
+            get_splint_xp,
+            fracture_time,
+            splint,
+            splint_factor,
+            have_bullet,
+            burn_time,
+            need_burn_wash,
+            last_time_burn_wash,
+            splint_item,
+            plantain_factor,
+            comfrey_factor,
+            garlic_factor,
+            cut_time,
+            cut,
+            wetness,
+            damage_scaler,
+            manipulating_username
+        );
+    }
+
     /// zombie.characters.BodyDamage.BodyPart.SetScratchedWindow: glass injury, with all Rand draws
     /// including the first bleeding generation in generateDeepShardWound.
-    pub fn set_scratched_window<R: JavaRandom>(&mut self, rand: &mut RandAbstract<R>,
-        fast_healer: bool, slow_healer: bool, injury_severity: i32) {
+    pub fn set_scratched_window<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        fast_healer: bool,
+        slow_healer: bool,
+        injury_severity: i32,
+    ) {
         self.set_bandaged(false, 0.0);
         self.reopen_stitches(rand);
         if rand.next(7) == 0 {
@@ -85,8 +150,11 @@ impl BodyPart {
         } else {
             self.scratched = true;
             let mut time = rand.next_float(12.0, 20.0);
-            if fast_healer { time = rand.next_float(5.0, 10.0); }
-            else if slow_healer { time = rand.next_float(20.0, 30.0); }
+            if fast_healer {
+                time = rand.next_float(5.0, 10.0);
+            } else if slow_healer {
+                time = rand.next_float(20.0, 30.0);
+            }
             self.set_scratch_time(injury_time(time, injury_severity));
         }
         self.generate_bleeding_with_rand(rand, injury_severity);
@@ -111,11 +179,19 @@ impl BodyPart {
 
     /// BodyPart.generateDeepShardWound. Unlike SetScratchedWindow, this
     /// method has no direct health loss or second bleeding generation.
-    pub fn generate_deep_shard_wound<R: JavaRandom>(&mut self, rand: &mut RandAbstract<R>,
-        fast_healer: bool, slow_healer: bool, injury_severity: i32) {
+    pub fn generate_deep_shard_wound<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        fast_healer: bool,
+        slow_healer: bool,
+        injury_severity: i32,
+    ) {
         let mut time = rand.next_float(15.0, 20.0);
-        if fast_healer { time = rand.next_float(11.0, 15.0); }
-        else if slow_healer { time = rand.next_float(20.0, 32.0); }
+        if fast_healer {
+            time = rand.next_float(11.0, 15.0);
+        } else if slow_healer {
+            time = rand.next_float(20.0, 32.0);
+        }
         self.deep_wound_time = injury_time(time, injury_severity);
         self.have_glass = true;
         self.set_deep_wounded(true);
@@ -124,12 +200,18 @@ impl BodyPart {
 
     /// zombie.characters.BodyDamage.BodyPart.generateDeepWound, without a glass shard.
     pub fn generate_deep_wound<R: JavaRandom>(
-        &mut self, rand: &mut RandAbstract<R>, fast_healer: bool,
-        slow_healer: bool, injury_severity: i32,
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        fast_healer: bool,
+        slow_healer: bool,
+        injury_severity: i32,
     ) {
         let mut time = rand.next_float(15.0, 20.0);
-        if fast_healer { time = rand.next_float(11.0, 15.0); }
-        else if slow_healer { time = rand.next_float(20.0, 32.0); }
+        if fast_healer {
+            time = rand.next_float(11.0, 15.0);
+        } else if slow_healer {
+            time = rand.next_float(20.0, 32.0);
+        }
         self.deep_wound_time = injury_time(time, injury_severity);
         self.set_deep_wounded(true);
         self.generate_bleeding_with_rand(rand, injury_severity);
@@ -138,75 +220,161 @@ impl BodyPart {
     /// zombie.characters.BodyDamage.BodyPart.generateFractureNew, with
     /// boneFracture enabled. The caller accounts for the new-fracture sound draw.
     pub fn generate_fracture_new(
-        &mut self, mut time: f32, fast_healer: bool,
-        slow_healer: bool, injury_severity: i32,
+        &mut self,
+        mut time: f32,
+        fast_healer: bool,
+        slow_healer: bool,
+        injury_severity: i32,
     ) {
-        if fast_healer { time *= 0.6; }
-        else if slow_healer { time *= 1.8; }
+        if fast_healer {
+            time *= 0.6;
+        } else if slow_healer {
+            time *= 1.8;
+        }
         self.fracture_time = injury_time(time, injury_severity);
     }
 
     /// BodyPart.setCut(true, true), the non-zombie-infectious foot injury path.
-    pub fn set_foot_cut<R: JavaRandom>(&mut self, rand: &mut RandAbstract<R>,
-        fast_healer: bool, slow_healer: bool, injury_severity: i32) {
+    pub fn set_foot_cut<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        fast_healer: bool,
+        slow_healer: bool,
+        injury_severity: i32,
+    ) {
         self.cut = true;
         self.reopen_stitches(rand);
         self.set_bandaged(false, 0.0);
         let mut time = rand.next_float(10.0, 20.0);
-        if fast_healer { time = rand.next_float(5.0, 10.0); }
-        else if slow_healer { time = rand.next_float(20.0, 30.0); }
+        if fast_healer {
+            time = rand.next_float(5.0, 10.0);
+        } else if slow_healer {
+            time = rand.next_float(20.0, 30.0);
+        }
         self.set_cut_time(injury_time(time, injury_severity));
         self.generate_bleeding_with_rand(rand, injury_severity);
     }
 
     /// BodyPart.setScratched(true, true), the non-zombie-infectious foot injury path.
-    pub fn set_foot_scratch<R: JavaRandom>(&mut self, rand: &mut RandAbstract<R>,
-        fast_healer: bool, slow_healer: bool, injury_severity: i32) {
+    pub fn set_foot_scratch<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        fast_healer: bool,
+        slow_healer: bool,
+        injury_severity: i32,
+    ) {
         self.scratched = true;
         self.reopen_stitches(rand);
         self.set_bandaged(false, 0.0);
         let mut time = rand.next_float(7.0, 15.0);
-        if fast_healer { time = rand.next_float(4.0, 10.0); }
-        else if slow_healer { time = rand.next_float(15.0, 25.0); }
+        if fast_healer {
+            time = rand.next_float(4.0, 10.0);
+        } else if slow_healer {
+            time = rand.next_float(15.0, 25.0);
+        }
         self.set_scratch_time(injury_time(time, injury_severity));
     }
 
     /// BodyPart.generateZombieInfection: always consumes a roll, even in saliva-only/no-transmission games.
-    fn generate_zombie_infection<R: JavaRandom>(&mut self,rand:&mut RandAbstract<R>,chance:i32,sb:BodySandbox) {
-        if rand.next(100)<chance {self.is_infected=true;}
-        if sb.transmission==2||sb.transmission==4 {self.is_infected=false;self.is_fake_infected=false;}
-        if self.is_infected&&sb.mortality==7 {self.is_infected=false;self.is_fake_infected=true;}
+    fn generate_zombie_infection<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        chance: i32,
+        sb: BodySandbox,
+    ) {
+        if rand.next(100) < chance {
+            self.is_infected = true;
+        }
+        if sb.transmission == 2 || sb.transmission == 4 {
+            self.is_infected = false;
+            self.is_fake_infected = false;
+        }
+        if self.is_infected && sb.mortality == 7 {
+            self.is_infected = false;
+            self.is_fake_infected = true;
+        }
     }
     /// BodyDamage.SetScratched -> BodyPart.setScratched(true,false).
-    pub fn zombie_scratch<R:JavaRandom>(&mut self,rand:&mut RandAbstract<R>,fast:bool,slow:bool,sb:BodySandbox){
-        self.set_foot_scratch(rand,fast,slow,sb.injury_severity);
-        self.generate_zombie_infection(rand,7,sb);
+    pub fn zombie_scratch<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        fast: bool,
+        slow: bool,
+        sb: BodySandbox,
+    ) {
+        self.set_foot_scratch(rand, fast, slow, sb.injury_severity);
+        self.generate_zombie_infection(rand, 7, sb);
     }
     /// BodyDamage.SetCut -> BodyPart.setCut(true,false).
-    pub fn zombie_laceration<R:JavaRandom>(&mut self,rand:&mut RandAbstract<R>,fast:bool,slow:bool,sb:BodySandbox){
-        self.set_foot_cut(rand,fast,slow,sb.injury_severity);
-        self.generate_zombie_infection(rand,25,sb);
+    pub fn zombie_laceration<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        fast: bool,
+        slow: bool,
+        sb: BodySandbox,
+    ) {
+        self.set_foot_cut(rand, fast, slow, sb.injury_severity);
+        self.generate_zombie_infection(rand, 25, sb);
     }
     /// BodyPart.SetBitten(true): bite time is not scaled by InjurySeverity.
-    pub fn zombie_bite<R:JavaRandom>(&mut self,rand:&mut RandAbstract<R>,fast:bool,slow:bool,sb:BodySandbox){
-        self.bitten=true;self.bleeding=true;self.is_bleeding_stemmed=false;self.is_cauterized=false;self.bandaged=false;self.infected_wound=true;
-        self.bite_time=rand.next_float(50.0,80.0);
-        if fast {self.bite_time=rand.next_float(30.0,50.0);}else if slow {self.bite_time=rand.next_float(80.0,150.0);}
-        if sb.transmission!=4 {self.is_infected=true;self.is_fake_infected=false;}
-        if self.is_infected&&sb.mortality==7 {self.is_infected=false;self.is_fake_infected=true;}
-        self.generate_bleeding_with_rand(rand,sb.injury_severity);
+    pub fn zombie_bite<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        fast: bool,
+        slow: bool,
+        sb: BodySandbox,
+    ) {
+        self.bitten = true;
+        self.bleeding = true;
+        self.is_bleeding_stemmed = false;
+        self.is_cauterized = false;
+        self.bandaged = false;
+        self.infected_wound = true;
+        self.bite_time = rand.next_float(50.0, 80.0);
+        if fast {
+            self.bite_time = rand.next_float(30.0, 50.0);
+        } else if slow {
+            self.bite_time = rand.next_float(80.0, 150.0);
+        }
+        if sb.transmission != 4 {
+            self.is_infected = true;
+            self.is_fake_infected = false;
+        }
+        if self.is_infected && sb.mortality == 7 {
+            self.is_infected = false;
+            self.is_fake_infected = true;
+        }
+        self.generate_bleeding_with_rand(rand, sb.injury_severity);
     }
 
     /// zombie.characters.BodyDamage.BodyPart.generateBleeding: accumulate each active wound in order.
-    pub fn generate_bleeding_with_rand<R: JavaRandom>(&mut self, rand: &mut RandAbstract<R>, injury_severity: i32) {
+    pub fn generate_bleeding_with_rand<R: JavaRandom>(
+        &mut self,
+        rand: &mut RandAbstract<R>,
+        injury_severity: i32,
+    ) {
         let mut time = 0.0f32;
-        if self.scratched { time = rand.next_float(self.scratch_time * 0.3, self.scratch_time * 0.6); }
-        if self.cut { time += rand.next_float(self.cut_time * 0.7, self.cut_time * 1.0); }
-        if self.burn_time > 0.0 { time += rand.next_float(self.burn_time * 0.3, self.burn_time * 0.6); }
-        if self.deep_wounded { time += rand.next_float(self.deep_wound_time * 0.7, self.deep_wound_time); }
-        if self.have_glass { time += rand.next_float(5.0, 10.0); }
-        if self.have_bullet { time += rand.next_float(5.0, 10.0); }
-        if self.bitten { time += rand.next_float(7.5, 15.0); }
+        if self.scratched {
+            time = rand.next_float(self.scratch_time * 0.3, self.scratch_time * 0.6);
+        }
+        if self.cut {
+            time += rand.next_float(self.cut_time * 0.7, self.cut_time * 1.0);
+        }
+        if self.burn_time > 0.0 {
+            time += rand.next_float(self.burn_time * 0.3, self.burn_time * 0.6);
+        }
+        if self.deep_wounded {
+            time += rand.next_float(self.deep_wound_time * 0.7, self.deep_wound_time);
+        }
+        if self.have_glass {
+            time += rand.next_float(5.0, 10.0);
+        }
+        if self.have_bullet {
+            time += rand.next_float(5.0, 10.0);
+        }
+        if self.bitten {
+            time += rand.next_float(7.5, 15.0);
+        }
         time = injury_time(time, injury_severity);
         time *= body_part_type::get_bleeding_time_modifyer(self.index);
         self.set_bleeding_time(time);
@@ -264,35 +432,8 @@ impl BodyPart {
             } else {
                 0.0057142857f32
             },
+            manipulating_username: None,
         }
-    }
-
-    /// zombie.characters.BodyDamage.BodyPart.setCut (boolean, boolean)
-    pub fn set_cut(&mut self, cut: bool) -> R {
-        self.cut = cut;
-        if !cut {
-            self.set_bleeding(false);
-            Ok(())
-        } else {
-            Err(not_ported("BodyPart.setCut(true): Rand cut time"))
-        }
-    }
-
-    /// zombie.characters.BodyDamage.BodyPart.SetBitten
-    pub fn set_bitten(&mut self, bitten: bool, sb: &BodySandbox) -> R {
-        self.bitten = bitten;
-        if bitten {
-            return Err(not_ported("BodyPart.SetBitten(true): Rand bite time"));
-        }
-        if sb.transmission != 4 {
-            self.is_infected = true;
-            self.is_fake_infected = false;
-        }
-        if self.is_infected && sb.mortality == 7 {
-            self.is_infected = false;
-            self.is_fake_infected = true;
-        }
-        self.generate_bleeding(sb)
     }
 
     /// zombie.characters.BodyDamage.BodyPart.setScratched (boolean, boolean)
@@ -308,6 +449,17 @@ impl BodyPart {
 
     /// zombie.characters.BodyDamage.BodyPart.setBandaged (boolean, float) = (bandaged, life, false, null)
     pub fn set_bandaged(&mut self, bandaged: bool, bandage_life: f32) {
+        self.set_bandaged_with(bandaged, bandage_life, false, None);
+    }
+
+    /// zombie.characters.BodyDamage.BodyPart.setBandaged (boolean, float, boolean, String)
+    pub fn set_bandaged_with(
+        &mut self,
+        bandaged: bool,
+        bandage_life: f32,
+        is_alcoholic: bool,
+        bandage_type: Option<String>,
+    ) {
         if bandaged {
             if self.bleeding {
                 self.bleeding = false;
@@ -315,10 +467,10 @@ impl BodyPart {
             self.bitten = false;
             self.scratched = false;
             self.cut = false;
-            self.alcoholic_bandage = false;
+            self.alcoholic_bandage = is_alcoholic;
             self.stitched = false;
             self.deep_wounded = false;
-            self.bandage_type = None;
+            self.bandage_type = bandage_type;
             self.get_bandage_xp = false;
         } else {
             if self.scratch_time > 0.0 {
@@ -422,6 +574,169 @@ impl BodyPart {
         Ok(())
     }
 
+    /// zombie.characters.BodyDamage.BodyPart.setStitched, with the draws of a wound that opens again
+    pub fn set_stitched_with_rand<R: JavaRandom>(
+        &mut self,
+        stitched: bool,
+        rand: &mut RandAbstract<R>,
+    ) {
+        if stitched {
+            self.set_bleeding_time(0.0);
+            self.set_bleeding(false);
+            self.deep_wound_time = 0.0;
+            self.set_deep_wounded(false);
+            self.get_stitch_xp = false;
+        } else {
+            self.reopen_stitches(rand);
+        }
+        self.stitched = stitched;
+    }
+
+    /// zombie.characters.BodyDamage.BodyPart.setHaveBullet: taking one out leaves a deep wound
+    pub fn set_have_bullet<R: JavaRandom>(
+        &mut self,
+        have_bullet: bool,
+        doctor_level: i32,
+        rand: &mut RandAbstract<R>,
+        (fast, slow): (bool, bool),
+        injury_severity: i32,
+    ) {
+        if self.have_bullet && !have_bullet {
+            let less = (doctor_level / 2) as f32;
+            let mut time = rand.next_float(17.0, 23.0) - less;
+            if fast {
+                time = rand.next_float(12.0, 18.0) - less;
+            } else if slow {
+                time = rand.next_float(22.0, 28.0) - less;
+            }
+            self.deep_wound_time = injury_time(time, injury_severity);
+            self.set_deep_wounded(true);
+            self.have_bullet = false;
+            self.generate_bleeding_with_rand(rand, injury_severity);
+        } else if have_bullet {
+            self.have_bullet = true;
+            self.generate_bleeding_with_rand(rand, injury_severity);
+        }
+        self.have_bullet = have_bullet;
+    }
+
+    /// zombie.characters.BodyDamage.BodyPart.setBurned
+    pub fn set_burned<R: JavaRandom>(&mut self, rand: &mut RandAbstract<R>, injury_severity: i32) {
+        self.burn_time = injury_time(rand.next_float(50.0, 100.0), injury_severity);
+        self.set_need_burn_wash(true);
+        self.last_time_burn_wash = 0.0;
+    }
+
+    /// zombie.characters.BodyDamage.BodyPart.SetBitten (boolean)
+    pub fn set_bitten<R: JavaRandom>(
+        &mut self,
+        bitten: bool,
+        rand: &mut RandAbstract<R>,
+        (fast, slow): (bool, bool),
+        sb: BodySandbox,
+    ) {
+        self.bitten = bitten;
+        if bitten {
+            return self.zombie_bite(rand, fast, slow, sb);
+        }
+        if sb.transmission != 4 {
+            self.is_infected = true;
+            self.is_fake_infected = false;
+        }
+        if self.is_infected && sb.mortality == 7 {
+            self.is_infected = false;
+            self.is_fake_infected = true;
+        }
+        self.generate_bleeding_with_rand(rand, sb.injury_severity);
+    }
+
+    /// zombie.characters.BodyDamage.BodyPart.SetBitten (boolean, boolean): no draws and no times
+    pub fn set_bitten_infected(&mut self, bitten: bool, mut infected: bool, sb: BodySandbox) {
+        self.bitten = bitten;
+        if sb.transmission == 4 {
+            self.is_infected = false;
+            self.is_fake_infected = false;
+            infected = false;
+        }
+        if bitten {
+            self.bleeding = true;
+            self.is_bleeding_stemmed = false;
+            self.is_cauterized = false;
+            self.bandaged = false;
+            if infected {
+                self.is_infected = true;
+            }
+            self.is_fake_infected = false;
+            if self.is_infected && sb.mortality == 7 {
+                self.is_infected = false;
+                self.is_fake_infected = true;
+            }
+        }
+    }
+
+    /// zombie.characters.BodyDamage.BodyPart.setCut (boolean, boolean)
+    pub fn set_cut<R: JavaRandom>(
+        &mut self,
+        cut: bool,
+        force_no_infection: bool,
+        rand: &mut RandAbstract<R>,
+        (fast, slow): (bool, bool),
+        sb: BodySandbox,
+    ) {
+        self.cut = cut;
+        if !cut {
+            self.set_bleeding(false);
+        } else if force_no_infection {
+            self.set_foot_cut(rand, fast, slow, sb.injury_severity);
+        } else {
+            self.zombie_laceration(rand, fast, slow, sb);
+        }
+    }
+
+    /// zombie.characters.BodyDamage.BodyPart.setScratched (boolean, boolean)
+    pub fn set_scratched_with_rand<R: JavaRandom>(
+        &mut self,
+        scratched: bool,
+        force_no_infection: bool,
+        rand: &mut RandAbstract<R>,
+        (fast, slow): (bool, bool),
+        sb: BodySandbox,
+    ) {
+        self.scratched = scratched;
+        if !scratched {
+            self.set_bleeding(false);
+        } else if force_no_infection {
+            self.set_foot_scratch(rand, fast, slow, sb.injury_severity);
+        } else {
+            self.zombie_scratch(rand, fast, slow, sb);
+        }
+    }
+
+    /// zombie.characters.BodyDamage.BodyPart.SetScratchedWeapon
+    pub fn set_scratched_weapon<R: JavaRandom>(
+        &mut self,
+        scratched: bool,
+        rand: &mut RandAbstract<R>,
+        (fast, slow): (bool, bool),
+        injury_severity: i32,
+    ) {
+        self.scratched = scratched;
+        if !scratched {
+            self.set_bleeding(false);
+            return;
+        }
+        self.set_stitched_with_rand(false, rand);
+        self.set_bandaged(false, 0.0);
+        let mut time = rand.next_float(5.0, 10.0);
+        if fast {
+            time = rand.next_float(1.0, 5.0);
+        } else if slow {
+            time = rand.next_float(10.0, 20.0);
+        }
+        self.set_scratch_time(injury_time(time, injury_severity));
+        self.generate_bleeding_with_rand(rand, injury_severity);
+    }
+
     /// zombie.characters.BodyDamage.BodyPart.setSplint
     pub fn set_splint(&mut self, splint: bool, splint_factor: f32) {
         self.splint = splint;
@@ -431,18 +746,54 @@ impl BodyPart {
         }
     }
 
-    /// zombie.characters.BodyDamage.BodyPart.setHaveBullet (with doctor level 0)
-    pub fn set_have_bullet(&mut self, have_bullet: bool, sb: &BodySandbox) -> R {
-        if self.have_bullet && !have_bullet {
-            return Err(not_ported(
-                "BodyPart.setHaveBullet(false) of a part with a bullet: Rand time",
-            ));
-        } else if have_bullet {
-            self.have_bullet = true;
-            self.generate_bleeding(sb)?;
-        }
+    /// zombie.characters.BodyDamage.BodyPart.setHaveBullet, over a part without a bullet
+    pub(super) fn load_have_bullet<R: JavaRandom>(
+        &mut self,
+        have_bullet: bool,
+        sb: &BodySandbox,
+        rand: &mut RandAbstract<R>,
+    ) {
         self.have_bullet = have_bullet;
-        Ok(())
+        if have_bullet {
+            self.generate_bleeding_with_rand(rand, sb.injury_severity);
+        }
+    }
+
+    /// The wound setters BodyDamage.load calls first, `setCut(cut, false)`, `SetBitten(bitten)` and
+    /// `setScratched(scratched, false)`: they draw as for a new wound (of a character whose traits are not loaded yet),
+    /// and the saved times overwrite most of what they set.
+    pub(super) fn load_wounds<R: JavaRandom>(
+        &mut self,
+        (cut, bitten, scratched): (bool, bool, bool),
+        sb: &BodySandbox,
+        rand: &mut RandAbstract<R>,
+    ) {
+        self.cut = cut;
+        if cut {
+            self.zombie_laceration(rand, false, false, *sb);
+        } else {
+            self.set_bleeding(false);
+        }
+        self.bitten = bitten;
+        if bitten {
+            self.zombie_bite(rand, false, false, *sb);
+        } else {
+            if sb.transmission != 4 {
+                self.is_infected = true;
+                self.is_fake_infected = false;
+            }
+            if self.is_infected && sb.mortality == 7 {
+                self.is_infected = false;
+                self.is_fake_infected = true;
+            }
+            self.generate_bleeding_with_rand(rand, sb.injury_severity);
+        }
+        self.scratched = scratched;
+        if scratched {
+            self.zombie_scratch(rand, false, false, *sb);
+        } else {
+            self.set_bleeding(false);
+        }
     }
 
     /// zombie.characters.BodyDamage.BodyPart.setNeedBurnWash
@@ -477,36 +828,14 @@ impl BodyPart {
     pub fn set_plantain_factor(&mut self, f: f32) {
         self.plantain_factor = pz_math::clamp(f, 0.0, 100.0);
     }
-
-    /// zombie.characters.BodyDamage.BodyPart.generateBleeding: every wound adds a random share of its time; with no
-    /// wound the time is 0 and no draw happens.
-    pub fn generate_bleeding(&mut self, sb: &BodySandbox) -> R {
-        if self.scratched
-            || self.cut
-            || self.burn_time > 0.0
-            || self.deep_wounded
-            || self.have_glass
-            || self.have_bullet
-            || self.bitten
-        {
-            return Err(not_ported(
-                "BodyPart.generateBleeding of a wounded part: Rand times",
-            ));
-        }
-        let mut bleeding_time = 0.0f32;
-        match sb.injury_severity {
-            1 => bleeding_time *= 0.5,
-            3 => bleeding_time *= 1.5,
-            _ => {}
-        }
-        bleeding_time *= body_part_type::get_bleeding_time_modifyer(self.index);
-        self.set_bleeding_time(bleeding_time);
-        Ok(())
-    }
 }
 
 fn injury_time(time: f32, severity: i32) -> f32 {
-    match severity { 1 => time * 0.5, 3 => time * 1.5, _ => time }
+    match severity {
+        1 => time * 0.5,
+        3 => time * 1.5,
+        _ => time,
+    }
 }
 
 impl BodyPart {

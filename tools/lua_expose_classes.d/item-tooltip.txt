@@ -1,0 +1,4 @@
+# the item tooltip (ISToolTipInv.lua): what items draw their rows on
+zombie.ui.ObjectTooltip
+zombie.ui.ObjectTooltip$Layout
+zombie.ui.ObjectTooltip$LayoutItem

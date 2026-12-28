@@ -199,14 +199,16 @@ impl CraftRecipe {
     }
 
     /// zombie.scripting.entity.components.crafting.CraftRecipe.InitLoadPP with BaseScriptObject.InitLoadPP and the
-    /// bucket's `addLoadedScriptBody`: run for every body found in a file. Only the game's own files are read, so the
-    /// mod id is always `pz-vanilla` (ChooseGameInfo.getModDetails for a mod is not ported).
-    pub fn init_load_pp(&mut self, name: &str, body: &str) {
+    /// bucket's `addLoadedScriptBody`: run for every body found in a file. `mod_id`:
+    /// ScriptManager.getCurrentLoadFileMod, the mod the body's file is from (`pz-vanilla`: the game's own).
+    pub fn init_load_pp(&mut self, name: &str, body: &str, mod_id: &str) {
         self.script_object_name = name.to_string();
-        self.mod_id = Some(VANILLA_ID.to_string());
-        self.exists_as_vanilla = true;
+        self.mod_id = Some(mod_id.to_string());
+        if mod_id == VANILLA_ID {
+            self.exists_as_vanilla = true;
+        }
         self.loaded_script_bodies
-            .push((VANILLA_ID.to_string(), body.to_string()));
+            .push((mod_id.to_string(), body.to_string()));
     }
 
     /// BaseScriptObject.calculateScriptVersion: murmur_64 of the full type followed by every (mod id, body).
@@ -253,7 +255,12 @@ impl CraftRecipe {
     }
 
     /// zombie.scripting.entity.components.crafting.CraftRecipe.Load(String, ScriptParser.Block)
-    fn load_block(&mut self, name: &str, block: &Block, ctx: &LoadContext) -> Result<(), String> {
+    pub fn load_block(
+        &mut self,
+        name: &str,
+        block: &Block,
+        ctx: &LoadContext,
+    ) -> Result<(), String> {
         self.name = Some(name.to_string());
         self.translation_name = Some(ctx.translator.get_recipe_name(name));
         // BaseScriptObject.LoadCommonBlock

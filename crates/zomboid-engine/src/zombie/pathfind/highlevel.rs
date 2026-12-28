@@ -908,7 +908,7 @@ impl<'a> HlAStar<'a> {
         let z2 = square1.z as f32;
         let mut cost;
         if self.native {
-            // libPZPathFind (arm64): the three distances are float fused sums under a float square root
+            // libPZPathFind (x86-64): the three distances are float sums under a float square root
             cost = native_dist2(x1 - self.node_x(node), y1 - self.node_y(node));
             cost += native_dist3(x1 - x2, y1 - y2, z1 - z2);
             cost += native_dist2(node2_x - x2, node2_y - y2);

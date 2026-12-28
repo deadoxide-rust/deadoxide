@@ -42,7 +42,6 @@ fn init_tree(
         .properties
         .get(alias, "tree")
         .map(str::to_string);
-    eprintln!("DBG init_tree {:?} prop={:?}", sm.sprite(spr).name, prop);
     let size = match prop {
         Some(v) => {
             let n = crate::java::parse_int(&v).ok_or_else(|| {

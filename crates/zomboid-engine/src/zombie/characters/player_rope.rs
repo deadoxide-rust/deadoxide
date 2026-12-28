@@ -2,7 +2,9 @@
 //! A validated resident rope column and its destination are supplied by the
 //! scene. The controller handles window/fence transitions and registration.
 use super::player_runtime::LocalPlayer;
-use super::player_wall_climb::{add_both_arm_strain, climbing_fail_chance, WallClimbGloves, WallClimbInputs};
+use super::player_wall_climb::{
+    add_both_arm_strain, climbing_fail_chance, WallClimbGloves, WallClimbInputs,
+};
 use crate::java::JavaRandom;
 use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::iso::iso_directions::IsoDirections;
@@ -40,7 +42,9 @@ pub fn rope_climb_speed(
     gloves: WallClimbGloves,
 ) -> f32 {
     let moodle = |kind| player.moodles.get_moodle_level(kind);
-    let mut strength = player.perk_level("Strength").max(player.perk_level("Fitness"))
+    let mut strength = player
+        .perk_level("Strength")
+        .max(player.perk_level("Fitness"))
         - (moodle(MoodleType::Drunk) + moodle(MoodleType::Endurance) + moodle(MoodleType::Pain));
     if direction == RopeDirection::Up {
         strength -= moodle(MoodleType::HeavyLoad);
@@ -119,21 +123,34 @@ pub fn rope_align(current: [f32; 2], ideal: [f32; 2]) -> [f32; 2] {
 /// zombie.ai.states.ClimbSheetRopeState/ClimbDownSheetRopeState.fallChanceCalculation.
 /// The base climbing chance has already been square-rooted and truncated by
 /// the original getClimbingFailChanceFloat, despite that method's name.
-pub fn rope_fall_chance(
-    direction: RopeDirection, climbing_chance: i32, multiplier: f32,
-) -> f32 {
+pub fn rope_fall_chance(direction: RopeDirection, climbing_chance: i32, multiplier: f32) -> f32 {
     let mut chance = climbing_chance as f32 + 1.0;
-    chance *= match direction { RopeDirection::Up => 100.0, RopeDirection::Down => 300.0 };
-    chance / if multiplier < 1.0 { 1.0 } else { (multiplier as i32) as f32 }
+    chance *= match direction {
+        RopeDirection::Up => 100.0,
+        RopeDirection::Down => 300.0,
+    };
+    chance
+        / if multiplier < 1.0 {
+            1.0
+        } else {
+            (multiplier as i32) as f32
+        }
 }
 
 /// ClimbSheetRopeState/ClimbDownSheetRopeState.execute: raw arm muscle strain.
 pub fn rope_strain(
-    direction: RopeDirection, nimble: i32, strength: i32,
-    fitness: i32, heavy_load: i32, multiplier: f32,
+    direction: RopeDirection,
+    nimble: i32,
+    strength: i32,
+    fitness: i32,
+    heavy_load: i32,
+    multiplier: f32,
 ) -> f32 {
     let skill_factor = (nimble + strength.max(fitness) * 2) as f32 / 3.0;
-    let base = match direction { RopeDirection::Up => 0.02_f64, RopeDirection::Down => 0.007_f64 };
+    let base = match direction {
+        RopeDirection::Up => 0.02_f64,
+        RopeDirection::Down => 0.007_f64,
+    };
     (base * f64::from(multiplier) * f64::from(heavy_load + 1)) as f32
         * ((15.0 - skill_factor) / 10.0)
         * (multiplier / 0.8)
@@ -168,8 +185,11 @@ impl RopeClimb {
     /// square (up) or first floor/solidtrans square (down) found by original
     /// calculateClimb/calculateClimbDown after admission.
     pub fn new(
-        column: (i32, i32), dir: IsoDirections, direction: RopeDirection,
-        target_z: i32, exit: RopeExit,
+        column: (i32, i32),
+        dir: IsoDirections,
+        direction: RopeDirection,
+        target_z: i32,
+        exit: RopeExit,
     ) -> Result<Self, String> {
         if !(-32..=31).contains(&target_z) {
             return Err("sheet rope target outside original z range".into());
@@ -178,11 +198,19 @@ impl RopeClimb {
             return Err("downward sheet rope has no top exit object".into());
         }
         Ok(Self {
-            column, dir, direction, target_z, exit,
+            column,
+            dir,
+            direction,
+            target_z,
+            exit,
             ideal: rope_ideal_offset(dir)?,
-            speed: 0.0, fall_chance: 0.0, climbing: false,
-            climb_rope: false, restore_collidable: false,
-            fall_checks: 0, fell_from_roll: false,
+            speed: 0.0,
+            fall_chance: 0.0,
+            climbing: false,
+            climb_rope: false,
+            restore_collidable: false,
+            fall_checks: 0,
+            fell_from_roll: false,
         })
     }
 
@@ -191,8 +219,11 @@ impl RopeClimb {
     /// up/down transitions and reset it only outside rope states as in
     /// IsoGameCharacter.updateInternal.
     pub fn enter(
-        &mut self, player: &mut LocalPlayer, multiplier: f32,
-        climb_time: &mut f32, facts: WallClimbInputs,
+        &mut self,
+        player: &mut LocalPlayer,
+        multiplier: f32,
+        climb_time: &mut f32,
+        facts: WallClimbInputs,
     ) -> Result<(), String> {
         self.validate(player, multiplier, *climb_time, facts)?;
         let z = player.base.moving.z.floor() as i32;
@@ -218,10 +249,17 @@ impl RopeClimb {
     /// rope_here is the original current square's rope flag before this
     /// execute (IsoMovingObject.setZ does not change current membership).
     /// No random draw or arm strain occurs on a completion tick.
+    #[allow(clippy::too_many_arguments)] // the Java signature plus the state passed explicitly instead of singletons
     pub fn execute<R: JavaRandom>(
-        &mut self, player: &mut LocalPlayer, multiplier: f32,
-        climb_time: &mut f32, facts: WallClimbInputs, rope_here: bool,
-        min_level: i32, muscle_strain_factor: f64, rand: &mut RandAbstract<R>,
+        &mut self,
+        player: &mut LocalPlayer,
+        multiplier: f32,
+        climb_time: &mut f32,
+        facts: WallClimbInputs,
+        rope_here: bool,
+        min_level: i32,
+        muscle_strain_factor: f64,
+        rand: &mut RandAbstract<R>,
     ) -> Result<RopeStep, String> {
         self.validate(player, multiplier, *climb_time, facts)?;
         if !self.climbing || !self.climb_rope {
@@ -281,13 +319,20 @@ impl RopeClimb {
             player.falling = true;
         }
         let pain = rope_strain(
-            self.direction, player.perk_level("Nimble"), player.perk_level("Strength"),
-            player.perk_level("Fitness"), player.moodles.get_moodle_level(MoodleType::HeavyLoad),
+            self.direction,
+            player.perk_level("Nimble"),
+            player.perk_level("Strength"),
+            player.perk_level("Fitness"),
+            player.moodles.get_moodle_level(MoodleType::HeavyLoad),
             multiplier,
         );
         add_both_arm_strain(player, pain, muscle_strain_factor)?;
         player.dirty_recalc_grid_stack_time = 2.0;
-        Ok(if fell { RopeStep::Fell } else { RopeStep::Climbing })
+        Ok(if fell {
+            RopeStep::Fell
+        } else {
+            RopeStep::Climbing
+        })
     }
 
     /// ClimbSheetRopeState.exit / ClimbDownSheetRopeState.exit.
@@ -299,8 +344,11 @@ impl RopeClimb {
     }
 
     fn update_chance(
-        &mut self, player: &LocalPlayer, multiplier: f32,
-        climb_time: &mut f32, facts: WallClimbInputs,
+        &mut self,
+        player: &LocalPlayer,
+        multiplier: f32,
+        climb_time: &mut f32,
+        facts: WallClimbInputs,
     ) {
         let chance = climbing_fail_chance(player, facts);
         *climb_time += multiplier;
@@ -316,15 +364,28 @@ impl RopeClimb {
     }
 
     fn validate(
-        &self, player: &LocalPlayer, multiplier: f32, climb_time: f32,
+        &self,
+        player: &LocalPlayer,
+        multiplier: f32,
+        climb_time: f32,
         facts: WallClimbInputs,
     ) -> Result<(), String> {
         let moving = &player.base.moving;
-        if ![moving.x, moving.y, moving.z, multiplier, climb_time, facts.nearby_zombie_penalty]
-            .iter().all(|v| v.is_finite())
+        if ![
+            moving.x,
+            moving.y,
+            moving.z,
+            multiplier,
+            climb_time,
+            facts.nearby_zombie_penalty,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
             || moving.x.floor() as i32 != self.column.0
             || moving.y.floor() as i32 != self.column.1
-            || multiplier < 0.0 || climb_time < 0.0 || facts.nearby_zombie_penalty < 0.0
+            || multiplier < 0.0
+            || climb_time < 0.0
+            || facts.nearby_zombie_penalty < 0.0
         {
             return Err("invalid local rope column, time or climbing facts".into());
         }
@@ -341,9 +402,9 @@ fn set_z(player: &mut LocalPlayer, z: f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::player_runtime::{BareHandsIdentity, LocalPlayerSpawn};
     use super::super::survivor_desc::SurvivorDesc;
+    use super::*;
     use crate::java::Random;
     use crate::zombie::core::skinnedmodel::visual::human_visual::HumanVisual;
 
@@ -351,12 +412,19 @@ mod tests {
         let mut rand = RandAbstract::new(Random::new(42));
         let mut p = LocalPlayer::new(
             &mut rand,
-            LocalPlayerSpawn { x: 10, y: 20, z: 0, descriptor: Some(SurvivorDesc::default()), last_stand: false },
+            LocalPlayerSpawn {
+                x: 10,
+                y: 20,
+                z: 0,
+                descriptor: Some(SurvivorDesc::default()),
+                last_stand: false,
+            },
             &mut 0,
             |r| BareHandsIdentity::create_plain(r, 7, None),
             |_, _| Ok(HumanVisual::default()),
             |_, _| Ok(()),
-        ).expect("local player fixture");
+        )
+        .expect("local player fixture");
         p.base.moving.x = 10.5;
         p.base.moving.y = 20.5;
         p.xp.perk_list.clear();
@@ -367,7 +435,11 @@ mod tests {
     }
 
     fn facts(easy_climbing: bool) -> WallClimbInputs {
-        WallClimbInputs { easy_climbing, nearby_zombie_penalty: 0.0, gloves: WallClimbGloves::None }
+        WallClimbInputs {
+            easy_climbing,
+            nearby_zombie_penalty: 0.0,
+            gloves: WallClimbGloves::None,
+        }
     }
 
     #[test]
@@ -384,34 +456,72 @@ mod tests {
     #[test]
     fn down_speed_ignores_heavy_load_and_uses_max_of_strength_fitness() {
         let mut p = player();
-        p.xp.perk_list.extend([("Strength".into(), 3), ("Fitness".into(), 7)]);
+        p.xp.perk_list
+            .extend([("Strength".into(), 3), ("Fitness".into(), 7)]);
         p.moodles.moodles[MoodleType::HeavyLoad as usize].level = 4;
-        assert!((rope_climb_speed(&p, RopeDirection::Up, WallClimbGloves::None) - 0.035).abs() < 1e-7);
-        assert!((rope_climb_speed(&p, RopeDirection::Down, WallClimbGloves::None) - 0.105).abs() < 1e-7);
+        assert!(
+            (rope_climb_speed(&p, RopeDirection::Up, WallClimbGloves::None) - 0.035).abs() < 1e-7
+        );
+        assert!(
+            (rope_climb_speed(&p, RopeDirection::Down, WallClimbGloves::None) - 0.105).abs() < 1e-7
+        );
     }
 
     #[test]
     fn direction_alignment_is_quarter_step_with_no_transverse_motion() {
-        let p = rope_align([10.5, 20.5], rope_ideal_offset(IsoDirections::N).expect("offset"));
+        let p = rope_align(
+            [10.5, 20.5],
+            rope_ideal_offset(IsoDirections::N).expect("offset"),
+        );
         assert!((p[0] - 10.51).abs() < 1e-6);
         assert!((p[1] - 20.4725).abs() < 2e-6);
-        assert_eq!(rope_ideal_offset(IsoDirections::S).expect("offset"), [0.118, 0.5756]);
-        assert_eq!(rope_ideal_offset(IsoDirections::W).expect("offset"), [0.4, 0.7]);
-        assert_eq!(rope_ideal_offset(IsoDirections::E).expect("offset"), [0.5417, 0.3144]);
+        assert_eq!(
+            rope_ideal_offset(IsoDirections::S).expect("offset"),
+            [0.118, 0.5756]
+        );
+        assert_eq!(
+            rope_ideal_offset(IsoDirections::W).expect("offset"),
+            [0.4, 0.7]
+        );
+        assert_eq!(
+            rope_ideal_offset(IsoDirections::E).expect("offset"),
+            [0.5417, 0.3144]
+        );
         assert!(rope_ideal_offset(IsoDirections::NW).is_err());
     }
 
     #[test]
     fn entering_and_each_incomplete_tick_update_timer_and_roll_even_easy() {
         let mut p = player();
-        let mut r = RopeClimb::new((10, 20), IsoDirections::N, RopeDirection::Up, 1, RopeExit::Fence).expect("rope");
+        let mut r = RopeClimb::new(
+            (10, 20),
+            IsoDirections::N,
+            RopeDirection::Up,
+            1,
+            RopeExit::Fence,
+        )
+        .expect("rope");
         let mut climb_time = 0.0;
-        r.enter(&mut p, 1.0, &mut climb_time, facts(true)).expect("enter");
+        r.enter(&mut p, 1.0, &mut climb_time, facts(true))
+            .expect("enter");
         assert!(r.climbing && r.climb_rope && p.ignore_movement);
         assert_eq!(climb_time, 1.0);
         assert_eq!(r.fall_chance, 100.0);
         let mut rand = RandAbstract::new(Random::new(42));
-        assert_eq!(r.execute(&mut p, 1.0, &mut climb_time, facts(true), true, 0, 1.0, &mut rand).expect("step"), RopeStep::Climbing);
+        assert_eq!(
+            r.execute(
+                &mut p,
+                1.0,
+                &mut climb_time,
+                facts(true),
+                true,
+                0,
+                1.0,
+                &mut rand
+            )
+            .expect("step"),
+            RopeStep::Climbing
+        );
         assert_eq!(climb_time, 2.0);
         assert_eq!(rand.id(), 1);
         assert!((p.base.moving.z - 0.002).abs() < 1e-7);
@@ -420,7 +530,20 @@ mod tests {
         // after arm's 2.5 multiplier, each of six parts is .09375.
         assert!((p.body_damage.body_parts[0].stiffness - 0.09375).abs() < 1e-6);
         assert_eq!(p.dirty_recalc_grid_stack_time, 2.0);
-        assert_eq!(r.execute(&mut p, 1.0, &mut climb_time, facts(true), false, 0, 1.0, &mut rand).expect("step"), RopeStep::Fell);
+        assert_eq!(
+            r.execute(
+                &mut p,
+                1.0,
+                &mut climb_time,
+                facts(true),
+                false,
+                0,
+                1.0,
+                &mut rand
+            )
+            .expect("step"),
+            RopeStep::Fell
+        );
         assert_eq!(rand.id(), 2);
         assert!(!r.climbing && !r.climb_rope && r.restore_collidable && p.falling);
         assert!(!r.fell_from_roll);
@@ -433,22 +556,77 @@ mod tests {
         let mut p = player();
         let mut rand = RandAbstract::new(Random::new(42));
         let mut time = 0.0;
-        let mut up = RopeClimb::new((10, 20), IsoDirections::E, RopeDirection::Up, 1, RopeExit::OpenWindow).expect("rope");
-        up.enter(&mut p, 1.0, &mut time, facts(false)).expect("enter");
+        let mut up = RopeClimb::new(
+            (10, 20),
+            IsoDirections::E,
+            RopeDirection::Up,
+            1,
+            RopeExit::OpenWindow,
+        )
+        .expect("rope");
+        up.enter(&mut p, 1.0, &mut time, facts(false))
+            .expect("enter");
         p.base.moving.z = 1.0;
-        assert_eq!(up.execute(&mut p, 0.0, &mut time, facts(false), true, 0, 1.0, &mut rand).expect("step"), RopeStep::Climbing);
+        assert_eq!(
+            up.execute(
+                &mut p,
+                0.0,
+                &mut time,
+                facts(false),
+                true,
+                0,
+                1.0,
+                &mut rand
+            )
+            .expect("step"),
+            RopeStep::Climbing
+        );
         assert_eq!(rand.id(), 1);
-        assert_eq!(up.execute(&mut p, 1.0, &mut time, facts(false), true, 0, 1.0, &mut rand).expect("step"), RopeStep::FinishedUp(RopeExit::OpenWindow));
+        assert_eq!(
+            up.execute(
+                &mut p,
+                1.0,
+                &mut time,
+                facts(false),
+                true,
+                0,
+                1.0,
+                &mut rand
+            )
+            .expect("step"),
+            RopeStep::FinishedUp(RopeExit::OpenWindow)
+        );
         assert_eq!(rand.id(), 1);
         assert_eq!(p.base.moving.z, 1.0);
         assert_eq!(p.current_square, Some((10, 20, 1)));
         assert!(up.climb_rope && up.climbing && up.restore_collidable);
         up.exit(&mut p);
-        let mut down = RopeClimb::new((10, 20), IsoDirections::E, RopeDirection::Down, 0, RopeExit::Undefined).expect("rope");
-        down.enter(&mut p, 1.0, &mut time, facts(false)).expect("enter");
+        let mut down = RopeClimb::new(
+            (10, 20),
+            IsoDirections::E,
+            RopeDirection::Down,
+            0,
+            RopeExit::Undefined,
+        )
+        .expect("rope");
+        down.enter(&mut p, 1.0, &mut time, facts(false))
+            .expect("enter");
         assert_eq!(time, 2.0);
         p.base.moving.z = 0.001;
-        assert_eq!(down.execute(&mut p, 1.0, &mut time, facts(false), true, 0, 1.0, &mut rand).expect("step"), RopeStep::FinishedDown);
+        assert_eq!(
+            down.execute(
+                &mut p,
+                1.0,
+                &mut time,
+                facts(false),
+                true,
+                0,
+                1.0,
+                &mut rand
+            )
+            .expect("step"),
+            RopeStep::FinishedDown
+        );
         assert_eq!(rand.id(), 1);
         assert_eq!(time, 2.0);
         assert_eq!(p.base.moving.z, 0.0);

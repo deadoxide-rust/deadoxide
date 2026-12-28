@@ -1,0 +1,15 @@
+1056 INIT backend=none mute=false options=SoundOptions { sound_volume: 10, music_volume: 10, ambient_volume: 5, vehicle_engine_volume: 10, music_library: 1, music_action_style: 1 }
+1056 VCA vca:/Settings_Sfx 1
+1056 VCA vca:/Settings_Music 1
+1056 VCA vca:/Settings_Ambience 1
+1056 VCA vca:/Settings_VehicleEngines 1
+4870 GLOBAL MusicActionStyle 0
+4870 GLOBAL MusicIntensity 0
+4870 GLOBAL MusicThreat 0
+4870 GLOBAL MusicLibrary 0
+4870 GLOBAL MusicState 0
+4870 GLOBAL MusicToggleMute 0
+4871 GLOBAL MusicWakeState 0
+4871 GLOBAL MusicZombiesTargeting 0
+4871 GLOBAL MusicZombiesVisible 0
+4871 START MusicCombined event:/Music/Main volume=1 pos=None params=[]

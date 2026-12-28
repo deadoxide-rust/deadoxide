@@ -6,6 +6,7 @@ use super::clothing_item::ClothingItem;
 use super::outfit::Outfit;
 use crate::java::equals_ignore_case;
 use crate::zombie::file_guid_table::FileGuidTable;
+use crate::zombie::modding::loaded_mods;
 use crate::zombie::util::pz_xml_util::{parse_xml, XmlElement};
 
 /// A `TreeMap<String, Outfit>(String.CASE_INSENSITIVE_ORDER)` as name → index into the outfit list: a put whose
@@ -84,14 +85,47 @@ impl OutfitManager {
 
     /// zombie.core.skinnedmodel.population.OutfitManager.init over the game folder: `tryParse("game", ...)` of
     /// `media/clothing/clothing.xml` (a parse error is logged by the original and leaves no manager: `Err` here),
-    /// then `loaded()`: every outfit and item reference marked immutable. Not ported in `loaded()`: mods' clothing
-    /// files, the file watcher, `loadAllClothingItems`, and `Collections.shuffle` of both lists (an unseeded
+    /// then `loaded()`: the loaded mods' outfits (one of a name already there takes its place), every outfit and item reference marked immutable. Not ported in `loaded()`: the file watcher, `loadAllClothingItems`, and `Collections.shuffle` of both lists (an unseeded
     /// `Random`, so the original's list order after init is random; the lists here keep the file order).
     pub fn init(game_root: &Path) -> Result<Option<Self>, String> {
         let mut m = match Self::parse("game", &game_root.join("media/clothing/clothing.xml"))? {
             Some(m) => m,
             None => return Ok(None),
         };
+        // tryParse: a mod's file that does not parse is logged and counts as missing
+        let mods = loaded_mods::of(game_root);
+        let of_mods = mods.each_version_or_common("media/clothing/clothing.xml", |id, path| {
+            Self::parse(id, path).ok().flatten()
+        });
+        for of_mod in of_mods {
+            for (outfits, map, new) in [
+                (
+                    &mut m.male_outfits,
+                    &mut m.male_outfit_map,
+                    of_mod.male_outfits,
+                ),
+                (
+                    &mut m.female_outfits,
+                    &mut m.female_outfit_map,
+                    of_mod.female_outfits,
+                ),
+            ] {
+                for outfit in new {
+                    let name = outfit.name.clone();
+                    let i = match ci_get(map, &name) {
+                        Some(i) => {
+                            outfits[i] = outfit;
+                            i
+                        }
+                        None => {
+                            outfits.push(outfit);
+                            outfits.len() - 1
+                        }
+                    };
+                    ci_put(map, &name, i);
+                }
+            }
+        }
         fn mark(r: &mut super::clothing_item_reference::ClothingItemReference) {
             r.immutable = true;
         }
@@ -172,8 +206,7 @@ impl ClothingItemAssets {
 impl OutfitManager {
     /// zombie.core.skinnedmodel.population.OutfitManager.getClothingItem: `None` for a guid the file guid table does
     /// not know; else the cached item (its `guid` set to this guid), or the item loaded from the file the guid names
-    /// (`ZomboidFileSystem.resolveFileOrGUID`: here the file under the game folder; the original's map of mods'
-    /// active files is not ported), named after the file (`mame`). The file watcher is not ported.
+    /// (`ZomboidFileSystem.resolveFileOrGUID`: the last loaded mod's that has it, else the game folder's), named after the file (`mame`). The file watcher is not ported.
     pub fn get_clothing_item(
         &mut self,
         item_guid: &str,
@@ -195,7 +228,9 @@ impl OutfitManager {
                     .get_file_path_from_guid(&file_path)
                     .unwrap_or(&file_path)
                     .to_string();
-                let i = self.clothing_items.load(&game_root.join(&resolved));
+                let i = self
+                    .clothing_items
+                    .load(&loaded_mods::path(game_root, &resolved));
                 self.clothing_items.items[i].mame = Some(extract_clothing_item_name(&file_path));
                 entry.item = Some(i);
                 i

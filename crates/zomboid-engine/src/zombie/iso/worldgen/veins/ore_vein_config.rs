@@ -23,6 +23,7 @@ pub struct OreVeinConfig {
 impl OreVeinConfig {
     /// OreVeinConfig's constructor, the Java parameter order (tiles, centerRadius, centerProb,
     /// armsAmountMin, armsAmountMax, armsDistMin, armsDistMax, armsDeltaAngle, armsProb, probability).
+    #[allow(clippy::too_many_arguments)] // the Java signature plus the state passed explicitly instead of singletons
     pub fn new(
         tiles: Vec<TileGroup>,
         center_radius: i32,

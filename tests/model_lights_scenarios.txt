@@ -1,0 +1,28 @@
+# ModelLightsProbe / pz-dump modellights: ModelInstance.PlayerData.updateLights over squares of the save's Continue window.
+# name walkpos dx dy dz torch multiplier ; then, in order:
+#   V c0 c1 c2 c3          the four lower vertex colours (ABGR ints) of the player's square, from the next P on
+#   U c0 c1 c2 c3          the same for the square above (read when z - floor(z) > 0.2), from the next P on
+#   RL id                  a room light with that id in the room of the player's square (findRoomLightByID)
+#   P frames               a phase: updateLights runs `frames` times with the lights listed after it
+#   L id x y z radius r g b flags   a result light of the player's square (flags 1 room light, 2 torch)
+# The first call of a scenario is the never-done one (a fresh PlayerData), as ModelInstance.updateLights does.
+# a bright street by day, then dusk: the ambient steps towards the new target at (target - current) / (10 * multiplier)
+day_street south_street 0 0 0 0 1 ; V -3618616 -4931896 -6247756 -6905686 ; P 3 ; V -14671840 -15198184 -14145496 -15724528 ; P 25
+# the same at multiplier 2 and 0.5, off the square's centre (the corners interpolated at x%1, y%1)
+day_street_m2 south_street 0.3 -0.2 0 0 2 ; V -3618616 -4931896 -6247756 -6905686 ; P 2 ; V -12821888 -12163956 -11506026 -14140336 ; P 12
+day_street_m05 south_street -0.45 0.4 0 0 0.5 ; V -12821888 -12163956 -11506026 -14140336 ; P 2 ; V -3618616 -4931896 -6247756 -6905686 ; P 12
+# a lamp in the south-west room fades in (1/60 of a colour unit per frame at multiplier 1), a second joins, then both go
+room_lamp in_sw_room 0 0 0 0 1 ; V -12821888 -12163956 -11506026 -14140336 ; P 2 ; L 5 8034 11560 0 8 1.0 0.9 0.7 0 ; P 40 ; L 5 8034 11560 0 8 1.0 0.9 0.7 0 ; L 6 8037 11562 0 6 0.3 0.4 1.0 0 ; P 20 ; P 70
+# a room light of this room (id 77: flag kept, light at the character, z + 1) and one of another room (id 78: flag cleared)
+room_light in_sw_room 0.2 0.1 0 0 1 ; RL 77 ; V -6247756 -6905686 -4931896 -3618616 ; P 1 ; L 77 8036 11561 0 7 0.898 0.847 0.82 1 ; L 78 8035 11560 0 7 0.898 0.847 0.82 1 ; P 30
+# torch lights: ids 1..4 are player 0's own (skipped for an IsoPlayer), id 9 another player's
+torches south_street 0 0 0 0 1 ; V -14671840 -15198184 -14145496 -15724528 ; P 1 ; L 3 8037 11568 0 10 1.0 1.0 0.8 2 ; L 9 8039 11566 0 10 0.8 0.8 1.0 2 ; P 20
+# the player's own flashlight: effect light 2 when at most three lights reach the square
+flashlight south_street 0 0 0 0.8 1 ; V -14671840 -15198184 -14145496 -15724528 ; P 3 ; L 9 8039 11566 0 10 0.8 0.8 1.0 2 ; P 3
+# five lights reach the square: only the first four are read, sorted by distance once they are active
+five_lights in_e_room 0 0 0 0 1 ; V -6247756 -6905686 -4931896 -3618616 ; P 1 ; L 11 8030 11562 0 10 1 0 0 0 ; L 12 8039 11563 0 5 0 1 0 0 ; L 13 8041 11560 0 7 0 0 1 0 ; L 14 8038 11562 0 4 1 1 0 0 ; L 15 8039 11562 0 4 0 1 1 0 ; P 15 ; L 14 8038 11562 0 4 1 1 0 0 ; L 12 8039 11563 0 5 0 1 0 0 ; P 15
+# half way up: above z + 0.2 the colour of the square above is mixed in by (z - floor(z) - 0.2) / 0.8
+stairs_mid in_sw_room 0 0 0.6 0 1 ; V -14671840 -15198184 -14145496 -15724528 ; U -3618616 -4931896 -6247756 -6905686 ; P 4
+stairs_low in_sw_room 0 0 0.15 0 1 ; V -14671840 -15198184 -14145496 -15724528 ; U -3618616 -4931896 -6247756 -6905686 ; P 2
+# the roof level, outdoors
+roof roof 0 0 0 0 1 ; V -1 -1 -16777216 -16777216 ; P 2 ; L 20 8040 11558 1 6 0.5 0.5 0.5 0 ; P 10

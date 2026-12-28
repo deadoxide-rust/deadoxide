@@ -1,11 +1,14 @@
 # Zomboid-rs: a map for agents
 
-Project Zomboid 42.21.0 (Steam build 25485521) as a compatible Rust runtime over the player's **own** install in `..`
-(same idea as Horizon for Minecraft). The real game is the specification. Reply to the user in Russian.
+Project Zomboid 42.23.0 (Steam build 27379912) as a compatible Rust runtime over the player's **own** install in `..`
+(same idea as Horizon for Minecraft). The real game is the specification. Reply to the user in Brazilian Portuguese (pt-BR).
 Status and every measured/UNKNOWN fact: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md); plan: [docs/PORT.md](docs/PORT.md).
 
 ## Rules that bite
 
+- **Platforms: Windows and Linux only** (user's decision, 2026-11-27). No macOS support: do not add macOS paths, builds,
+  CI jobs or `.macos.sha256` hashes. The game's own macOS branches (`isSystemMacOS`, the `optionMacos*` options) stay
+  ported literally: they are game behaviour, not platform support.
 - **Never commit the game's files**: `media/`, `projectzomboid.jar`, the Java text in `decompiled/`, the `profile/` folder, or oracle dumps (`target/oracle/`); only their sha256 goes in `tests/golden/engine/`.
 - **Method since 2026-11-12 (user's decision): port the decompiled Java directly**, class by class, into `crates/zomboid-engine` (`sh tools/decompile.sh` → `./decompiled`, git-ignored). Keep algorithms, operation order, int/float widths and RNG draws literal; restructure only ownership (handles instead of object references, explicit values instead of singletons). Then prove it: a Java probe runs the ORIGINAL class headless, `pz-dump` prints the Rust state in the same format, `sh tools/oracle.sh` must report them byte-identical.
 - **Isolate runs from real player data**: the game always starts with `-cachedir=<repo>/profile`. Ask before launching it (window focus); capture the client area only; kill only by exact PID. See the `zomboid-oracle` skill.
@@ -26,7 +29,7 @@ Status and every measured/UNKNOWN fact: [docs/COMPATIBILITY.md](docs/COMPATIBILI
 
 | Crate | Owns |
 |---|---|
-| `zomboid-engine` | The direct port. `src/zombie/**` mirrors the Java packages (`zombie.iso.IsoWorld` → `zombie/iso/iso_world.rs`); `src/java.rs` holds JDK semantics (String.trim, parseInt, java.util.Random); `src/bin/pz-dump.rs` prints state for oracle diffs. New gameplay code goes here; the older crates below get rewired onto it. |
+| `zomboid-engine` | The direct port. `src/zombie/**` mirrors the Java packages (`zombie.iso.IsoWorld` → `zombie/iso/iso_world.rs`); `src/java.rs` holds JDK semantics (String.trim, parseInt, java.util.Random); `src/bin/pz-dump.rs` (main) routes to one module per oracle case in `src/bin/pz-dump/cases/` (shared helpers: `pz-dump/common.rs`) and prints state for oracle diffs. New gameplay code goes here; the older crates below get rewired onto it. |
 | `zomboid-content` | Real-file readers: `lot` (LOTH/LOTP), `pack` (PZPK), `atlas` (sprite atlas), `script` (script blocks), `tiledefs`, `zones` (objects.lua). Window-free. |
 | `zomboid-scene` | Window-free `scene.rs` (engine chunks → instances, collision, overlays) and `sim.rs` (deterministic world, collision, RNG); shared by desktop and browser. |
 | `zomboid-web` | wasm-bindgen entry points for `site/play/` (files mounted from the player's folder into `zomboid_engine::vfs`; WebGL2 drawing in `site/play/render.js`). Build + Node check: `sh tools/build_web.sh`. |
@@ -39,7 +42,7 @@ Status and every measured/UNKNOWN fact: [docs/COMPATIBILITY.md](docs/COMPATIBILI
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
 sh tools/decompile.sh        # once per jar: Vineflower -> ./decompiled (checks the jar hash against reference.lock.json)
-sh tools/oracle.sh [case]    # Java original vs Rust port, byte-for-byte; refreshes tests/golden/engine/*.sha256
+sh tools/oracle.sh [case]    # Java original vs Rust port, byte-for-byte; refreshes tests/golden/engine/<case>.<os>.sha256 (windows/linux); one file per case in tools/oracle.d/
 node tools/class_ledger.mjs  # docs/CLASS_LEDGER.md: which Java classes/methods the Rust code cites
 cargo test -q --release
 sh tests/lua_require_parity.sh

@@ -75,10 +75,11 @@ impl IsoZombie {
             "zombieturntoplayer"=>self.sp.hit_reaction_turn_to_player=value,
             "cancelknockdown" if value=>self.sp.knocked_down=false,
             "knockdown"=>{self.on_floor=true;self.sp.knocked_down=true;},
-            // SetState only sets FMOD ParameterZombieState.Hit (or RunOver
-            // for vehicle hits), not an AI transition. Like AttackState,
-            // audio parameter state is not yet represented in the port.
-            "setstate"|"activeanimfinishing"=>{},
+            // RunOver is a hit from a vehicle: none exists here
+            "setstate" => if !self.is_dead() {
+                self.sp.notes.state = crate::zombie::audio::zombie_sounds::ZombieState::Hit;
+            },
+            "activeanimfinishing"=>{},
             "dodeath" if value&&!self.is_dead()=>return Err("ZombieHitReactionState.DoDeath: animation-driven lethal attack attribution not ported".into()),
             "playdeathsound"=>return Err("ZombieHitReactionState.PlayDeathSound: lethal weapon sound attribution not ported".into()),
             "splatblood"=>return Err("ZombieHitReactionState.SplatBlood: animation blood/giblet lifecycle not ported".into()),
@@ -158,6 +159,8 @@ mod tests {
         outfit_rng.set_seed(12345);
         let mut world = ZombieWorld {
             player_combat: None,
+            floor_blood: Vec::new(),
+            giblets: Vec::new(),
             rand: RandAbstract::new(Random::new(12345)),
             outfit_rng,
             lore: Lore {
@@ -171,6 +174,8 @@ mod tests {
                 sight: 2,
                 hearing: 2,
                 active_only: 1,
+                zombies_fall_damage: 1.0,
+                disable_fake_dead: 1,
             },
             survivors: SurvivorFactory {
                 female_forenames: vec!["Test".into()],
@@ -191,7 +196,7 @@ mod tests {
                     critical_hit: false,
                     dead: Default::default(),
                 },
-                bodies:Default::default(),
+                bodies: Default::default(),
                 could_see: false,
                 sound_disabled: false,
                 damage_assets: Default::default(),
@@ -204,7 +209,7 @@ mod tests {
                 zombie_object_id: 1,
                 game_sounds: Some(Rc::new(GameSounds::default())),
                 blood_level: 3,
-                corpses:Default::default(),
+                corpses: Default::default(),
                 thump: Default::default(),
                 thump_no_chasing: false,
                 trigger_house_alarm: false,
@@ -214,10 +219,12 @@ mod tests {
                 broken_fences: None,
                 bent_fences: None,
                 bent_fence_tiles: None,
-                crowd:Default::default(),
+                crowd: Default::default(),
                 square_zombies: Default::default(),
-                attackers:Vec::new(),
+                attackers: Vec::new(),
+                vehicles: Default::default(),
                 dropped_items: None,
+                ragdolls: None,
             }),
         };
         let mut actor = IsoZombie::new(&mut world)?;

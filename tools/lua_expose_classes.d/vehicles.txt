@@ -1,0 +1,27 @@
+# Vehicles: the objects of ISVehicleMenu, ISVehicleMechanics, ISVehicleDashboard and server/Vehicles/Vehicles.lua
+zombie.vehicles.BaseVehicle
+zombie.vehicles.VehiclePart
+zombie.vehicles.VehicleDoor
+zombie.vehicles.VehicleWindow
+zombie.vehicles.VehicleLight
+zombie.vehicles.VehicleType
+zombie.scripting.objects.VehicleScript
+zombie.scripting.objects.VehicleTemplate
+zombie.vehicles.VehicleEngineRPM
+zombie.scripting.objects.VehiclePartModel
+zombie.scripting.objects.VehicleScript$Area
+zombie.scripting.objects.VehicleScript$Model
+zombie.scripting.objects.VehicleScript$Part
+zombie.scripting.objects.VehicleScript$Passenger
+zombie.scripting.objects.VehicleScript$PhysicsShape
+zombie.scripting.objects.VehicleScript$Position
+zombie.scripting.objects.VehicleScript$Wheel
+zombie.radio.devices.DeviceData
+zombie.radio.devices.DevicePresets
+zombie.radio.devices.PresetEntry
+zombie.core.properties.IsoObjectChange
+zombie.inventory.FixingManager
+zombie.scripting.objects.Fixing
+zombie.scripting.objects.Fixing$Fixer
+zombie.scripting.objects.Fixing$FixerSkill
+zombie.scripting.objects.ScriptModule

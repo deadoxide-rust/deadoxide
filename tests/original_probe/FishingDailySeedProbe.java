@@ -15,7 +15,7 @@ public class FishingDailySeedProbe {
     if(!Boolean.TRUE.equals(result[0])) throw new IllegalStateException(Arrays.toString(result));
   }
   public static void main(String[] args) throws Exception {
-    ZomboidFileSystem.instance.setCacheDir("/tmp/pz-fishing-daily-seed"); ZomboidFileSystem.instance.init(); RandStandard.INSTANCE.init(); LuaManager.init(); LuaEventManager.AddEvent("EveryDays");
+    ZomboidFileSystem.instance.setCacheDir("/tmp/pz-fishing-daily-seed"); ZomboidFileSystem.instance.init(); LuaManager.init(); LuaEventManager.AddEvent("EveryDays");
     run(Files.readString(Path.of(args[0])),"FishingUtils.lua");
     Field r=RandAbstract.class.getDeclaredField("rand"); r.setAccessible(true); r.set(RandStandard.INSTANCE,new CellularAutomatonRNG(new byte[]{0x12,0x34,0x56,0x78}));
     FishSchoolManager manager=FishSchoolManager.getInstance(); Field fish=FishSchoolManager.class.getDeclaredField("seed"); fish.setAccessible(true); fish.setInt(manager,12345);

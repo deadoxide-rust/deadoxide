@@ -3,7 +3,7 @@
 
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTableImpl;
 use crate::se::krka::kahlua::vm::object::{
-    cast_double, cast_string, cast_table, rstr, Object, R, TableRef, Throwable,
+    cast_double, cast_string, cast_table, rstr, Object, TableRef, Throwable, R,
 };
 
 use super::zombie_voronoi_entry::ZombieVoronoiEntry;
@@ -25,8 +25,14 @@ pub fn get_entries(main_table: &TableRef) -> R<Vec<ZombieVoronoiEntry>> {
             &KahluaTableImpl::rawget(&table, &Object::str("closest"))?,
             "SECOND_MINUS_FIRST",
         )?;
-        let scale = load_double(&KahluaTableImpl::rawget(&table, &Object::str("scale"))?, 16.0)?;
-        let cutoff = load_double(&KahluaTableImpl::rawget(&table, &Object::str("cutoff"))?, 0.2)?;
+        let scale = load_double(
+            &KahluaTableImpl::rawget(&table, &Object::str("scale"))?,
+            16.0,
+        )?;
+        let cutoff = load_double(
+            &KahluaTableImpl::rawget(&table, &Object::str("cutoff"))?,
+            0.2,
+        )?;
         zombie_voronoi_entries.push(
             ZombieVoronoiEntry::from_name(points, &closest, scale, cutoff)
                 .map_err(illegal_argument)?,

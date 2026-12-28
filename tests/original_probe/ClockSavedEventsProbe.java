@@ -18,7 +18,7 @@ import se.krka.kahlua.vm.JavaFunction;
 public class ClockSavedEventsProbe {
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-time-probe"); ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init(); LuaManager.init(); PerformanceSettings.setLockFPS(30);
+        LuaManager.init(); PerformanceSettings.setLockFPS(30);
         new ErosionMain(IsoSpriteManager.instance, false);
         var trace=new ArrayList<String>();
         LuaManager.env.rawset("recordClockEvent", (JavaFunction)(frame, n)->{trace.add((String)frame.get(0));return 0;});

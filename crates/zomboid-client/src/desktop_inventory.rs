@@ -1,9 +1,12 @@
 //! Session-only, explicit local inventory panel. World furniture is imported
 //! from already explored saved containers, never generated or written back.
-use std::{collections::{HashMap, HashSet}, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 use zomboid_engine::{
     java::Random,
-    java_nio::{read_string, ByteBuffer,ByteBufferWriter},
+    java_nio::{read_string, ByteBuffer, ByteBufferWriter},
     se::krka::kahlua::j2se::kahlua_table_impl::LuaValue,
     zombie::{
         characters::{
@@ -12,7 +15,10 @@ use zomboid_engine::{
         },
         core::random::rand_abstract::RandAbstract,
         game_time::GameTime,
-        inventory::{inventory_item::ItemType, runtime::{ContainerId, ItemId, LiveItem, Scripts, World}},
+        inventory::{
+            inventory_item::ItemType,
+            runtime::{ContainerId, ItemId, LiveItem, Scripts, World},
+        },
         iso::chunk_save::WORLD_VERSION,
         sandbox_options::SandboxOptions,
         world::dictionary_data::DictionaryData,
@@ -20,11 +26,14 @@ use zomboid_engine::{
 };
 use zomboid_scene::{
     scene::Scene,
-    world_inventory::{SavedWorldContainer, WorldContainerKey,NativeContainerEdit},
+    world_inventory::{NativeContainerEdit, SavedWorldContainer, WorldContainerKey},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InventoryColumn { Player, Other }
+pub enum InventoryColumn {
+    Player,
+    Other,
+}
 
 #[derive(Clone, Debug)]
 pub struct InventoryRow {
@@ -51,7 +60,7 @@ struct CachedContainer {
     // chunk vector index. A changed fingerprint is never silently reimported.
     source: SavedWorldContainer,
     result: Result<ContainerId, String>,
-    native_baseline:Option<Result<Vec<u8>,String>>,
+    native_baseline: Option<Result<Vec<u8>, String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,36 +89,69 @@ pub struct DesktopInventory {
 
 /// E67 can construct more Java inventory classes than the desktop player can
 /// equip or simulate. Never infer player support from Java's class alone.
-pub(crate) fn validate_desktop_item_class(item:&LiveItem)->Result<(),String>{
-    use zomboid_engine::zombie::inventory::runtime::item::{Kind,is_clean_clothing,is_native_stock_weapon};
-    match (&item.kind,item.item_type) {
-        (Kind::Clothing(_),ItemType::Clothing) if is_clean_clothing(&item.full_type)=>Ok(()),
-        (Kind::WindowTool,ItemType::Weapon) if is_native_stock_weapon(&item.full_type)=>Ok(()),
-        (Kind::GeneralClothing(_)|Kind::AlarmClockClothing(_, _)|Kind::HandWeapon(_)|Kind::WeaponPart(_)|Kind::AlarmClock(_),_)
-        | (_,ItemType::Clothing|ItemType::Weapon|ItemType::WeaponPart|ItemType::AlarmClock|ItemType::AlarmClockClothing)=>
-            Err(format!("not ported: desktop player inventory class ({})",item.full_type)),
-        _=>Ok(()),
+pub(crate) fn validate_desktop_item_class(item: &LiveItem) -> Result<(), String> {
+    use zomboid_engine::zombie::inventory::runtime::item::{
+        is_clean_clothing, is_native_stock_weapon, Kind,
+    };
+    if item.mirror.is_some() {
+        return Ok(());
+    }
+    match (&item.kind, item.item_type) {
+        (Kind::Clothing(_), ItemType::Clothing) if is_clean_clothing(&item.full_type) => Ok(()),
+        (Kind::WindowTool, ItemType::Weapon) if is_native_stock_weapon(&item.full_type) => Ok(()),
+        (
+            Kind::GeneralClothing(_)
+            | Kind::AlarmClockClothing(_, _)
+            | Kind::HandWeapon(_)
+            | Kind::WeaponPart(_)
+            | Kind::AlarmClock(_),
+            _,
+        )
+        | (
+            _,
+            ItemType::Clothing
+            | ItemType::Weapon
+            | ItemType::WeaponPart
+            | ItemType::AlarmClock
+            | ItemType::AlarmClockClothing,
+        ) => Err(format!(
+            "not ported: desktop player inventory class ({})",
+            item.full_type
+        )),
+        _ => Ok(()),
     }
 }
+
+/// What `perform_craft_recipe` reports for a performed craft: three text parts, as it builds them.
+pub type CraftOutcome = (String, Vec<String>, Vec<String>);
 
 impl DesktopInventory {
     /// A saved world must supply its own dictionary. Without a save, only an
     /// explicitly requested demo can create fixture items.
     pub fn new(save_dir: Option<&Path>, demo: bool) -> Result<Self, String> {
-        let dictionary = save_dir.map(|dir| {
-            let path = dir.join("WorldDictionary.bin");
-            let bytes = zomboid_engine::vfs::read(&path)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            DictionaryData::load_from_byte_buffer(&bytes)
-        }).transpose()?;
+        let dictionary = save_dir
+            .map(|dir| {
+                let path = dir.join("WorldDictionary.bin");
+                let bytes = zomboid_engine::vfs::read(&path)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                DictionaryData::load_from_byte_buffer(&bytes)
+            })
+            .transpose()?;
         Ok(Self {
-            open: false, status: String::new(), dictionary, demo,
+            open: false,
+            status: String::new(),
+            dictionary,
+            demo,
             readonly_fallback: false,
             floor_handle: None,
             loaded_floor_keys: HashSet::new(),
-            demo_anchor: None, demo_handle: None, cached: HashMap::new(),
-            visible: Vec::new(), other_index: 0,
-            selected_column: InventoryColumn::Player, selected_row: 0,
+            demo_anchor: None,
+            demo_handle: None,
+            cached: HashMap::new(),
+            visible: Vec::new(),
+            other_index: 0,
+            selected_column: InventoryColumn::Player,
+            selected_row: 0,
             pending_transfer: None,
         })
     }
@@ -121,7 +163,12 @@ impl DesktopInventory {
     }
 
     pub(crate) fn scripts<'a>(&self, scene: &'a Scene) -> Result<Scripts<'a>, String> {
-        let manager = &scene.state.as_ref().ok_or("missing engine world")?.world.scripts;
+        let manager = &scene
+            .state
+            .as_ref()
+            .ok_or("missing engine world")?
+            .world
+            .scripts;
         Ok(match &self.dictionary {
             Some(dictionary) => Scripts::from_dictionary(manager, dictionary),
             None => Scripts::new(manager),
@@ -132,9 +179,13 @@ impl DesktopInventory {
     /// Existing arena handles are reused when the original raw bytes agree.
     /// Rejected containers are cached as well, so no repeated factory draws.
     pub fn refresh(
-        &mut self, scene: &Scene, player: &mut LocalPlayer,
-        rng: &mut RandAbstract<Random>, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64,
+        &mut self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        rng: &mut RandAbstract<Random>,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
     ) -> Result<(), String> {
         let previous = self.visible.get(self.other_index).copied();
         self.visible.clear();
@@ -147,20 +198,27 @@ impl DesktopInventory {
             if self.demo_handle.is_none() {
                 let scripts = self.scripts(scene)?;
                 let root = player.inventory.root;
-                let result = player.inventory.with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
-                    player_inventory::carry_weight(w, root)?;
-                    // Validate fixture scripts and IDs with a staged load before
-                    // mutating the live arena or consuming caller RNG.
-                    let mut staged = stage_world(w);
-                    let c = make_demo(&mut staged)?;
-                    validate_container(&staged, c, Some(w))?;
-                    let handle = rollback_append(w, |w| {
-                        let c = make_demo(w)?;
-                        validate_container(w, c, None)?;
-                        Ok(c)
-                    })?;
-                    Ok(handle)
-                })?;
+                let result = player.inventory.with_world_rng(
+                    &scripts,
+                    sandbox,
+                    clock,
+                    multiplier,
+                    rng,
+                    |w| {
+                        player_inventory::carry_weight(w, root)?;
+                        // Validate fixture scripts and IDs with a staged load before
+                        // mutating the live arena or consuming caller RNG.
+                        let mut staged = stage_world(w);
+                        let c = make_demo(&mut staged)?;
+                        validate_container(&staged, c, Some(w))?;
+                        let handle = rollback_append(w, |w| {
+                            let c = make_demo(w)?;
+                            validate_container(w, c, None)?;
+                            Ok(c)
+                        })?;
+                        Ok(handle)
+                    },
+                )?;
                 self.demo_handle = Some(result);
                 self.demo_anchor = Some(square);
                 self.status = "Demo crate (session only)".into();
@@ -173,30 +231,43 @@ impl DesktopInventory {
         } else if self.dictionary.is_some() {
             let scripts = self.scripts(scene)?;
             let keys = player.inventory.key_ids();
-            let sources = scene.reachable_world_containers_with_keys(square, &keys, self.readonly_fallback);
+            let sources =
+                scene.reachable_world_containers_with_keys(square, &keys, self.readonly_fallback);
             for source in sources {
                 let key = source.key;
                 if let Some(cached) = self.cached.get(&key) {
                     if cached.source != source {
-                        self.status = format!("{}: saved container changed; session handle hidden", source.type_name);
+                        self.status = format!(
+                            "{}: saved container changed; session handle hidden",
+                            source.type_name
+                        );
                         continue;
                     }
                     if let Ok(handle) = &cached.result {
-                        self.visible.push(VisibleContainer { handle: *handle, key: Some(key) });
+                        self.visible.push(VisibleContainer {
+                            handle: *handle,
+                            key: Some(key),
+                        });
                     }
                     continue;
                 }
-                let version = scene.state.as_ref().and_then(|s| s.chunks.iter().find(|c|
-                    c.wx == key.square.0.div_euclid(8) && c.wy == key.square.1.div_euclid(8)))
-                    .and_then(|c| c.save.as_ref()).map(|s| s.world_version);
-                let mut native_baseline=None;
+                let version = chunk_version(scene, key.square);
+                let mut native_baseline = None;
                 let readonly_fallback = self.readonly_fallback;
                 let result = if version == Some(WORLD_VERSION) {
-                    player.inventory.with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
-                        match import_saved(w, &source) {
+                    player.inventory.with_world_rng(
+                        &scripts,
+                        sandbox,
+                        clock,
+                        multiplier,
+                        rng,
+                        |w| match import_saved(w, &source) {
                             Ok(c) => {
                                 let mut native = ByteBufferWriter::new();
-                                native_baseline = Some(w.container_save(c, &mut native).map(|_| native.bytes().to_vec()));
+                                native_baseline = Some(
+                                    w.container_save(c, &mut native)
+                                        .map(|_| native.bytes().to_vec()),
+                                );
                                 Ok(c)
                             }
                             Err(e) if readonly_fallback => {
@@ -204,29 +275,46 @@ impl DesktopInventory {
                                 import_saved_readonly_e67(w, &source).map_err(|_| e)
                             }
                             Err(e) => Err(e),
-                        }
-                    })
+                        },
+                    )
                 } else {
                     Err("unsupported saved chunk version".into())
                 };
                 match &result {
-                    Ok(handle) => self.visible.push(VisibleContainer { handle: *handle, key: Some(key) }),
+                    Ok(handle) => self.visible.push(VisibleContainer {
+                        handle: *handle,
+                        key: Some(key),
+                    }),
                     Err(e) => {
                         self.status = format!("{}: {e}", source.type_name);
                         log::warn!("inventory container {key:?} rejected: {e}");
                     }
                 }
-                self.cached.insert(key, CachedContainer { source, result,native_baseline });
+                self.cached.insert(
+                    key,
+                    CachedContainer {
+                        source,
+                        result,
+                        native_baseline,
+                    },
+                );
             }
             if self.readonly_fallback {
                 let floor_id = if let Some(fh) = self.floor_handle {
                     fh
                 } else {
-                    let fh = player.inventory.with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
-                        let c = w.new_container("floor", 50);
-                        w.containers[c].explored = true;
-                        Ok(c)
-                    })?;
+                    let fh = player.inventory.with_world_rng(
+                        &scripts,
+                        sandbox,
+                        clock,
+                        multiplier,
+                        rng,
+                        |w| {
+                            let c = w.new_container("floor", 50);
+                            w.containers[c].explored = true;
+                            Ok(c)
+                        },
+                    )?;
                     self.floor_handle = Some(fh);
                     fh
                 };
@@ -234,32 +322,41 @@ impl DesktopInventory {
                     if !self.loaded_floor_keys.insert(floor_item.key) {
                         continue;
                     }
-                    let version = scene.state.as_ref().and_then(|s| s.chunks.iter().find(|c|
-                        c.wx == floor_item.key.square.0.div_euclid(8) && c.wy == floor_item.key.square.1.div_euclid(8)))
-                        .and_then(|c| c.save.as_ref()).map(|s| s.world_version);
+                    let version = chunk_version(scene, floor_item.key.square);
                     if version != Some(WORLD_VERSION) {
                         continue;
                     }
-                    let _ = player.inventory.with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
-                        let mut stage = stage_world(w);
-                        let mut sb = ByteBuffer::wrap(&floor_item.raw_item);
-                        if stage.load_item(&mut sb, WORLD_VERSION)?.is_none() {
-                            return Ok(());
-                        }
-                        rollback_append(w, |w| {
-                            let mut b = ByteBuffer::wrap(&floor_item.raw_item);
-                            if let Some(id) = w.load_item(&mut b, WORLD_VERSION)? {
-                                w.add_item(floor_id, id)?;
-                                w.add_to_process_items(id);
+                    let _ = player.inventory.with_world_rng(
+                        &scripts,
+                        sandbox,
+                        clock,
+                        multiplier,
+                        rng,
+                        |w| {
+                            let mut stage = stage_world(w);
+                            let mut sb = ByteBuffer::wrap(&floor_item.raw_item);
+                            if stage.load_item(&mut sb, WORLD_VERSION)?.is_none() {
+                                return Ok(());
                             }
-                            Ok(())
-                        })
-                    });
+                            rollback_append(w, |w| {
+                                let mut b = ByteBuffer::wrap(&floor_item.raw_item);
+                                if let Some(id) = w.load_item(&mut b, WORLD_VERSION)? {
+                                    w.add_item(floor_id, id)?;
+                                    w.add_to_process_items(id);
+                                }
+                                Ok(())
+                            })
+                        },
+                    );
                 }
             }
         }
-        self.other_index = previous.and_then(|p| self.visible.iter().position(|v| *v == p)).unwrap_or(0);
-        if previous != self.visible.get(self.other_index).copied() && self.selected_column == InventoryColumn::Other {
+        self.other_index = previous
+            .and_then(|p| self.visible.iter().position(|v| *v == p))
+            .unwrap_or(0);
+        if previous != self.visible.get(self.other_index).copied()
+            && self.selected_column == InventoryColumn::Other
+        {
             self.selected_row = 0;
         }
         self.clamp_selection(player);
@@ -267,23 +364,43 @@ impl DesktopInventory {
     }
 
     /// Export only changed admitted containers, including those no longer resident.
-    pub fn native_container_edits(&self,w:&World<'_>)->Result<Vec<NativeContainerEdit>,String>{
-        if self.pending_transfer.is_some(){return Err("inventory transfer pending".into());}
-        let mut edits=Vec::new();
-        for cached in self.cached.values(){
-            let Ok(c)=cached.result else{continue};
-            let baseline=cached.native_baseline.as_ref().ok_or("missing native container baseline")?.as_ref().map_err(Clone::clone)?;
-            let mut native=ByteBufferWriter::new();w.container_save(c,&mut native)?;
-            if native.bytes()==baseline.as_slice(){continue;}
-            validate_container(w,c,None)?;
-            let mut stage=stage_world(w);
-            let mut source=cached.source.clone();source.raw=native.bytes().to_vec();
-            let count=check_raw(&stage,&source)?;
-            let restored=load_saved(&mut stage,&source,count)?;
-            validate_container(&stage,restored,None)?;
-            let mut roundtrip=ByteBufferWriter::new();stage.container_save(restored,&mut roundtrip)?;
-            if roundtrip.bytes()!=native.bytes(){return Err("changed container native roundtrip mismatch".into());}
-            edits.push(NativeContainerEdit{source:cached.source.clone(),replacement:source.raw});
+    pub fn native_container_edits(
+        &self,
+        w: &World<'_>,
+    ) -> Result<Vec<NativeContainerEdit>, String> {
+        if self.pending_transfer.is_some() {
+            return Err("inventory transfer pending".into());
+        }
+        let mut edits = Vec::new();
+        for cached in self.cached.values() {
+            let Ok(c) = cached.result else { continue };
+            let baseline = cached
+                .native_baseline
+                .as_ref()
+                .ok_or("missing native container baseline")?
+                .as_ref()
+                .map_err(Clone::clone)?;
+            let mut native = ByteBufferWriter::new();
+            w.container_save(c, &mut native)?;
+            if native.bytes() == baseline.as_slice() {
+                continue;
+            }
+            validate_container(w, c, None)?;
+            let mut stage = stage_world(w);
+            let mut source = cached.source.clone();
+            source.raw = native.bytes().to_vec();
+            let count = check_raw(&stage, &source)?;
+            let restored = load_saved(&mut stage, &source, count)?;
+            validate_container(&stage, restored, None)?;
+            let mut roundtrip = ByteBufferWriter::new();
+            stage.container_save(restored, &mut roundtrip)?;
+            if roundtrip.bytes() != native.bytes() {
+                return Err("changed container native roundtrip mismatch".into());
+            }
+            edits.push(NativeContainerEdit {
+                source: cached.source.clone(),
+                replacement: source.raw,
+            });
         }
         Ok(edits)
     }
@@ -292,7 +409,9 @@ impl DesktopInventory {
         if !self.visible.is_empty() {
             self.other_index = (self.other_index as i64 + i64::from(step))
                 .rem_euclid(self.visible.len() as i64) as usize;
-            if self.selected_column == InventoryColumn::Other { self.selected_row = 0; }
+            if self.selected_column == InventoryColumn::Other {
+                self.selected_row = 0;
+            }
         }
     }
 
@@ -322,12 +441,30 @@ impl DesktopInventory {
         let mut pending = roots;
         let mut seen = HashSet::new();
         while let Some(c) = pending.pop() {
-            let Some(container) = player.inventory.containers().get(c) else { continue; };
-            if !seen.insert(c) { continue; }
+            let Some(container) = player.inventory.containers().get(c) else {
+                continue;
+            };
+            if !seen.insert(c) {
+                continue;
+            }
             for &id in &container.items {
-                let Some(item) = player.inventory.items().get(id) else { continue; };
-                if item.container != Some(c) { continue; }
-                if let Kind::KeyRing { container: Some(inner), .. }|Kind::Bag { container: Some(inner), .. } = item.kind { pending.push(inner); }
+                let Some(item) = player.inventory.items().get(id) else {
+                    continue;
+                };
+                if item.container != Some(c) {
+                    continue;
+                }
+                if let Kind::KeyRing {
+                    container: Some(inner),
+                    ..
+                }
+                | Kind::Bag {
+                    container: Some(inner),
+                    ..
+                } = item.kind
+                {
+                    pending.push(inner);
+                }
             }
         }
         let mut handles: Vec<_> = seen.into_iter().collect();
@@ -347,141 +484,300 @@ impl DesktopInventory {
     /// Read-only projection for Java/Lua-facing InventoryItem and ItemContainer
     /// handles. All mutations remain on the persistent runtime arena.
     /// Explicit opt-in demo only: actual installed shelf-stable food scripts.
-    pub fn seed_equipment_demo(&self,scene:&Scene,player:&mut LocalPlayer,sandbox:&SandboxOptions,clock:&GameTime,multiplier:f64,rng:&mut RandAbstract<Random>)->Result<(),String>{
-        let scripts=self.scripts(scene)?;
-        let root=player.inventory.root;
-        player.inventory.with_world_rng(&scripts,sandbox,clock,multiplier,rng,|w|{
-            for name in ["Base.Hammer","Base.Crowbar","Base.Plank"] {
-                w.add_item_type(root,name)?.ok_or_else(||format!("missing equipment demo item {name}"))?;
-            }
-            for name in ["Base.Glasses_Aviators"]{
-                player_inventory::add_clothing_item_type(w,root,name)?.ok_or_else(||format!("missing clothing demo item {name}"))?;
-            }
-            Ok(())
-        })
+    pub fn seed_equipment_demo(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
+        rng: &mut RandAbstract<Random>,
+    ) -> Result<(), String> {
+        let scripts = self.scripts(scene)?;
+        let root = player.inventory.root;
+        player
+            .inventory
+            .with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
+                for name in ["Base.Hammer", "Base.Crowbar", "Base.Plank"] {
+                    w.add_item_type(root, name)?
+                        .ok_or_else(|| format!("missing equipment demo item {name}"))?;
+                }
+                {
+                    let name = "Base.Glasses_Aviators";
+                    player_inventory::add_clothing_item_type(w, root, name)?
+                        .ok_or_else(|| format!("missing clothing demo item {name}"))?;
+                }
+                Ok(())
+            })
     }
 
-    pub fn complete_equipment(&self,scene:&Scene,player:&mut LocalPlayer,sandbox:&SandboxOptions,clock:&GameTime,multiplier:f64,
-        group:&zomboid_engine::zombie::characters::worn_items::body_locations::BodyLocationGroup,item:ItemId,
-        action:zomboid_engine::zombie::lua::inventory_ui::EquipmentAction)->Result<(),String>{
-        use zomboid_engine::zombie::{characters::player_equipment::{HandEquip,wearable_location},lua::inventory_ui::EquipmentAction as A};
-        if player.is_dead()||player.asleep{return Err("equipment requires a living awake player".into());}
-        let scripts=self.scripts(scene)?;
-        let root=player.inventory.root;
-        player.inventory.with_equipment_world(&scripts,sandbox,clock,multiplier,|w,e|{
-            // Unequip remains available for recovery; no new generic E67
-            // equipment can enter the player through a stale Lua action.
-            if !matches!(action,A::Unequip) {
-                validate_desktop_item_class(w.items.get(item).ok_or("unknown equipment item")?)?;
-            }
-            match action{
-                A::Primary|A::Secondary|A::Both=>{
-                    e.equip_action(w,root,group,item,match action{A::Primary=>HandEquip::Primary,A::Secondary=>HandEquip::Secondary,_=>HandEquip::Both})?;
+    #[allow(clippy::too_many_arguments)] // the state is passed explicitly (no globals)
+    pub fn complete_equipment(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
+        group: &zomboid_engine::zombie::characters::worn_items::body_locations::BodyLocationGroup,
+        item: ItemId,
+        action: zomboid_engine::zombie::lua::inventory_ui::EquipmentAction,
+    ) -> Result<(), String> {
+        use zomboid_engine::zombie::{
+            characters::player_equipment::{wearable_location, HandEquip},
+            lua::inventory_ui::EquipmentAction as A,
+        };
+        if player.is_dead() || player.asleep {
+            return Err("equipment requires a living awake player".into());
+        }
+        let scripts = self.scripts(scene)?;
+        let root = player.inventory.root;
+        player
+            .inventory
+            .with_equipment_world(&scripts, sandbox, clock, multiplier, |w, e| {
+                // Unequip remains available for recovery; no new generic E67
+                // equipment can enter the player through a stale Lua action.
+                if !matches!(action, A::Unequip) {
+                    validate_desktop_item_class(
+                        w.items.get(item).ok_or("unknown equipment item")?,
+                    )?;
                 }
-                A::Wear=>{
-                    let loc=wearable_location(w,item)?;
-                    e.set_worn(w,root,group,&loc,Some(item),true)?;
+                match action {
+                    A::Primary | A::Secondary | A::Both => {
+                        e.equip_action(
+                            w,
+                            root,
+                            group,
+                            item,
+                            match action {
+                                A::Primary => HandEquip::Primary,
+                                A::Secondary => HandEquip::Secondary,
+                                _ => HandEquip::Both,
+                            },
+                        )?;
+                    }
+                    A::Wear => {
+                        let loc = wearable_location(w, item)?;
+                        e.set_worn(w, root, group, &loc, Some(item), true)?;
+                    }
+                    A::Unequip => {
+                        e.unequip_action(w, root, group, item)?;
+                    }
                 }
-                A::Unequip=>{
-                    e.unequip_action(w,root,group,item)?;
-                }
-            }
-            Ok(())
-        })
+                Ok(())
+            })
     }
 
-    pub fn equipment_movement(&self,scene:&Scene,player:&mut LocalPlayer,_sandbox:&SandboxOptions,_clock:&GameTime,_multiplier:f64)
-        ->Result<(zomboid_engine::zombie::characters::player_equipment::EquipmentMovement,zomboid_engine::zombie::characters::player_equipment::EquipmentWeaponType),String>{
+    pub fn equipment_movement(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        _sandbox: &SandboxOptions,
+        _clock: &GameTime,
+        _multiplier: f64,
+    ) -> Result<
+        (
+            zomboid_engine::zombie::characters::player_equipment::EquipmentMovement,
+            zomboid_engine::zombie::characters::player_equipment::EquipmentWeaponType,
+        ),
+        String,
+    > {
         // Every inventory mutation already reconciles equipment and refreshes
         // carried weight. The movement query only reads the live arena and
         // its installed item scripts, not the expensive name/registry maps.
-        let scripts=&scene.state.as_ref().ok_or("missing engine world")?.world.scripts.items;
-        let inv=&player.inventory;
-        let e=inv.equipment();
-        for id in e.primary().into_iter().chain(e.secondary()).chain(e.worn().iter().map(|entry|entry.item)) {
+        let scripts = &scene
+            .state
+            .as_ref()
+            .ok_or("missing engine world")?
+            .world
+            .scripts
+            .items;
+        let inv = &player.inventory;
+        let e = inv.equipment();
+        for id in e
+            .primary()
+            .into_iter()
+            .chain(e.secondary())
+            .chain(e.worn().iter().map(|entry| entry.item))
+        {
             validate_desktop_item_class(inv.items().get(id).ok_or("unknown equipped item")?)?;
         }
-        Ok((e.movement_modifiers_for_items(scripts,inv.items(),&player.traits)?,
-            e.weapon_type_for_items(scripts,inv.items())?))
+        Ok((
+            e.movement_modifiers_for_items(scripts, inv.items(), &player.traits)?,
+            e.weapon_type_for_items(scripts, inv.items())?,
+        ))
     }
 
-    pub fn seed_food_demo(&self, scene: &Scene, player: &mut LocalPlayer, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64, rng: &mut RandAbstract<Random>) -> Result<(), String> {
+    pub fn seed_food_demo(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
+        rng: &mut RandAbstract<Random>,
+    ) -> Result<(), String> {
         let scripts = self.scripts(scene)?;
         let root = player.inventory.root;
-        player.inventory.with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
-            for name in ["Base.Chocolate", "Base.Crisps", "Base.GranolaBar"] {
-                player_inventory::add_food_item_type(w, root, name)?
-                    .ok_or_else(|| format!("missing food demo item {name}"))?;
-            }
-            Ok(())
-        })
+        player
+            .inventory
+            .with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
+                for name in ["Base.Chocolate", "Base.Crisps", "Base.GranolaBar"] {
+                    player_inventory::add_food_item_type(w, root, name)?
+                        .ok_or_else(|| format!("missing food demo item {name}"))?;
+                }
+                Ok(())
+            })
     }
 
-    pub fn consume_food(&self, scene: &Scene, player: &mut LocalPlayer, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64, item: ItemId, portion: f32) -> Result<zomboid_engine::zombie::characters::player_consumption::ConsumptionOutcome, String> {
+    #[allow(clippy::too_many_arguments)] // the state is passed explicitly (no globals)
+    pub fn consume_food(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
+        item: ItemId,
+        portion: f32,
+    ) -> Result<zomboid_engine::zombie::characters::player_consumption::ConsumptionOutcome, String>
+    {
         use zomboid_engine::zombie::characters::player_consumption::consume_food;
-        if player.is_dead() || player.asleep { return Err("food action requires a living awake player".into()); }
+        if player.is_dead() || player.asleep {
+            return Err("food action requires a living awake player".into());
+        }
         let scripts = self.scripts(scene)?;
         let root = player.inventory.root;
-        let (stats, nutrition, body) = (&mut player.stats, &mut player.nutrition, &mut player.body_damage);
-        player.inventory.with_world(&scripts, sandbox, clock, multiplier, |w| {
-            consume_food(w, root, item, stats, nutrition, body, portion)
-        })
+        let (stats, nutrition, body) = (
+            &mut player.stats,
+            &mut player.nutrition,
+            &mut player.body_damage,
+        );
+        player
+            .inventory
+            .with_world(&scripts, sandbox, clock, multiplier, |w| {
+                consume_food(w, root, item, stats, nutrition, body, portion)
+            })
     }
 
     /// Deterministic full clean-water source from the original installed scripts.
-    pub fn seed_water_demo(&self, scene: &Scene, player: &mut LocalPlayer, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64, rng: &mut RandAbstract<Random>) -> Result<(), String> {
+    pub fn seed_water_demo(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
+        rng: &mut RandAbstract<Random>,
+    ) -> Result<(), String> {
         let scripts = self.scripts(scene)?;
         let root = player.inventory.root;
-        player.inventory.with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
-            player_inventory::add_water_item_type(w, root, "Base.CanteenMilitaryFull")?
-                .ok_or("missing water demo item Base.CanteenMilitaryFull")?;
-            Ok(())
-        })
+        player
+            .inventory
+            .with_world_rng(&scripts, sandbox, clock, multiplier, rng, |w| {
+                player_inventory::add_water_item_type(w, root, "Base.CanteenMilitaryFull")?
+                    .ok_or("missing water demo item Base.CanteenMilitaryFull")?;
+                Ok(())
+            })
     }
 
-    pub fn drink_water(&self, scene: &Scene, player: &mut LocalPlayer, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64, item: ItemId, portion: f32) -> Result<zomboid_engine::zombie::inventory::runtime::FluidConsume, String> {
-        if player.is_dead() || player.asleep { return Err("drink action requires a living awake player".into()); }
+    #[allow(clippy::too_many_arguments)] // the state is passed explicitly (no globals)
+    pub fn drink_water(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
+        item: ItemId,
+        portion: f32,
+    ) -> Result<zomboid_engine::zombie::inventory::runtime::FluidConsume, String> {
+        if player.is_dead() || player.asleep {
+            return Err("drink action requires a living awake player".into());
+        }
         let scripts = self.scripts(scene)?;
         let root = player.inventory.root;
-        let (stats, nutrition, body) = (&mut player.stats, &mut player.nutrition, &mut player.body_damage);
-        player.inventory.with_world(&scripts, sandbox, clock, multiplier, |w| {
-            zomboid_engine::zombie::characters::player_drink::validate_water_item(w, item)?;
-            zomboid_engine::zombie::characters::player_drink::drink_water(w, root, item, stats, nutrition, body, portion)
-        })
+        let (stats, nutrition, body) = (
+            &mut player.stats,
+            &mut player.nutrition,
+            &mut player.body_damage,
+        );
+        player
+            .inventory
+            .with_world(&scripts, sandbox, clock, multiplier, |w| {
+                zomboid_engine::zombie::characters::player_drink::validate_water_item(w, item)?;
+                zomboid_engine::zombie::characters::player_drink::drink_water(
+                    w, root, item, stats, nutrition, body, portion,
+                )
+            })
     }
 
     /// IsoGameCharacter.autoDrink, for the standing local player.
-    pub fn auto_drink(&self, scene: &Scene, player: &mut LocalPlayer, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64) -> Result<(), String> {
+    pub fn auto_drink(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
+    ) -> Result<(), String> {
         use zomboid_engine::zombie::characters::stats::CharacterStat;
         // Climbing/knocked-down and grapple animations are excluded by the
         // controlled controller's validation. Other original exclusions are
         // checked explicitly; the AutoDrink Lua hook is not modelled here.
-        if player.is_dead() || player.asleep || player.grappling || player.on_floor
-            || player.falling || player.aiming || player.stats.get(CharacterStat::Thirst) <= 0.1
-            || !player.inventory.items().iter().any(|it| it.container == Some(player.inventory.root) && it.fluid.as_ref().is_some_and(|f| !f.is_empty()))
-        { return Ok(()); }
+        if player.is_dead()
+            || player.asleep
+            || player.grappling
+            || player.on_floor
+            || player.falling
+            || player.aiming
+            || player.stats.get(CharacterStat::Thirst) <= 0.1
+            || !player.inventory.items().iter().any(|it| {
+                it.container == Some(player.inventory.root)
+                    && it.fluid.as_ref().is_some_and(|f| !f.is_empty())
+            })
+        {
+            return Ok(());
+        }
         let scripts = self.scripts(scene)?;
         let root = player.inventory.root;
-        let (stats, nutrition, body) = (&mut player.stats, &mut player.nutrition, &mut player.body_damage);
-        player.inventory.with_world(&scripts, sandbox, clock, multiplier, |w| {
-            zomboid_engine::zombie::characters::player_drink::auto_drink_water(w, root, stats, nutrition, body)?;
-            Ok(())
-        })
+        let (stats, nutrition, body) = (
+            &mut player.stats,
+            &mut player.nutrition,
+            &mut player.body_damage,
+        );
+        player
+            .inventory
+            .with_world(&scripts, sandbox, clock, multiplier, |w| {
+                zomboid_engine::zombie::characters::player_drink::auto_drink_water(
+                    w, root, stats, nutrition, body,
+                )?;
+                Ok(())
+            })
     }
 
     /// ISBaseTimedAction.adjustMaxTime: inputs shared by inventory and
     /// adjacent construction actions, derived from the live player.
-    pub fn timing(player:&LocalPlayer,sandbox:&SandboxOptions)->Result<zomboid_engine::zombie::lua::inventory_ui::InventoryTiming,String>{
-        use zomboid_engine::zombie::{lua::inventory_ui::InventoryTiming,characters::body_damage::body_part_type,scripting::objects::moodle_type::MoodleType};
-        let has_trait=|name|player.has_trait(name);
-        let severity = sandbox.get_int("InjurySeverity").ok_or("missing InjurySeverity")?;
+    pub fn timing(
+        player: &LocalPlayer,
+        sandbox: &SandboxOptions,
+    ) -> Result<zomboid_engine::zombie::lua::inventory_ui::InventoryTiming, String> {
+        use zomboid_engine::zombie::{
+            characters::body_damage::body_part_type, lua::inventory_ui::InventoryTiming,
+            scripting::objects::moodle_type::MoodleType,
+        };
+        let has_trait = |name| player.has_trait(name);
+        let severity = sandbox
+            .get_int("InjurySeverity")
+            .ok_or("missing InjurySeverity")?;
         // ISBaseTimedAction.adjustMaxTime and Thermoregulator.getTimedActionTimeModifier.
-        let hand_pain = player.body_damage.body_parts.iter().take(4).map(|part| part.get_pain(severity)).sum();
+        let hand_pain = player
+            .body_damage
+            .body_parts
+            .iter()
+            .take(4)
+            .map(|part| part.get_pain(severity))
+            .sum();
         let mut time_modifier = 1.0f32;
         if let Some(thermo) = &player.body_damage.thermoregulator {
             for (&index, node) in &thermo.nodes {
@@ -500,19 +796,45 @@ impl DesktopInventory {
             }
         }
         Ok(InventoryTiming {
-            dextrous: has_trait("Dextrous"), all_thumbs: has_trait("AllThumbs"),
+            dextrous: has_trait("Dextrous"),
+            all_thumbs: has_trait("AllThumbs"),
             unhappy: player.moodles.get_moodle_level(MoodleType::Unhappy),
             drunk: player.moodles.get_moodle_level(MoodleType::Drunk),
-            hand_pain, time_modifier,
+            hand_pain,
+            time_modifier,
         })
     }
 
-    pub fn lua_snapshot(&self, scene: &Scene, player: &mut LocalPlayer, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64) -> Result<zomboid_engine::zombie::lua::inventory_ui::InventorySnapshot, String> {
-        use zomboid_engine::zombie::{lua::inventory_ui::{InventorySnapshot, InventoryContainer, InventoryItem, InventoryLiterature, InventoryContext, InventoryBodyPart, InventoryItemContext, InventoryFood, InventoryFluid}, scripting::{item::Value, objects::{moodle_type::MoodleType, resource_location::ResourceLocation}}, inventory::runtime::item::Kind, characters::{player_consumption::{validate_food_item, validate_food_action_item}, player_drink::validate_water_item, stats::CharacterStat}};
+    pub fn lua_snapshot(
+        &self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
+    ) -> Result<zomboid_engine::zombie::lua::inventory_ui::InventorySnapshot, String> {
+        use zomboid_engine::zombie::{
+            characters::{
+                player_consumption::{validate_food_action_item, validate_food_item},
+                player_drink::validate_water_item,
+                stats::CharacterStat,
+            },
+            inventory::runtime::item::Kind,
+            lua::inventory_ui::{
+                InventoryBodyPart, InventoryContainer, InventoryContext, InventoryFluid,
+                InventoryFood, InventoryItem, InventoryItemContext, InventoryLiterature,
+                InventorySnapshot,
+            },
+            scripting::{
+                item::Value,
+                objects::{moodle_type::MoodleType, resource_location::ResourceLocation},
+            },
+        };
         let scripts = self.scripts(scene)?;
         let root = player.inventory.root;
-        let accessible = self.transfer_handles(player).into_iter()
+        let accessible = self
+            .transfer_handles(player)
+            .into_iter()
             .filter(|&c| c != root && Some(c) != self.floor_handle)
             .collect();
         let mut handles = vec![root];
@@ -520,27 +842,51 @@ impl DesktopInventory {
         // Project live resident arena contents, not stale cached item copies.
         handles.extend(self.demo_handle);
         handles.extend(self.floor_handle);
-        handles.extend(self.cached.values().filter_map(|c| c.result.as_ref().ok().copied()));
+        handles.extend(
+            self.cached
+                .values()
+                .filter_map(|c| c.result.as_ref().ok().copied()),
+        );
         handles.sort_unstable();
         handles.dedup();
         let handles = self.reachable_handles(player, handles);
         let traits = &player.traits;
         let square = player.current_square;
-        let position = Some([player.base.moving.x,player.base.moving.y,player.base.moving.z]);
+        let position = Some([
+            player.base.moving.x,
+            player.base.moving.y,
+            player.base.moving.z,
+        ]);
         let max_weight = player.max_weight;
         let perk_levels = player.xp.perk_list.iter().cloned().collect();
         let has_trait = |name| ResourceLocation::of(name).is_ok_and(|id| traits.get(&id));
-        let timed = Self::timing(player,sandbox)?;
+        let timed = Self::timing(player, sandbox)?;
         let context = InventoryContext {
-            primary_hand:player.inventory.equipment().primary(),
-            secondary_hand:player.inventory.equipment().secondary(),
-            worn:player.inventory.equipment().worn().iter().map(|w|(w.location.to_string(),w.item)).collect(),
-            body_parts: player.body_damage.body_parts.iter().map(|part| InventoryBodyPart {
-                scratched: part.scratched, deep_wounded: part.deep_wounded,
-                bitten: part.bitten, stitched: part.stitched, bleeding: part.bleeding,
-                bandaged: part.bandaged, burnt: part.burn_time > 0.0,
-                fracture_time: part.fracture_time, splint_factor: part.splint_factor,
-            }).collect(),
+            primary_hand: player.inventory.equipment().primary(),
+            secondary_hand: player.inventory.equipment().secondary(),
+            worn: player
+                .inventory
+                .equipment()
+                .worn()
+                .iter()
+                .map(|w| (w.location.to_string(), w.item))
+                .collect(),
+            body_parts: player
+                .body_damage
+                .body_parts
+                .iter()
+                .map(|part| InventoryBodyPart {
+                    scratched: part.scratched,
+                    deep_wounded: part.deep_wounded,
+                    bitten: part.bitten,
+                    stitched: part.stitched,
+                    bleeding: part.bleeding,
+                    bandaged: part.bandaged,
+                    burnt: part.burn_time > 0.0,
+                    fracture_time: part.fracture_time,
+                    splint_factor: part.splint_factor,
+                })
+                .collect(),
             illiterate: has_trait("Illiterate"),
             inventive: has_trait("Inventive") || has_trait("InventiveProf"),
             disorganized: has_trait("Disorganized"),
@@ -673,18 +1019,36 @@ impl DesktopInventory {
 
     /// Resolve a Lua transfer request by exact arena identity, never by item
     /// name, row index from another frame, or user-supplied coordinates.
-    pub fn select_transfer_handle(&mut self, player: &LocalPlayer, item: ItemId, destination: ContainerId) -> Result<(), String> {
+    pub fn select_transfer_handle(
+        &mut self,
+        player: &LocalPlayer,
+        item: ItemId,
+        destination: ContainerId,
+    ) -> Result<(), String> {
         self.pending_transfer = None;
         if !self.readonly_fallback {
-            validate_desktop_item_class(player.inventory.items().get(item).ok_or("unknown transfer item")?)?;
+            validate_desktop_item_class(
+                player
+                    .inventory
+                    .items()
+                    .get(item)
+                    .ok_or("unknown transfer item")?,
+            )?;
         }
-        let source = player.inventory.items().get(item).and_then(|it| it.container)
+        let source = player
+            .inventory
+            .items()
+            .get(item)
+            .and_then(|it| it.container)
             .ok_or("inventory item no longer has a source")?;
         let reachable = self.transfer_handles(player);
         if !reachable.contains(&source) || !reachable.contains(&destination) {
             return Err("Lua transfer container is not accessible".into());
         }
-        player.inventory.containers().get(source)
+        player
+            .inventory
+            .containers()
+            .get(source)
             .and_then(|c| c.items.iter().position(|&id| id == item))
             .ok_or("Lua transfer item is not in its source")?;
         self.pending_transfer = Some((item, source, destination));
@@ -692,32 +1056,50 @@ impl DesktopInventory {
     }
 
     fn selected_len(&self, player: &LocalPlayer) -> usize {
-        self.selected_handle(player).and_then(|id| player.inventory.containers().get(id))
+        self.selected_handle(player)
+            .and_then(|id| player.inventory.containers().get(id))
             .map_or(0, |c| c.items.len())
     }
 
     fn clamp_selection(&mut self, player: &LocalPlayer) {
-        self.selected_row = self.selected_row.min(self.selected_len(player).saturating_sub(1));
+        self.selected_row = self
+            .selected_row
+            .min(self.selected_len(player).saturating_sub(1));
     }
 
     pub fn move_selection(&mut self, step: i32, player: &LocalPlayer) {
         let max = self.selected_len(player).saturating_sub(1);
-        self.selected_row = (self.selected_row as i64 + i64::from(step)).clamp(0, max as i64) as usize;
+        self.selected_row =
+            (self.selected_row as i64 + i64::from(step)).clamp(0, max as i64) as usize;
     }
 
     /// Transfer the exact selected object, revalidating the square and the
     /// source fingerprint before use. Never transfer a cached hidden container.
     pub fn transfer_selected(
-        &mut self, scene: &Scene, player: &mut LocalPlayer,
-        rng: &mut RandAbstract<Random>, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64,
+        &mut self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        rng: &mut RandAbstract<Random>,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
     ) -> Result<TransferOutcome, String> {
         if let Some((item, src, dest)) = self.pending_transfer.take() {
             self.refresh(scene, player, rng, sandbox, clock, multiplier)?;
             let reachable = self.transfer_handles(player);
-            if !reachable.contains(&src) || !reachable.contains(&dest) ||
-                !player.inventory.items().get(item).is_some_and(|it| it.container == Some(src)) ||
-                !player.inventory.containers().get(src).is_some_and(|c| c.items.contains(&item)) {
+            if !reachable.contains(&src)
+                || !reachable.contains(&dest)
+                || !player
+                    .inventory
+                    .items()
+                    .get(item)
+                    .is_some_and(|it| it.container == Some(src))
+                || !player
+                    .inventory
+                    .containers()
+                    .get(src)
+                    .is_some_and(|c| c.items.contains(&item))
+            {
                 self.status = "Selection no longer accessible".into();
                 return Ok(TransferOutcome::Rejected);
             }
@@ -725,24 +1107,36 @@ impl DesktopInventory {
             let root = player.inventory.root;
             let traits = &player.traits;
             let strict_class = !self.readonly_fallback;
-            let allow_floor = self.readonly_fallback && (Some(src) == self.floor_handle || Some(dest) == self.floor_handle);
-            let outcome = player.inventory.with_equipment_world_rng(&scripts, sandbox, clock, multiplier, rng, |w,e| {
-                if strict_class {
-                    validate_desktop_item_class(w.items.get(item).ok_or("unknown transfer item")?)?;
-                }
-                if allow_floor {
-                    e.transfer_item_with_floor(w, root, src, dest, item, traits)
-                } else {
-                    e.transfer_item(w, root, src, dest, item, traits)
-                }
-            })?;
+            let allow_floor = self.readonly_fallback
+                && (Some(src) == self.floor_handle || Some(dest) == self.floor_handle);
+            let outcome = player.inventory.with_equipment_world_rng(
+                &scripts,
+                sandbox,
+                clock,
+                multiplier,
+                rng,
+                |w, e| {
+                    if strict_class {
+                        validate_desktop_item_class(
+                            w.items.get(item).ok_or("unknown transfer item")?,
+                        )?;
+                    }
+                    if allow_floor {
+                        e.transfer_item_with_floor(w, root, src, dest, item, traits)
+                    } else {
+                        e.transfer_item(w, root, src, dest, item, traits)
+                    }
+                },
+            )?;
             self.clamp_selection(player);
             return Ok(outcome);
         }
         let previous = self.visible.get(self.other_index).copied();
         let source_handle = self.selected_handle(player);
-        let selected = source_handle.and_then(|c| player.inventory.containers().get(c))
-            .and_then(|c| c.items.get(self.selected_row)).copied();
+        let selected = source_handle
+            .and_then(|c| player.inventory.containers().get(c))
+            .and_then(|c| c.items.get(self.selected_row))
+            .copied();
         self.refresh(scene, player, rng, sandbox, clock, multiplier)?;
         let Some(other) = self.visible.get(self.other_index).copied() else {
             self.status = "No accessible container".into();
@@ -761,19 +1155,27 @@ impl DesktopInventory {
         let traits = &player.traits;
         let item = selected.unwrap();
         let strict_class = !self.readonly_fallback;
-        let outcome = player.inventory.with_equipment_world_rng(&scripts, sandbox, clock, multiplier, rng, |w,e| {
-            if strict_class {
-                validate_desktop_item_class(w.items.get(item).ok_or("unknown transfer item")?)?;
-            }
-            e.transfer_item(w, root, src, dest, item, traits)
-        })?;
+        let outcome = player.inventory.with_equipment_world_rng(
+            &scripts,
+            sandbox,
+            clock,
+            multiplier,
+            rng,
+            |w, e| {
+                if strict_class {
+                    validate_desktop_item_class(w.items.get(item).ok_or("unknown transfer item")?)?;
+                }
+                e.transfer_item(w, root, src, dest, item, traits)
+            },
+        )?;
         self.status = match outcome {
             TransferOutcome::Moved => "Transferred (session only)",
             TransferOutcome::AlreadyTransferred => "Already transferred",
             TransferOutcome::MissingSource => "Item no longer in source",
             TransferOutcome::FavoriteProtected => "Favorite item protected",
             TransferOutcome::Rejected => "Transfer rejected (capacity or permission)",
-        }.into();
+        }
+        .into();
         self.clamp_selection(player);
         Ok(outcome)
     }
@@ -781,9 +1183,13 @@ impl DesktopInventory {
     /// Drop one non-equipped, non-favorite item from player `root` onto the live
     /// session `"floor"` (`Ground`) container (read-only sessions only).
     pub fn drop_one_to_floor(
-        &mut self, scene: &Scene, player: &mut LocalPlayer,
-        rng: &mut RandAbstract<Random>, sandbox: &SandboxOptions,
-        clock: &GameTime, multiplier: f64,
+        &mut self,
+        scene: &Scene,
+        player: &mut LocalPlayer,
+        rng: &mut RandAbstract<Random>,
+        sandbox: &SandboxOptions,
+        clock: &GameTime,
+        multiplier: f64,
     ) -> Result<TransferOutcome, String> {
         if !self.readonly_fallback {
             return Err("floor drop requires readonly_fallback".into());
@@ -793,22 +1199,32 @@ impl DesktopInventory {
             return Ok(TransferOutcome::Rejected);
         };
         let root = player.inventory.root;
-        let item = player.inventory.containers().get(root)
-            .and_then(|c| c.items.iter().copied().find(|&id| {
+        let item = player.inventory.containers().get(root).and_then(|c| {
+            c.items.iter().copied().find(|&id| {
                 !player.inventory.equipment().is_equipped(id)
-                    && player.inventory.items().get(id).is_some_and(|it| !it.favorite && it.container == Some(root))
-            }));
+                    && player
+                        .inventory
+                        .items()
+                        .get(id)
+                        .is_some_and(|it| !it.favorite && it.container == Some(root))
+            })
+        });
         let Some(item) = item else {
             return Ok(TransferOutcome::Rejected);
         };
         let scripts = self.scripts(scene)?;
         let traits = &player.traits;
-        player.inventory.with_equipment_world_rng(&scripts, sandbox, clock, multiplier, rng, |w, e| {
-            e.transfer_item_with_floor(w, root, root, floor_id, item, traits)
-        })
+        player.inventory.with_equipment_world_rng(
+            &scripts,
+            sandbox,
+            clock,
+            multiplier,
+            rng,
+            |w, e| e.transfer_item_with_floor(w, root, root, floor_id, item, traits),
+        )
     }
 
-    fn collect_craft_refs(&self, scene: &Scene, player: &LocalPlayer) -> (Vec<ContainerId>, Vec<ItemId>, Vec<zomboid_engine::zombie::entity::components::crafting::recipe::craft_recipe_runner::CraftItemRef>) {
+    fn collect_craft_refs(&self, scene: &Scene, player: &LocalPlayer) -> (Vec<ContainerId>, Vec<ItemId>, Vec<zomboid_engine::zombie::entity::components::crafting::recipe::craft_recipe_runner::CraftItemRef>){
         use zomboid_engine::zombie::entity::components::crafting::recipe::craft_recipe_runner::CraftItemRef;
         let mut containers = vec![player.inventory.root];
         for v in &self.visible {
@@ -828,12 +1244,16 @@ impl DesktopInventory {
         };
         let scripts = &state.world.scripts;
         for (ci, &cid) in containers.iter().enumerate() {
-            let Some(c) = player.inventory.containers().get(cid) else { continue };
+            let Some(c) = player.inventory.containers().get(cid) else {
+                continue;
+            };
             for (ii, &id) in c.items.iter().enumerate() {
                 if cid == player.inventory.root && player.inventory.equipment().is_equipped(id) {
                     continue;
                 }
-                let Some(it) = player.inventory.items().get(id) else { continue };
+                let Some(it) = player.inventory.items().get(id) else {
+                    continue;
+                };
                 if it.favorite {
                     continue;
                 }
@@ -860,7 +1280,9 @@ impl DesktopInventory {
     /// can currently be performed with items in the player's inventory and reachable containers.
     pub fn available_craft_recipes(&self, scene: &Scene, player: &LocalPlayer) -> Vec<String> {
         use zomboid_engine::zombie::entity::components::crafting::recipe::craft_recipe_runner;
-        let Some(state) = scene.state.as_ref() else { return Vec::new(); };
+        let Some(state) = scene.state.as_ref() else {
+            return Vec::new();
+        };
         let (_, _, refs) = self.collect_craft_refs(scene, player);
         let recipes = &state.world.scripts.craft_recipes;
         craft_recipe_runner::available_recipes(recipes, &refs, &[])
@@ -872,6 +1294,7 @@ impl DesktopInventory {
     /// Executes a real B42 `CraftRecipe` in read-only sessions: consumes input items,
     /// creates output items via `World::create_item_for_load` into the player's root inventory,
     /// and updates `status`. Returns `(recipe_name, consumed_types, created_types)`.
+    #[allow(clippy::too_many_arguments)] // the state is passed explicitly (no globals)
     pub fn perform_craft_recipe(
         &mut self,
         scene: &Scene,
@@ -881,13 +1304,15 @@ impl DesktopInventory {
         clock: &GameTime,
         multiplier: f64,
         recipe_query: Option<&str>,
-    ) -> Result<Option<(String, Vec<String>, Vec<String>)>, String> {
+    ) -> Result<Option<CraftOutcome>, String> {
         use zomboid_engine::zombie::entity::components::crafting::recipe::craft_recipe_runner;
         if !self.readonly_fallback {
             return Err("B42 crafting requires readonly_fallback".into());
         }
         self.refresh(scene, player, rng, sandbox, clock, multiplier)?;
-        let Some(state) = scene.state.as_ref() else { return Ok(None); };
+        let Some(state) = scene.state.as_ref() else {
+            return Ok(None);
+        };
         let (containers, item_ids, refs) = self.collect_craft_refs(scene, player);
         let recipes = &state.world.scripts.craft_recipes;
         let avail = craft_recipe_runner::available_recipes(recipes, &refs, &[]);
@@ -898,19 +1323,17 @@ impl DesktopInventory {
         let chosen = match recipe_query {
             Some(q) if !q.is_empty() && !q.eq_ignore_ascii_case("first") => {
                 let q_lc = q.to_ascii_lowercase();
-                avail
-                    .into_iter()
-                    .find(|(idx, _)| {
-                        recipes[*idx].script_object_name.eq_ignore_ascii_case(q)
-                            || recipes[*idx]
-                                .name
-                                .as_deref()
-                                .is_some_and(|n| n.eq_ignore_ascii_case(q))
-                            || recipes[*idx]
-                                .script_object_name
-                                .to_ascii_lowercase()
-                                .contains(&q_lc)
-                    })
+                avail.into_iter().find(|(idx, _)| {
+                    recipes[*idx].script_object_name.eq_ignore_ascii_case(q)
+                        || recipes[*idx]
+                            .name
+                            .as_deref()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(q))
+                        || recipes[*idx]
+                            .script_object_name
+                            .to_ascii_lowercase()
+                            .contains(&q_lc)
+                })
             }
             _ => avail.into_iter().next(),
         };
@@ -922,26 +1345,39 @@ impl DesktopInventory {
         let consumed_targets: Vec<(ContainerId, ItemId, String)> = plan
             .consumed_items
             .iter()
-            .map(|&ri| (containers[refs[ri].container_idx], item_ids[ri], refs[ri].full_type.clone()))
+            .map(|&ri| {
+                (
+                    containers[refs[ri].container_idx],
+                    item_ids[ri],
+                    refs[ri].full_type.clone(),
+                )
+            })
             .collect();
         let outputs = plan.outputs.clone();
         let root = player.inventory.root;
         let scripts = self.scripts(scene)?;
         let mut created = Vec::new();
-        player.inventory.with_equipment_world_rng(&scripts, sandbox, clock, multiplier, rng, |w, _| {
-            for &(cid, item_id, _) in &consumed_targets {
-                w.remove_item(cid, item_id)?;
-            }
-            for (full_type, count) in &outputs {
-                for _ in 0..*count {
-                    if let Some(new_id) = w.create_item_for_load(full_type)? {
-                        w.add_item(root, new_id)?;
-                        created.push(full_type.clone());
+        player.inventory.with_equipment_world_rng(
+            &scripts,
+            sandbox,
+            clock,
+            multiplier,
+            rng,
+            |w, _| {
+                for &(cid, item_id, _) in &consumed_targets {
+                    w.remove_item(cid, item_id)?;
+                }
+                for (full_type, count) in &outputs {
+                    for _ in 0..*count {
+                        if let Some(new_id) = w.create_item_for_load(full_type)? {
+                            w.add_item(root, new_id)?;
+                            created.push(full_type.clone());
+                        }
                     }
                 }
-            }
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
         let consumed: Vec<String> = consumed_targets.into_iter().map(|(_, _, t)| t).collect();
         self.status = format!("Crafted {recipe_name} -> {}", created.join(", "));
         self.clamp_selection(player);
@@ -950,56 +1386,127 @@ impl DesktopInventory {
 
     pub fn rows(&self, player: &LocalPlayer) -> InventoryRows {
         let rows = |c: ContainerId| {
-            player.inventory.containers().get(c).into_iter().flat_map(|c| &c.items)
+            player
+                .inventory
+                .containers()
+                .get(c)
+                .into_iter()
+                .flat_map(|c| &c.items)
                 .filter_map(|&handle| {
                     let it = player.inventory.items().get(handle)?;
-                    Some(InventoryRow { name: it.name.clone(), favorite: it.favorite })
-                }).collect::<Vec<_>>()
+                    Some(InventoryRow {
+                        name: it.name.clone(),
+                        favorite: it.favorite,
+                    })
+                })
+                .collect::<Vec<_>>()
         };
         let other = self.visible.get(self.other_index);
         InventoryRows {
             player: rows(player.inventory.root),
             other: other.map_or_else(Vec::new, |c| rows(c.handle)),
-            other_name: other.and_then(|c| player.inventory.containers().get(c.handle))
-                .map(|c| if self.demo { "Demo crate".into() } else { c.type_name.clone() }),
-            selected_column: self.selected_column, selected_row: self.selected_row,
+            other_name: other
+                .and_then(|c| player.inventory.containers().get(c.handle))
+                .map(|c| {
+                    if self.demo {
+                        "Demo crate".into()
+                    } else {
+                        c.type_name.clone()
+                    }
+                }),
+            selected_column: self.selected_column,
+            selected_row: self.selected_row,
             carry_weight: player.inventory.current_carry_weight().unwrap_or(f32::NAN),
             max_weight: player.max_weight,
-            other_index: self.other_index, other_count: self.visible.len(),
+            other_index: self.other_index,
+            other_count: self.visible.len(),
         }
     }
 
     pub fn lines(&self, player: &LocalPlayer) -> Vec<String> {
         let rows = self.rows(player);
-        let mut lines = vec![format!("Inventory  {:.2}/{}  [session only]", rows.carry_weight, rows.max_weight)];
+        let mut lines = vec![format!(
+            "Inventory  {:.2}/{}  [session only]",
+            rows.carry_weight, rows.max_weight
+        )];
         let headings = [
             (InventoryColumn::Player, "Player".to_string(), &rows.player),
-            (InventoryColumn::Other, format!("{} ({}/{})", rows.other_name.as_deref().unwrap_or("No container"),
-                if rows.other_count == 0 { 0 } else { rows.other_index + 1 }, rows.other_count), &rows.other),
+            (
+                InventoryColumn::Other,
+                format!(
+                    "{} ({}/{})",
+                    rows.other_name.as_deref().unwrap_or("No container"),
+                    if rows.other_count == 0 {
+                        0
+                    } else {
+                        rows.other_index + 1
+                    },
+                    rows.other_count
+                ),
+                &rows.other,
+            ),
         ];
         for (column, title, items) in headings {
-            lines.push(format!("{} {title}", if rows.selected_column == column { ">" } else { " " }));
-            if items.is_empty() { lines.push("  (empty)".into()); }
+            lines.push(format!(
+                "{} {title}",
+                if rows.selected_column == column {
+                    ">"
+                } else {
+                    " "
+                }
+            ));
+            if items.is_empty() {
+                lines.push("  (empty)".into());
+            }
             // Keep the selected item on screen even for larger containers.
-            let start = if rows.selected_column == column { rows.selected_row.saturating_sub(5) } else { 0 };
+            let start = if rows.selected_column == column {
+                rows.selected_row.saturating_sub(5)
+            } else {
+                0
+            };
             for (i, item) in items.iter().enumerate().skip(start).take(8) {
                 let selected = rows.selected_column == column && rows.selected_row == i;
-                lines.push(format!("{}{} {}", if selected { ">" } else { " " },
-                    if item.favorite { "*" } else { " " }, item.name));
+                lines.push(format!(
+                    "{}{} {}",
+                    if selected { ">" } else { " " },
+                    if item.favorite { "*" } else { " " },
+                    item.name
+                ));
             }
         }
         lines.push("Arrows: select   Tab: container".into());
         lines.push("Enter: transfer   Esc: close".into());
-        if !self.status.is_empty() { lines.push(self.status.clone()); }
+        if !self.status.is_empty() {
+            lines.push(self.status.clone());
+        }
         lines
     }
+}
+
+/// The version the containers and floor items of a square's chunk are in: the file's for a chunk read from the save, the
+/// current one for a chunk this session made. `None` when the chunk is not loaded.
+fn chunk_version(scene: &Scene, square: (i32, i32, i32)) -> Option<i32> {
+    let at = (square.0.div_euclid(8), square.1.div_euclid(8));
+    let mut chunks = scene.state.as_ref()?.chunks.iter();
+    let chunk = chunks.find(|c| (c.wx, c.wy) == at)?;
+    Some(
+        chunk
+            .save
+            .as_ref()
+            .map_or(WORLD_VERSION, |s| s.world_version),
+    )
 }
 
 /// A throwaway copy of the caller's generator state. Rejected imports never
 /// reach the real RNG. On success the actual runtime load runs once in the
 /// live arena with the real generator, preserving its original draw counter.
 fn stage_world<'a>(w: &World<'a>) -> World<'a> {
-    let mut stage = World::new(w.scripts, w.sandbox.clone(), f64::from(w.equipped_multiplier), 0);
+    let mut stage = World::new(
+        w.scripts,
+        w.sandbox.clone(),
+        f64::from(w.equipped_multiplier),
+        0,
+    );
     stage.rand = RandAbstract::new(w.rand.rand.clone());
     stage.game_time = w.game_time.clone();
     stage
@@ -1007,7 +1514,10 @@ fn stage_world<'a>(w: &World<'a>) -> World<'a> {
 
 /// Only append operations are allowed here. Rejected loads cannot leave
 /// invisible item handles, orphan processing entries or empty containers.
-fn rollback_append<R>(w: &mut World<'_>, f: impl FnOnce(&mut World<'_>) -> Result<R, String>) -> Result<R, String> {
+fn rollback_append<R>(
+    w: &mut World<'_>,
+    f: impl FnOnce(&mut World<'_>) -> Result<R, String>,
+) -> Result<R, String> {
     let (ni, nc) = (w.items.len(), w.containers.len());
     let (process, remove) = (w.process_items.clone(), w.process_items_remove.clone());
     let result = f(w);
@@ -1023,9 +1533,14 @@ fn rollback_append<R>(w: &mut World<'_>, f: impl FnOnce(&mut World<'_>) -> Resul
 fn make_demo(w: &mut World<'_>) -> Result<ContainerId, String> {
     let c = w.new_container("crate", 20);
     w.containers[c].explored = true;
-    for name in ["Base.NailsBox"; 6].into_iter()
-        .chain(["Base.Bandage", "Base.BandageDirty", "Base.BookAiming1"]) {
-        if w.scripts.registry_id(name) < 0 { return Err(format!("unregistered demo item {name}")); }
+    for name in ["Base.NailsBox"; 6].into_iter().chain([
+        "Base.Bandage",
+        "Base.BandageDirty",
+        "Base.BookAiming1",
+    ]) {
+        if w.scripts.registry_id(name) < 0 {
+            return Err(format!("unregistered demo item {name}"));
+        }
         player_inventory::add_normal_item_type(w, c, name)?
             .ok_or_else(|| format!("missing demo item {name}"))?;
     }
@@ -1041,25 +1556,52 @@ fn check_raw(w: &World<'_>, source: &SavedWorldContainer) -> Result<usize, Strin
         return Err("saved container metadata mismatch".into());
     }
     let groups = b.get_short()?;
-    if groups < 0 { return Err("invalid compressed group count".into()); }
+    if groups < 0 {
+        return Err("invalid compressed group count".into());
+    }
     let mut total = 0usize;
     for _ in 0..groups {
         let count = b.get_int()?;
         let len = b.get_int()?;
-        if count <= 0 || len < 8 { return Err("invalid saved item framing".into()); }
+        if count <= 0 || len < 8 {
+            return Err("invalid saved item framing".into());
+        }
         let payload = b.get_bytes(len as usize)?;
         let mut item = ByteBuffer::wrap(payload);
         let registry = item.get_short()?;
-        let full = w.scripts.registry_type(registry).ok_or("unknown saved registry ID")?;
-        let script = w.scripts.find_item(full).ok_or("missing saved item script")?;
-        if w.scripts.registry_id(full) != registry || w.scripts.is_obsolete(script)
-            || !(matches!(w.script_class(script)?, ItemType::Normal | ItemType::Literature | ItemType::Food | ItemType::Key)
-                || (w.script_class(script)?==ItemType::Container && zomboid_engine::zombie::inventory::runtime::item::is_key_ring_script(w.scripts.item(script))))
-            || (w.scripts.item(script).has_components() && !(w.script_class(script)?==ItemType::Key && zomboid_engine::zombie::inventory::runtime::world::key_origin_attributes(w.scripts.item(script))?.is_some()))
-        { return Err(format!("unsupported saved item {full}")); }
+        let full = w
+            .scripts
+            .registry_type(registry)
+            .ok_or("unknown saved registry ID")?;
+        let script = w
+            .scripts
+            .find_item(full)
+            .ok_or("missing saved item script")?;
+        if w.scripts.registry_id(full) != registry
+            || w.scripts.is_obsolete(script)
+            || !(matches!(
+                w.script_class(script)?,
+                ItemType::Normal | ItemType::Literature | ItemType::Food | ItemType::Key
+            ) || (w.script_class(script)? == ItemType::Container
+                && zomboid_engine::zombie::inventory::runtime::item::is_key_ring_script(
+                    w.scripts.item(script),
+                )))
+            || (w.scripts.item(script).has_components()
+                && !(w.script_class(script)? == ItemType::Key
+                    && zomboid_engine::zombie::inventory::runtime::world::key_origin_attributes(
+                        w.scripts.item(script),
+                    )?
+                    .is_some()))
+        {
+            return Err(format!("unsupported saved item {full}"));
+        }
         let count = count as usize;
-        total = total.checked_add(count).ok_or("saved item count overflow")?;
-        let tail = (count - 1).checked_mul(4).ok_or("saved item count overflow")?;
+        total = total
+            .checked_add(count)
+            .ok_or("saved item count overflow")?;
+        let tail = (count - 1)
+            .checked_mul(4)
+            .ok_or("saved item count overflow")?;
         b.get_bytes(tail)?;
     }
     b.get()?;
@@ -1069,82 +1611,147 @@ fn check_raw(w: &World<'_>, source: &SavedWorldContainer) -> Result<usize, Strin
     Ok(total)
 }
 
-fn container_subtree(w:&World<'_>,root:ContainerId)->Result<HashSet<ItemId>,String>{
+fn container_subtree(w: &World<'_>, root: ContainerId) -> Result<HashSet<ItemId>, String> {
     use zomboid_engine::zombie::inventory::runtime::item::Kind;
-    let mut items=HashSet::new();
-    let mut containers=HashSet::new();
-    let mut pending=vec![root];
-    while let Some(c)=pending.pop(){
-        if !containers.insert(c){return Err("shared or cyclic inventory container".into());}
-        let container=w.containers.get(c).ok_or("missing nested container")?;
-        for &id in &container.items{
-            let item=w.items.get(id).ok_or("missing nested item")?;
-            if !items.insert(id)||item.container!=Some(c){return Err("invalid nested item ownership".into());}
-            if let Kind::KeyRing{container:Some(inner),..}|Kind::Bag{container:Some(inner),..}=item.kind {pending.push(inner);}
+    let mut items = HashSet::new();
+    let mut containers = HashSet::new();
+    let mut pending = vec![root];
+    while let Some(c) = pending.pop() {
+        if !containers.insert(c) {
+            return Err("shared or cyclic inventory container".into());
+        }
+        let container = w.containers.get(c).ok_or("missing nested container")?;
+        for &id in &container.items {
+            let item = w.items.get(id).ok_or("missing nested item")?;
+            if !items.insert(id) || item.container != Some(c) {
+                return Err("invalid nested item ownership".into());
+            }
+            if let Kind::KeyRing {
+                container: Some(inner),
+                ..
+            }
+            | Kind::Bag {
+                container: Some(inner),
+                ..
+            } = item.kind
+            {
+                pending.push(inner);
+            }
         }
     }
     Ok(items)
 }
 
-fn validate_container(w: &World<'_>, c: ContainerId, existing: Option<&World<'_>>) -> Result<(), String> {
+fn validate_container(
+    w: &World<'_>,
+    c: ContainerId,
+    existing: Option<&World<'_>>,
+) -> Result<(), String> {
     use zomboid_engine::zombie::inventory::runtime::item::Kind;
-    let subtree=container_subtree(w,c)?;
+    let subtree = container_subtree(w, c)?;
     let mut ids = HashSet::new();
     if let Some(existing) = existing {
         ids.extend(existing.items.iter().map(|it| it.id));
     } else {
-        ids.extend(w.items.iter().enumerate().filter(|(id,_)| !subtree.contains(id)).map(|(_,it)| it.id));
+        ids.extend(
+            w.items
+                .iter()
+                .enumerate()
+                .filter(|(id, _)| !subtree.contains(id))
+                .map(|(_, it)| it.id),
+        );
     }
     for &id in &subtree {
         let item = &w.items[id];
         // InstanceItem copies defaultModData and Tooltip from the actual script.
         // These are ordinary factory metadata, not arbitrary saved Lua state.
-        let defaults = LiveItem::instance(item.script, w.scripts.item(item.script), item.item_type)?;
-        if !(matches!(item.item_type, ItemType::Normal | ItemType::Literature | ItemType::Food | ItemType::Key)
-            || matches!(item.kind,Kind::KeyRing{container:Some(_),..}|Kind::Bag{container:Some(_),..}))
-            || item.fluid.is_some()
-            || item.registry_id < 0 || item.attached_slot >= 0
-            || item.attached_slot_type.is_some() || item.attached_to_model.is_some()
-            || item.activated || item.is_wet || item.byte_data.is_some()
-            || item.mod_data.as_ref().is_some_and(|table| table.entries.iter().any(|(key, value)| {
-                // InventoryItem.load calls setCustomName even for false (Java
-                // 2065,3256-3259); that writes the current name into modData.
-                // An empty factory table is also ordinary (hasModData:429).
-                !matches!((key, value), (LuaValue::String(k), LuaValue::String(v))
+        let defaults =
+            LiveItem::instance(item.script, w.scripts.item(item.script), item.item_type)?;
+        if !(matches!(
+            item.item_type,
+            ItemType::Normal | ItemType::Literature | ItemType::Food | ItemType::Key
+        ) || matches!(
+            item.kind,
+            Kind::KeyRing {
+                container: Some(_),
+                ..
+            } | Kind::Bag {
+                container: Some(_),
+                ..
+            }
+        )) || item.fluid.is_some()
+            || item.registry_id < 0
+            || item.attached_slot >= 0
+            || item.attached_slot_type.is_some()
+            || item.attached_to_model.is_some()
+            || item.activated
+            || item.is_wet
+            || item.byte_data.is_some()
+            || item.mod_data.as_ref().is_some_and(|table| {
+                table.entries.iter().any(|(key, value)| {
+                    // InventoryItem.load calls setCustomName even for false (Java
+                    // 2065,3256-3259); that writes the current name into modData.
+                    // An empty factory table is also ordinary (hasModData:429).
+                    !matches!((key, value), (LuaValue::String(k), LuaValue::String(v))
                     if k == "customName" && v == &item.name)
-                    && !defaults.mod_data.as_ref().is_some_and(|t| t.entries.iter().any(|(k, v)| k == key && v == value))
-            }))
+                        && !defaults
+                            .mod_data
+                            .as_ref()
+                            .is_some_and(|t| t.entries.iter().any(|(k, v)| k == key && v == value))
+                })
+            })
             || !item.extra_items.is_empty()
-            || matches!(item.type_name.as_str(), "CandleLit" | "Lantern_HurricaneLit")
-        { return Err(format!("unsupported saved item state: {}", item.full_type)); }
-        let owner=item.container.ok_or("unowned saved item")?;
+            || matches!(
+                item.type_name.as_str(),
+                "CandleLit" | "Lantern_HurricaneLit"
+            )
+        {
+            return Err(format!("unsupported saved item state: {}", item.full_type));
+        }
+        let owner = item.container.ok_or("unowned saved item")?;
         // ItemContainer.load restores existing contents without invoking the
         // Lua insertion predicate. Ownership and cycles are checked above;
         // new transfers still use the ordinary container admission rules.
         if item.item_type == ItemType::Food {
-            if matches!(w.containers[owner].type_name.as_str(), "fridge" | "freezer" | "microwave" | "stove") {
+            if matches!(
+                w.containers[owner].type_name.as_str(),
+                "fridge" | "freezer" | "microwave" | "stove"
+            ) {
                 return Err("not ported: food in a temperature-controlled container".into());
             }
             zomboid_engine::zombie::characters::player_consumption::validate_food_item(w, id)?;
         }
-        if !ids.insert(item.id) { return Err(format!("duplicate saved item ID {}", item.id)); }
+        if !ids.insert(item.id) {
+            return Err(format!("duplicate saved item ID {}", item.id));
+        }
     }
     player_inventory::carry_weight(w, c)?;
     Ok(())
 }
 
-fn load_saved(w: &mut World<'_>, source: &SavedWorldContainer, count: usize) -> Result<ContainerId, String> {
+fn load_saved(
+    w: &mut World<'_>,
+    source: &SavedWorldContainer,
+    count: usize,
+) -> Result<ContainerId, String> {
     let item_start = w.items.len();
     let c = w.new_container(&source.type_name, source.capacity);
     let mut b = ByteBuffer::wrap(&source.raw);
     let saved = w.container_load(c, &mut b, WORLD_VERSION)?;
-    if b.remaining() != 0 || saved.len() != count || saved.iter().any(Option::is_none)
+    if b.remaining() != 0
+        || saved.len() != count
+        || saved.iter().any(Option::is_none)
         || w.containers[c].items.len() != count
-        || !w.containers[c].explored || w.containers[c].type_name != source.type_name
+        || !w.containers[c].explored
+        || w.containers[c].type_name != source.type_name
         || w.containers[c].capacity != source.capacity
-    { return Err("incomplete saved container import".into()); }
-    let subtree=container_subtree(w,c)?;
-    if subtree.len()!=w.items.len()-item_start||subtree.iter().any(|&i|i<item_start){return Err("incomplete nested inventory import".into());}
+    {
+        return Err("incomplete saved container import".into());
+    }
+    let subtree = container_subtree(w, c)?;
+    if subtree.len() != w.items.len() - item_start || subtree.iter().any(|&i| i < item_start) {
+        return Err("incomplete nested inventory import".into());
+    }
     Ok(c)
 }
 
@@ -1158,9 +1765,11 @@ fn import_saved(w: &mut World<'_>, source: &SavedWorldContainer) -> Result<Conta
         validate_container(w, c, None)?;
         // Register loaded live items in this session's process list, just as
         // when the original adds the loaded object to the world.
-        let mut items:Vec<_>=container_subtree(w,c)?.into_iter().collect();
+        let mut items: Vec<_> = container_subtree(w, c)?.into_iter().collect();
         items.sort_unstable();
-        for id in items { w.add_to_process_items(id); }
+        for id in items {
+            w.add_to_process_items(id);
+        }
         Ok(c)
     })
 }
@@ -1169,7 +1778,10 @@ fn import_saved(w: &mut World<'_>, source: &SavedWorldContainer) -> Result<Conta
 /// is absent. Probes each `CompressIdenticalItems` group on a staged world so
 /// containers holding `Clothing`, `Drainable`, `Weapon`, `AlarmClock`, `Map`,
 /// `Moveable`, etc. populate PR #5's original Lua `ISInventoryPage` Loot pane.
-fn import_saved_readonly_e67(w: &mut World<'_>, source: &SavedWorldContainer) -> Result<ContainerId, String> {
+fn import_saved_readonly_e67(
+    w: &mut World<'_>,
+    source: &SavedWorldContainer,
+) -> Result<ContainerId, String> {
     let raw = &source.raw;
     let mut b = ByteBuffer::wrap(raw);
     if read_string(&mut b)? != source.type_name || b.get()? == 0 {
@@ -1189,7 +1801,9 @@ fn import_saved_readonly_e67(w: &mut World<'_>, source: &SavedWorldContainer) ->
             return Err("invalid saved item framing".into());
         }
         b.get_bytes(len as usize)?;
-        let tail = (repeat as usize - 1).checked_mul(4).ok_or("saved item count overflow")?;
+        let tail = (repeat as usize - 1)
+            .checked_mul(4)
+            .ok_or("saved item count overflow")?;
         b.get_bytes(tail)?;
         group_slices.push(&raw[g_start..b.position()]);
     }
@@ -1250,7 +1864,10 @@ mod tests {
 
     fn fixture_manager() -> ScriptManager {
         let mut manager = ScriptManager::default();
-        manager.module_list.push(ScriptModule { name: "Base".into(), ..Default::default() });
+        manager.module_list.push(ScriptModule {
+            name: "Base".into(),
+            ..Default::default()
+        });
         let mut item = Item::new("Base", "TestNormal");
         item.set("displayName", Value::Str(Some("Test Normal".into())));
         manager.item_parse_order.push(item.full_name());
@@ -1263,31 +1880,33 @@ mod tests {
         use zomboid_engine::zombie::inventory::runtime::item::Kind;
         // Direct InstanceItem fixtures exercise the actual merged runtime
         // variants without needing a game installation or a GPU.
-        let clothing=Item::new("Base","GenericShirt");
-        let generic=LiveItem::instance(0,&clothing,ItemType::Clothing).unwrap();
-        assert!(matches!(generic.kind,Kind::GeneralClothing(_)));
+        let clothing = Item::new("Base", "GenericShirt");
+        let generic = LiveItem::instance(0, &clothing, ItemType::Clothing).unwrap();
+        assert!(matches!(generic.kind, Kind::GeneralClothing(_)));
         assert!(generic.is_clothing());
         assert!(validate_desktop_item_class(&generic).is_err());
-        let rifle=Item::new("Base","GenericRifle");
-        let generic=LiveItem::instance(0,&rifle,ItemType::Weapon).unwrap();
-        assert!(matches!(generic.kind,Kind::HandWeapon(_)));
+        let rifle = Item::new("Base", "GenericRifle");
+        let generic = LiveItem::instance(0, &rifle, ItemType::Weapon).unwrap();
+        assert!(matches!(generic.kind, Kind::HandWeapon(_)));
         assert!(validate_desktop_item_class(&generic).is_err());
-        let hammer=Item::new("Base","Hammer");
-        let stock=LiveItem::instance(0,&hammer,ItemType::Weapon).unwrap();
-        assert!(matches!(stock.kind,Kind::WindowTool));
+        let hammer = Item::new("Base", "Hammer");
+        let stock = LiveItem::instance(0, &hammer, ItemType::Weapon).unwrap();
+        assert!(matches!(stock.kind, Kind::WindowTool));
         assert!(validate_desktop_item_class(&stock).is_ok());
-        let mut eyewear=Item::new("Base","Glasses_Aviators");
-        eyewear.unported.push(("bodylocation".into(),"base:eyes".into()));
-        let stock=LiveItem::instance(0,&eyewear,ItemType::Clothing).unwrap();
-        assert!(matches!(stock.kind,Kind::Clothing(_)));
+        let mut eyewear = Item::new("Base", "Glasses_Aviators");
+        eyewear
+            .unported
+            .push(("bodylocation".into(), "base:eyes".into()));
+        let stock = LiveItem::instance(0, &eyewear, ItemType::Clothing).unwrap();
+        assert!(matches!(stock.kind, Kind::Clothing(_)));
         assert!(validate_desktop_item_class(&stock).is_ok());
     }
 
     #[test]
     #[ignore = "requires installed Project Zomboid 42.21 scripts (PZ_ROOT)"]
     fn installed_key_ring_import_transfer_and_duplicate_identity() {
-        use zomboid_engine::zombie::inventory::runtime::item::Kind;
         use zomboid_engine::zombie::characters::traits::character_traits::CharacterTraits;
+        use zomboid_engine::zombie::inventory::runtime::item::Kind;
         let root_path = std::path::PathBuf::from(std::env::var_os("PZ_ROOT").expect("PZ_ROOT"));
         let manager = ScriptManager::load(&root_path).expect("installed scripts");
         let scripts = Scripts::new(&manager);
@@ -1296,20 +1915,36 @@ mod tests {
         let chest = saved.new_container("crate", 20);
         saved.containers[chest].explored = true;
         let ring = saved.create_item("Base.KeyRing").unwrap().unwrap();
-        let Kind::KeyRing { container: Some(inner), .. } = saved.items[ring].kind else { panic!("installed ring class"); };
+        let Kind::KeyRing {
+            container: Some(inner),
+            ..
+        } = saved.items[ring].kind
+        else {
+            panic!("installed ring class");
+        };
         let key = saved.create_item("Base.Key1").unwrap().unwrap();
         let wrong_key = saved.create_item("Base.Key1").unwrap().unwrap();
         for (item, expected) in [(key, 7341), (wrong_key, 7342)] {
-            let Kind::Key { ref mut key_id, .. } = saved.items[item].kind else { panic!("installed key class"); };
+            let Kind::Key { ref mut key_id, .. } = saved.items[item].kind else {
+                panic!("installed key class");
+            };
             *key_id = expected;
             assert!(saved.is_item_allowed(inner, item));
             assert_eq!(saved.add_item(inner, item).unwrap(), item);
         }
         assert_eq!(saved.add_item(chest, ring).unwrap(), ring);
         let nested = saved.create_item("Base.KeyRing").unwrap().unwrap();
-        let Kind::KeyRing { container: Some(nested_inner), .. } = saved.items[nested].kind else { panic!("nested ring class"); };
+        let Kind::KeyRing {
+            container: Some(nested_inner),
+            ..
+        } = saved.items[nested].kind
+        else {
+            panic!("nested ring class");
+        };
         let nested_key = saved.create_item("Base.Key1").unwrap().unwrap();
-        let Kind::Key { ref mut key_id, .. } = saved.items[nested_key].kind else { panic!("nested key class"); };
+        let Kind::Key { ref mut key_id, .. } = saved.items[nested_key].kind else {
+            panic!("nested key class");
+        };
         *key_id = 7344;
         saved.add_item(nested_inner, nested_key).unwrap();
         // Existing serialized contents can precede current insertion rules.
@@ -1323,8 +1958,15 @@ mod tests {
             let mut bytes = ByteBufferWriter::new();
             w.container_save(chest, &mut bytes).unwrap();
             SavedWorldContainer {
-                key: WorldContainerKey { square: (4,8,0), object_ordinal:2, container_ordinal:0 },
-                type_name:"crate".into(), capacity:20, raw:bytes.bytes().to_vec(), square_identity:Vec::new(),
+                key: WorldContainerKey {
+                    square: (4, 8, 0),
+                    object_ordinal: 2,
+                    container_ordinal: 0,
+                },
+                type_name: "crate".into(),
+                capacity: 20,
+                raw: bytes.bytes().to_vec(),
+                square_identity: Vec::new(),
             }
         };
         let source = source_for(&saved);
@@ -1353,17 +1995,32 @@ mod tests {
             assert_eq!((w.items.len(), w.containers.len(), w.rand.id(), w.rand.rand.clone()), before);
             Ok(())
         }).unwrap();
-        assert_eq!(player.key_ids(), vec![7341,7342,7344]);
+        assert_eq!(player.key_ids(), vec![7341, 7342, 7344]);
         assert!(!player.key_ids().contains(&7343));
         // Different outer item ID must not conceal a duplicate nested identity.
         saved.items[ring].id = ring_id.wrapping_add(1);
         let duplicate_child = source_for(&saved);
-        player.with_world(&scripts, &sandbox, &GameTime::default(), 1.0, |w| {
-            let before = (w.items.len(), w.containers.len(), w.rand.id(), w.rand.rand.clone());
-            assert!(import_saved(w, &duplicate_child).is_err());
-            assert_eq!((w.items.len(), w.containers.len(), w.rand.id(), w.rand.rand.clone()), before);
-            Ok(())
-        }).unwrap();
+        player
+            .with_world(&scripts, &sandbox, &GameTime::default(), 1.0, |w| {
+                let before = (
+                    w.items.len(),
+                    w.containers.len(),
+                    w.rand.id(),
+                    w.rand.rand.clone(),
+                );
+                assert!(import_saved(w, &duplicate_child).is_err());
+                assert_eq!(
+                    (
+                        w.items.len(),
+                        w.containers.len(),
+                        w.rand.id(),
+                        w.rand.rand.clone()
+                    ),
+                    before
+                );
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[test]
@@ -1374,14 +2031,22 @@ mod tests {
         let c = saved.new_container("crate", 20);
         saved.containers[c].explored = true;
         let item = player_inventory::add_normal_item_type(&mut saved, c, "Base.TestNormal")
-            .unwrap().unwrap();
+            .unwrap()
+            .unwrap();
         let original_id = saved.items[item].id;
         let registry = saved.items[item].registry_id;
         let mut bytes = ByteBufferWriter::new();
         saved.container_save(c, &mut bytes).unwrap();
         let source = SavedWorldContainer {
-            key: WorldContainerKey { square: (4, 8, 0), object_ordinal: 2, container_ordinal: 0 },
-            type_name: "crate".into(), capacity: 20, raw: bytes.bytes().to_vec(), square_identity:Vec::new(),
+            key: WorldContainerKey {
+                square: (4, 8, 0),
+                object_ordinal: 2,
+                container_ordinal: 0,
+            },
+            type_name: "crate".into(),
+            capacity: 20,
+            raw: bytes.bytes().to_vec(),
+            square_identity: Vec::new(),
         };
         let mut live = World::new(&scripts, SandboxOptions::default(), 1.0, 91);
         let imported = import_saved(&mut live, &source).unwrap();
@@ -1389,15 +2054,41 @@ mod tests {
         assert_eq!(live.items[id].id, original_id);
         assert_eq!(live.items[id].registry_id, registry);
         assert_eq!(live.items[id].container, Some(imported));
-        assert_eq!(live.items[id].mod_data.as_ref().unwrap().entries,
-            vec![(LuaValue::String("customName".into()), LuaValue::String(live.items[id].name.clone()))]);
+        assert_eq!(
+            live.items[id].mod_data.as_ref().unwrap().entries,
+            vec![(
+                LuaValue::String("customName".into()),
+                LuaValue::String(live.items[id].name.clone())
+            )]
+        );
         assert_eq!(live.process_items, vec![id]);
-        let before = (live.items.len(), live.containers.len(), live.rand.id(), live.rand.rand.clone());
+        let before = (
+            live.items.len(),
+            live.containers.len(),
+            live.rand.id(),
+            live.rand.rand.clone(),
+        );
         assert!(import_saved(&mut live, &source).is_err());
-        assert_eq!((live.items.len(), live.containers.len(), live.rand.id(), live.rand.rand.clone()), before);
+        assert_eq!(
+            (
+                live.items.len(),
+                live.containers.len(),
+                live.rand.id(),
+                live.rand.rand.clone()
+            ),
+            before
+        );
         let mut bad = source;
         bad.raw.pop();
         assert!(import_saved(&mut live, &bad).is_err());
-        assert_eq!((live.items.len(), live.containers.len(), live.rand.id(), live.rand.rand.clone()), before);
+        assert_eq!(
+            (
+                live.items.len(),
+                live.containers.len(),
+                live.rand.id(),
+                live.rand.rand.clone()
+            ),
+            before
+        );
     }
 }

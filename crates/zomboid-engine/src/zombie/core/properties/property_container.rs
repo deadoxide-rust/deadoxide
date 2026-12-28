@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use crate::java;
 use crate::zombie::core::math::pz_math;
 use crate::zombie::core::tile_property_alias_map::TilePropertyAliasMap;
@@ -22,12 +20,13 @@ pub struct Surface {
 }
 
 /// zombie.core.properties.PropertyContainer: 128 flag bits plus a map property-id -> value-id.
-/// The Trove map of the original is a sorted map here; nothing observable depends on its iteration order.
+/// The Trove map of the original is a list sorted by id here (every square and sprite has one, of a few entries);
+/// nothing observable depends on its iteration order.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct PropertyContainer {
     sprite_flags1: u64,
     sprite_flags2: u64,
-    map: BTreeMap<u16, u16>,
+    map: Vec<(u16, u16)>,
     /// The original's `keyArray != null`. While set, the array mirrors the map's keys.
     has_key_array: bool,
 }
@@ -35,6 +34,17 @@ pub struct PropertyContainer {
 impl PropertyContainer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn find(&self, property: u16) -> Result<usize, usize> {
+        self.map.binary_search_by_key(&property, |e| e.0)
+    }
+
+    fn insert(&mut self, property: u16, value: u16) {
+        match self.find(property) {
+            Ok(i) => self.map[i].1 = value,
+            Err(i) => self.map.insert(i, (property, value)),
+        }
     }
 
     /// zombie.core.properties.PropertyContainer.CreateKeySet
@@ -47,7 +57,7 @@ impl PropertyContainer {
     pub fn add_properties(&mut self, other: &PropertyContainer) {
         if other.has_key_array {
             for (k, v) in &other.map {
-                self.map.insert(*k, *v);
+                self.insert(*k, *v);
             }
         }
         self.sprite_flags1 |= other.sprite_flags1;
@@ -90,7 +100,7 @@ impl PropertyContainer {
         }
         if let Some(p) = alias.get_id_from_property_name(prop_name) {
             let v = alias.get_id_from_property_value(p, prop_value);
-            self.map.insert(p as u16, v as u16);
+            self.insert(p as u16, v as u16);
         }
     }
 
@@ -106,7 +116,9 @@ impl PropertyContainer {
     /// zombie.core.properties.PropertyContainer.unset (String)
     pub fn unset_str(&mut self, alias: &TilePropertyAliasMap, prop_name: &str) {
         if let Some(p) = alias.get_id_from_property_name(prop_name) {
-            self.map.remove(&(p as u16));
+            if let Ok(i) = self.find(p as u16) {
+                self.map.remove(i);
+            }
         }
     }
 
@@ -122,8 +134,8 @@ impl PropertyContainer {
     /// zombie.core.properties.PropertyContainer.get (String): `None` is Java null.
     pub fn get<'a>(&self, alias: &'a TilePropertyAliasMap, name: &str) -> Option<&'a str> {
         let p = alias.get_id_from_property_name(name)?;
-        let v = self.map.get(&(p as u16))?;
-        Some(alias.get_property_value_string(p, *v as usize))
+        let v = self.map[self.find(p as u16).ok()?].1;
+        Some(alias.get_property_value_string(p, v as usize))
     }
 
     /// zombie.core.properties.PropertyContainer.propertyEquals
@@ -135,7 +147,12 @@ impl PropertyContainer {
     pub fn has_str(&self, alias: &TilePropertyAliasMap, name: &str) -> bool {
         alias
             .get_id_from_property_name(name)
-            .is_some_and(|p| self.map.contains_key(&(p as u16)))
+            .is_some_and(|p| self.has_id(p))
+    }
+
+    /// `has_str` of a name whose id (`get_id_from_property_name`) the caller asked for before
+    pub fn has_id(&self, id: usize) -> bool {
+        self.find(id as u16).is_ok()
     }
 
     /// zombie.core.properties.PropertyContainer.getFlagsList
@@ -159,8 +176,8 @@ impl PropertyContainer {
     pub fn get_property_names<'a>(&self, alias: &'a TilePropertyAliasMap) -> Vec<&'a str> {
         let mut list: Vec<&str> = self
             .map
-            .keys()
-            .map(|k| alias.properties[*k as usize].property_name.as_str())
+            .iter()
+            .map(|(k, _)| alias.properties[*k as usize].property_name.as_str())
             .collect();
         list.sort_unstable();
         list

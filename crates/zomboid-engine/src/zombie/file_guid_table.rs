@@ -106,8 +106,38 @@ impl FileGuidTable {
         self.path_to_guid.get(path)
     }
 
+    /// zombie.ZomboidFileSystem.loadFileGuidTable's reading of a mod's table: `None` when the file is missing or does not
+    /// parse; guids prefixed with the mod's id.
+    pub fn load_mod(path: &Path, mod_id: &str) -> Option<Self> {
+        if !path.is_file() {
+            return None;
+        }
+        let mut t = parse_xml(path).and_then(|r| Self::from_xml(&r)).ok()?;
+        t.set_mod_id(mod_id);
+        Some(t)
+    }
+
+    /// zombie.FileGuidTable.dropEntriesWithUnsafePaths: the entries whose path is not a plain relative one go
+    /// (ZomboidFileSystem.isPlainRelativePath: every part a name a file can have, none going up).
+    pub fn drop_entries_with_unsafe_paths(&mut self) {
+        self.files.retain(|p| {
+            p.path
+                .as_deref()
+                .is_some_and(crate::zombie::lua::exposed_savefile::is_plain_relative_path)
+        });
+    }
+
+    /// ZomboidFileSystem.instance's table for a reader that only knows the game folder: with mods loaded, theirs is in it.
+    pub fn of_game_and_mods(game_root: &Path) -> Result<Self, String> {
+        let mods = crate::zombie::modding::loaded_mods::of(game_root);
+        match mods.shared_files().and_then(|s| s.file_guid_table()) {
+            Some(t) => Ok(t.clone()),
+            None => Self::load_game(game_root),
+        }
+    }
+
     /// zombie.ZomboidFileSystem.loadFileGuidTable for the game alone: `media/fileGuidTable.xml`, guids prefixed
-    /// "game-", then `loaded()`. Mods' tables (merged in by the original) are not ported. `Err` where the original
+    /// "game-", then `loaded()`; the mods' tables come in `load_mods_guid_table`. `Err` where the original
     /// logs "Failed to load file Guid table." and keeps no table.
     pub fn load_game(game_root: &Path) -> Result<Self, String> {
         let mut t =

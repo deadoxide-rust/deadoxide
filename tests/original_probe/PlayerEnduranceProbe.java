@@ -33,7 +33,7 @@ public final class PlayerEnduranceProbe {
             CharacterTrait.EMACIATED};
         out.println("GLOBALS " + d(ZomboidGlobals.runningEnduranceReduce) + " " +
             d(ZomboidGlobals.sprintingEnduranceReduce) + " " + d(ZomboidGlobals.imobileEnduranceReduce));
-        for (int n = 0; n < 92; n++) {
+        for (int n = 0; n < 97; n++) {
             int fitness = 5, mask = 0, heavy = 0, end = 0, hyper = 0, regen = 3;
             boolean moving = false, running = false, sprinting = false, sneaking = false;
             float speed = 0f, fatigue = .25f, lipids = 0f, proteins = 0f, multiplier = 1f, before = .5f;
@@ -64,6 +64,12 @@ public final class PlayerEnduranceProbe {
             else if (n == 89) { running = true; }
             else if (n == 90) { moving = true; }
             else if (n == 91) { moving = sprinting = sneaking = true; heavy = 4; hyper = 4; mask = 5; }
+            // sitting on the ground: IsoPlayer.updateEnduranceWhileSitting
+            else if (n == 93) fatigue = .9f;
+            else if (n == 94) { heavy = 4; multiplier = 3f; }
+            else if (n == 95) { mask = 5; regen = 1; }
+            else if (n == 96) before = .99999f;
+            p.setSitOnGround(n >= 92);
             if (moving) speed = .05f;
             if (n == 90) speed = 0f;
 

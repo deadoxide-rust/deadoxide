@@ -286,12 +286,12 @@ pub fn load_png_rgba(path: &Path) -> Result<DecodedTexture> {
     match info.color_type {
         png::ColorType::Rgba => rgba.extend_from_slice(bytes),
         png::ColorType::Rgb => {
-            for px in bytes.chunks_exact(3) {
+            for px in bytes.as_chunks::<3>().0 {
                 rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
             }
         }
         png::ColorType::GrayscaleAlpha => {
-            for px in bytes.chunks_exact(2) {
+            for px in bytes.as_chunks::<2>().0 {
                 rgba.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
             }
         }

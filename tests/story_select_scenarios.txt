@@ -1,0 +1,112 @@
+# tests/original_probe/StorySelectProbe.java / pz-dump storyselect
+sandbox SurvivorHouseChance 3
+sandbox VehicleStoryChance 3
+sandbox MaximumLootedBuildingRooms 50
+sandbox MaximumRatIndex 25
+time 0 9.0 1
+seed 1
+# buildings of Muldraugh no basement of the server's world changes
+rbvalid 10601,9391 10603,9360 10605,9461 10607,9384 10609,9305 10609,9435 10624,9375 10626,9361 10628,9492 10629,9484 10636,9342 10640,9405 10642,9362 10648,9366 10649,9387 10650,9406 10652,9413 10657,9482 10671,9484 10680,9476 10682,9453 10689,9480 10691,9416 10692,9391 10695,9408 10698,9464 10703,9408 10708,9392 10709,9365 10718,9451 10721,9484 10728,9410 10733,9483 10743,9476 10744,9407 10756,9471 10757,9482 10775,9411
+# the base / dead survivor isValid against stashes and spawn houses
+stash 10760 9485
+spawnb 10775 9411
+seed 2
+rbvalid 10743,9476 10744,9407 10756,9471 10757,9482 10775,9411
+# RandomizedBuildingBase.ChunkLoaded: no player on a server, then one; new / old / partly loaded chunks
+seed 3
+chunkloaded 10757 9482 new
+players 1
+seed 3
+chunkloaded 10757 9482 old
+chunkloaded 10757 9482 partial
+seed 4
+chunkloaded 10757 9482 new
+seed 5
+chunkloaded 10744 9407 new
+seed 6
+chunkloaded 10775 9411 new
+seed 7
+chunkloaded 10728 9410 new
+sandbox SurvivorHouseChance 7
+seed 8
+chunkloaded 10682 9453 new
+seed 9
+chunkloaded 10718 9451 new
+seed 10
+chunkloaded 10609 9435 new
+seed 11
+chunkloaded 10605 9461 new
+sandbox SurvivorHouseChance 6
+seed 12
+chunkloaded 10691 9416 new
+seed 13
+chunkloaded 10692 9391 new
+seed 14
+chunkloaded 10657 9482 new
+sandbox SurvivorHouseChance 2
+seed 15
+chunkloaded 10648 9366 new
+sandbox SurvivorHouseChance 1
+seed 16
+chunkloaded 10689 9480 new
+sandbox SurvivorHouseChance 3
+time 30 9.0 1
+seed 17
+chunkloaded 10609 9305 new
+seed 18
+chunkloaded 10733 9483 new
+time 0 9.0 1
+# RBBasic.addRandomDeadSurvivorStory (uniques accumulate)
+seed 20
+rds 10757 9482
+seed 21
+rds 10744 9407
+seed 22
+rds 10682 9453
+seed 23
+rds 10708 9392
+seed 24
+rds 10691 9416
+seed 25
+rds 10691 9416
+seed 26
+rds 10691 9416
+seed 27
+rds 10691 9416
+sandbox MaximumRatIndex 0
+seed 28
+rds 10652 9413
+sandbox MaximumRatIndex 25
+time 60 9.0 1
+seed 29
+rds 10649 9387
+time 0 9.0 1
+# IsoChunk.canAddRandomCarCrash and RandomizedVehicleStoryBase.doRandomStory
+# vehicle <seed> <VehicleStoryChance> <nights> <type> <x> <y> <z> <w> <h> <rect|polyline> <width> <points|-> <wx> <wy> <hourLastSeen> <haveConstruction> <water|dry>
+vehicle 1 7 0 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 0 false dry
+vehicle 2 7 0 Nav 10600 9400 0 60 10 rect 0 - 1325 1175 0 false dry
+vehicle 3 7 0 Nav 10600 9400 0 60 10 rect 0 - 1331 1176 0 false dry
+vehicle 4 7 0 Nav 10600 9400 0 60 6 rect 0 - 1328 1175 0 false dry
+vehicle 5 7 0 Nav 10600 9400 0 60 4 rect 0 - 1328 1175 0 false dry
+vehicle 6 7 0 Nav 10600 9400 0 60 14 rect 0 - 1328 1175 0 false dry
+vehicle 7 7 0 Nav 10600 9400 0 60 20 rect 0 - 1328 1175 0 false dry
+vehicle 8 7 0 Nav 10600 9400 0 10 60 rect 0 - 1325 1178 0 false dry
+vehicle 9 7 0 Nav 10600 9400 0 12 80 rect 0 - 1325 1180 0 false dry
+vehicle 10 7 0 Nav 10600 9400 0 14 80 rect 0 - 1326 1182 0 false dry
+vehicle 11 7 0 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 0 false water
+vehicle 12 7 0 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 5 false dry
+vehicle 13 7 0 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 0 true dry
+vehicle 14 7 0 TownZone 10600 9400 0 60 10 rect 0 - 1328 1175 0 false dry
+vehicle 15 1 0 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 0 false dry
+vehicle 16 3 0 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 0 false dry
+vehicle 17 6 0 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 0 false dry
+vehicle 18 2 0 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 0 false dry
+vehicle 19 7 30 Nav 10600 9400 0 60 10 rect 0 - 1328 1175 0 false dry
+vehicle 20 7 0 Nav 10600 9400 0 60 10 polyline 10 10600,9404,10660,9404 1328 1175 0 false dry
+vehicle 21 7 0 Nav 10600 9400 0 60 60 polyline 11 10600,9400,10660,9460 1328 1178 0 false dry
+vehicle 22 7 0 Nav 10600 9400 0 60 60 polyline 8 10600,9400,10660,9460 1328 1178 0 false dry
+vehicle 23 7 0 Nav 10600 9400 0 60 60 polyline 12 10600,9400,10603,9403,10660,9460 1325 1175 0 false dry
+vehicle 24 7 0 Nav 10600 9400 0 60 60 polyline 12 10600,9400,10630,9400,10630,9460 1328 1175 0 false dry
+vehicle 25 7 0 Nav 10600 9400 0 60 60 polyline 12 10600,9400,10630,9400,10630,9460 1328 1180 0 false dry
+vehicle 26 7 0 Nav 10600 9400 0 60 60 polyline 0 10600,9400,10630,9400 1328 1175 0 false dry
+vehicle 27 7 0 Nav 10600 9400 0 60 60 polyline 12 10600,9400,10630,9400 1340 1190 0 false dry

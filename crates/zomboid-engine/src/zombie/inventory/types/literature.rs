@@ -1,5 +1,8 @@
 //! zombie.inventory.types.Literature: pages, writing and learned recipes as a save stores them.
-use crate::java_nio::{read_string, BitHeaderRead, ByteBuffer, HeaderSize};
+use crate::java_nio::{
+    read_string, write_string, BitHeaderRead, BitHeaderWrite, ByteBuffer, ByteBufferWriter,
+    HeaderSize,
+};
 
 /// zombie.inventory.types.Literature, the fields its load resets and reads.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +17,61 @@ pub struct LiteratureSave {
 }
 
 impl LiteratureSave {
+    /// zombie.inventory.types.Literature.save (after `super.save`)
+    pub fn save(&self, w: &mut ByteBufferWriter) -> Result<(), String> {
+        let mut bits = BitHeaderWrite::alloc_write(HeaderSize::Short, w);
+        let mut number_page_type = 0;
+        if self.number_of_pages >= 127 && self.number_of_pages < 32767 {
+            number_page_type = 1;
+        } else if self.number_of_pages >= 32767 {
+            number_page_type = 2;
+        }
+        if self.number_of_pages != -1 {
+            bits.add_flags(1);
+            if number_page_type == 1 {
+                bits.add_flags(2);
+                w.put_short(self.number_of_pages as i16);
+            } else if number_page_type == 2 {
+                bits.add_flags(4);
+                w.put_int(self.number_of_pages);
+            } else {
+                w.put(self.number_of_pages as i8);
+            }
+        }
+        if self.already_read_pages != 0 {
+            bits.add_flags(8);
+            if number_page_type == 1 {
+                w.put_short(self.already_read_pages as i16);
+            } else if number_page_type == 2 {
+                w.put_int(self.already_read_pages);
+            } else {
+                w.put(self.already_read_pages as i8);
+            }
+        }
+        if self.can_be_write {
+            bits.add_flags(16);
+        }
+        if let Some(pages) = self.custom_pages.as_ref().filter(|p| !p.is_empty()) {
+            bits.add_flags(32);
+            w.put_int(pages.len() as i32);
+            for p in pages {
+                write_string(w, Some(p));
+            }
+        }
+        if let Some(s) = &self.locked_by {
+            bits.add_flags(64);
+            write_string(w, Some(s));
+        }
+        if let Some(recipes) = &self.learned_recipes {
+            bits.add_flags(128);
+            w.put_short(recipes.len() as i16);
+            for r in recipes {
+                write_string(w, Some(r));
+            }
+        }
+        bits.write(w)
+    }
+
     /// zombie.inventory.types.Literature.load after `super.load`: the page counts are stored as a byte, short or int
     /// as flags 2 and 4 say.
     pub fn load(b: &mut ByteBuffer, world_version: i32) -> Result<Self, String> {

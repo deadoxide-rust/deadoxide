@@ -1,3 +1,1173 @@
+## 42.23.0 migration (Windows x86-64, 2026-12-15 to 2026-12-19)
+
+Steam build 27379912, jar pinned by `reference.lock.json`. Earlier measurements below refer to their original
+builds. The initial 42.23 run had 118 matches and 62 failures. Linux parity is UNKNOWN.
+
+Full suite, 2026-12-19 (`sh tools/oracle.sh`, every case, main checkout at 74b0d05, Windows 11, JDK 27 probes):
+178 OK, 3 FAIL. The three, rechecked one by one:
+- `fdlibm`: the known HotSpot intrinsic difference (below); not a port error.
+- `msstartup`: pz-dump could not delete the scratch `version_ok/Logs` folder the Java side had just made (`os error
+  145`, the folder delete-pending; the antivirus is the likely holder). Rerun alone: `OK msstartup: 123 lines identical`.
+- `luagame`: 9 lines in NewGameScreen.calcViewDimensions (`previewHeight` 396.0 against 396.00000000000006):
+  `PZMath.clamp(previewHeight, 0, height * 0.6)` reached the float overload in that JVM run, the port takes the double
+  one. Not deterministic: the same case on the same JDK 27 matched (339,739 lines) in the worldmap worktree the same day,
+  and the probe run by hand on the game's own JRE (`jre64`, Zulu 25.0.5.1, `java.library.path` = the game folder) gave
+  396.00000000000006, the port's value (its only other difference is the scratch folder's name in a label). The
+  real game runs on that JRE, so the port keeps the double overload; which overload MultiLuaJavaInvoker picks remains
+  JVM-run dependent (see the note at `PZMath.clamp` in `exposed_boot.rs`).
+- The previously divergent `invbytes inventory loot pathfind pathfindnative radio texturepacks zonetriangles` all match
+  in this run; `radio` got its first Windows golden and `fmodstrings`' golden was refreshed (42.23 output, still
+  byte-identical between Java and Rust).
+- The menu scripts still click the 42.21 positions (SOLO 433, OPTIONS 553, MODS 605, CREDITS 655), and these hit the same
+  buttons in 42.23: the main-menu labels measured on the port after the terms screen (`PZ_MENU_SCREENS_DEBUG=1 pz-dump
+  menuscreens ...` prints each visible MainScreen child's absolute rect at the script's dump frames; 1280 x 720, no
+  save) span TUTORIAL y 367-409, SOLO 409-451, MULTIPLAYER 451-493, HOST 493-535, OPTIONS 551-593, MODS 593-635,
+  CREDITS 635-677, EXIT 693-735 (x 149-381). An earlier note here gave centres 47 px higher (from a guess, not a
+  measurement) and called this a coverage gap; it was wrong: clicking y 606 opens ISModsNagPanel (MODS), as the
+  probe agreed.
+- `menucharacter` (opt-in diagnostic, no golden) now gets a fresh Rust cache like `menuscreens` (`tools/oracle.sh`):
+  the Java challenge writes a save, and reading it gave the port a LOAD button from frame 0. With that, it agrees
+  through frame 29 again; from frame 30 (CharacterCreationMain) headless Java throws in AnimatedModel.updateInternal
+  (no ModelInstance without a GL model manager) and stops UIManager.render at 31 draws, the port draws 721.
+
+The list below records individual reruns made during the migration, before that full run.
+
+- Byte-identical on the inputs in `tools/oracle.d/` during migration (before the final regression run):
+  `basements bink cellload cellload-edge choosegameinfo chunksave climate cutawaymask dictionaryscripts erosionini`,
+  `fmodbanks fmodevents fmodsamples gameloading gos ingame itemcreate luaboot luaclient luagame luaload luaserver`,
+  `menudraw menuinput menuload menuscreens metagrid mods msmain msrender msstartup newgamesave options playercontext`,
+  `playerwindowlock recipes sounds visited wgsavereload worldinit zextents zombieai zombieattack zombieattackx`,
+  `zombieclimb zombiecrawl zombiecrawlmove zombiehit zombiekill zombiestep zombiethump`,
+  `zoneoutlines chunkload`.
+- Pending verification or divergent: `fdlibm invbytes inventory loot pathfind pathfindnative`,
+  `radio texturepacks zonetriangles`.
+- World version 253 for new worlds. For probes that load saved items, preserve the isolated world's item IDs by
+  seeding the scratch server from its WorldDictionary.bin and registering new vanilla scripts against that dictionary.
+  The Windows profile used here includes a version 249 save. Other world versions are UNKNOWN.
+- `invbytes` uses one seed per independent corpus block (its original index), preserving the draw order within
+  each container. The probe omits unsupported scripts and their containing bags. Before isolation, two padlock
+  IDs diverged after unsupported items consumed different draws. Cross-block RNG continuity is UNKNOWN.
+  The isolated comparison produced 11,232 identical lines, including SKIPPED records. The report uses
+  ItemContainer.getCapacity, which caps a detached container at 100 even when its stored capacity is higher.
+- 2026-12-17, Windows, before the new tutorial and hosting bindings: `menuscreens` matched all 46,457 lines.
+  This measures scripted Lua screens. OS focus switching, hosting a live server and joining one remain UNKNOWN.
+- `menuscreens` starts each runtime with an empty cache. The Java challenge creates a save during the script.
+  Reading that save from Rust at frame zero introduces a LOAD button and changes the click targets.
+- `fdlibm` compares raw bits with the bundled JRE. Three repeated runs of FdLibmProbe reproduced the same Java
+  output and 863 differing lines out of 64,016 (350 tanh, 168 exp, 129 log10, 102 tan, 71 pow, 43 log, including
+  aggregate hashes). A separate diagnostic substituting StrictMath for these six calls reproduced all 64,016 Rust
+  lines. The official probe still calls Math. Visual parity in a running game remains UNKNOWN.
+- In Rosewood, the fence east of (8092,11640,0) has both Hoppable flags. The 42.23 facing-direction overload
+  checks them independently. The native path test uses a 64-bit mask. Sign-extending the low 32 bits marked
+  west walls as crops and changed eight player routes. For triangulation the x86-64 Clipper input rounds the
+  float product before adding 0.5. Linux results for these native cases are UNKNOWN.
+
+## Golden hashes per platform (2026-11-26)
+
+`tools/oracle.sh` writes `tests/golden/engine/<case>.<os>.sha256` (`windows` under Git Bash, `linux`) and
+`crates/zomboid-engine/tests/oracle_hashes.rs` reads the current platform's, skipping a case without one (`SKIPPED <case>:
+no <os> golden hash yet`): the outputs differ by platform (path separators, the class of a `Path`). The 89 earlier
+hashes, all measured on macOS, were dropped on 2026-11-27 (macOS is no longer a target; the measurements below that say
+"macOS" record where a fact was measured, not a supported platform); the Linux ones are UNKNOWN until `sh tools/oracle.sh`
+runs on a Linux install. `tools/oracle.sh` defaults to the Linux Steam layout (`$ROOT/jre64/bin/java`, `$ROOT/natives`)
+and passes `--enable-final-field-mutation` only to a java that accepts it (JDK 26+). `luagame` and `menudraw` hold the path of their scratch
+cache dir (the server settings label), so their test runs pz-dump on `tools/oracle.sh`'s own folder,
+`<repo>/target/oracle/pz-oracle-<case>`, made fresh (checked: a fresh folder gives the probe's output byte for byte); their
+hash holds for this checkout's location only.
+
+Probe environment (since 2026-11-26, `tools/oracle.sh` `NL`/`JENV`, a probe input on every OS): every `java`/`$PZ_JRE`
+call gets `-Dline.separator=<LF>` (a real newline character; checked with `od -c` on Windows: `println` then writes `\n`),
+`-Duser.language=en -Duser.country=US` and `-Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8` (a redirected stdout used
+`native.encoding` before, Cp1252 on this Windows). The port's `System.lineSeparator()` is `zomboid_engine::java::line_separator`
+(the platform's unless `set_line_separator` ran first, as `-Dline.separator`); `pz-dump` sets it to `\n` to match the probes
+(used by `%n` in the formatter, `ConfigFile.write`, `LuaFileWriter.writeln`, `RADIO_SAVE.txt`). `ErosionIniProbe` sorts its
+crafted files by name as a String (`File.compareTo` ignores case on Windows only: `debug_badday` came before `debug_True`).
+Before these flags `body`, `climate`, `fmodbanks`, `lotheaders`, `luavm` differed in their CRLF line ends and `recipes`,
+`xui` in Portuguese translations; all match now.
+
+Windows 11 (JDK 27 for the probes, the game's `jre64` (Zulu 25) as `PZ_JRE`, JDK 27 x86-64 as `PZ_JRE_X86`, one case per
+`sh tools/oracle.sh <case>` call, 2026-11-26): 55 cases identical and hashed: `tiledefs`, `lotheaders`, `lotpack`, `metagrid`,
+`chunkobjects`, `collide`, `entitysprites`, `specialcollide`, `doortoggle`, `basements`, `los`, `losdoors`, `stairs`, `climate`,
+`erosion`, `zombie`, `actioncontext`, `zombieai`, `pathfind`, `pathgraph`, `pathsearch`, `zombiehit`, `clothingitems`,
+`outfitrandom`, `animsets`, `luacompile`, `luavm`, `luastring`, `luaos`, `javachars`, `translator`, `luaload`, `luaserver`,
+`luaclient`, `luaboot`, `luagame`, `menudraw`, `recipes`, `vehicles`, `xui`, `sounds`, `erosionini`, `mapver`, `txtmodels`,
+`xscene`, `animscene`, `animclips`, `glbmodels`, `glbanims`, `body`, `inventory`, `fmodbanks`, `fmodstrings`, `fmodevents`,
+`scriptparser` (`mover`/`movercollide` identical too; they keep text goldens). Not hashed on Windows:
+- No input on this machine: the cases over the isolated profile's save (`sandbox`, `chunksave`, `mapmeta`, `mapzone`,
+  `zoneoutlines`, `zonetriangles`, `animalzones`, `gametime`, `moddata`, `outfits`, `items`, `gos`, `savemeta`, `visited`,
+  `isoregion`, `invbytes`, `worlddictionary`; `radio`: pz-dump stops at `@real`, the save's `RADIO_SAVE.txt`), and `loot`
+  (its argument list is longer than Windows' command line). `gos`, `savemeta`, `isoregion` and `animalzones` sort `File[]`
+  with `File.compareTo` too: UNKNOWN whether that changes their order on Windows (only names differing by case would).
+  UPDATE 2026-12-08: the Windows isolated profile now has a save (`2026-11-28_18-31-51`); `sandbox`, `chunksave`, `mapmeta`,
+  `mapzone`, `animalzones`, `gametime`, `items` (after `tools/oracle.sh` falls back from the Microsoft Store `python3` stub
+  to `python`), `gos`, `savemeta`, `visited`, `worlddictionary` and `isoregion` are identical and hashed on Windows. That
+  save has no `isoregiondata/`: `IsoRegionProbe` and `pz-dump` now read a missing folder as empty (the `real` scenario is
+  then the same as `none`; the crafted scenarios, written by the ORIGINAL writer, carry the measure), and the probe uses
+  one work folder per scenario (after an exception `IsoRegionWorker.loadSaveMap` leaves `RegionHeader.bin` open, and
+  Windows does not delete an open file).
+- Probe not portable: `fmodsamples` (`FmodBanksProbe.createSoundQuiet` looks up the POSIX `dup`/`dup2`/`open` in the C
+  library: `NoSuchElementException`, no such symbols on Windows).
+  FIXED 2026-12-08: on Windows the probe no longer redirects fd 1 (ucrtbase's `_dup2` onto fd 1 closes the OS handle the
+  JVM took for `System.out`, and the rest of the report was lost); `tools/oracle.sh` deletes the shim's digit-only lines
+  instead (`java_filter`). `fmodsamples` is identical and hashed on Windows (37,366 lines).
+- Different output on Windows, a real difference (first lines read; not fixed here):
+  - `fonts`: the original's paths are Windows paths (`FONT media\fonts\CH\1x\...`, `FONTSFILE media\fonts\CH\fonts.txt`:
+    `File.getPath` with `\`) where the port writes `/`; the probe's `$/` substitution (`base` = canonical path + `/`) never
+    matches there, so `FILE`/`TEX`/`U` show absolute `E:\...` paths. Both need a decision (port the separator, or make the
+    probe print `/`).
+    DECIDED 2026-12-08: the probe prints `/` (`FontsProbe.slash`: `File.separatorChar` to `/` in the paths it collects and
+    prints; Linux output unchanged). With that every line is identical on Windows (1,023,561 lines, hashed): the font data
+    match, and the only difference was the separator in path TEXT. Still a port difference, not measured as behaviour:
+    the port's path strings use `/` where the Windows original's use `\` (no code compares them here).
+  - `mods`: the same separator in every mod path, and more: with `\` mapped to `/` the original's `modDirToMod` list and its
+    file map (`MAP size 47448 abs 47454`, the mod files overriding game files; the port: `47454 abs 47454`, `GET ... unchanged`)
+    still differ (1655 lines against 1568). UNKNOWN why.
+    MEASURED 2026-12-08 (cause found, not fixed): `ModsProbe.p` now prints `/` too, which leaves 809 differing lines, all
+    from path strings used as keys. The Windows original builds some mod paths with `\` and some with `/`, so `modDirToMod`
+    holds the same folder under two keys (40 entries against the port's 38, in a different `HashMap` order because the
+    keys hash differently) and the file map has 47,448 entries against 47,454. Fixing it means porting
+    `java.io.File` path building (separator, `File.getPath` normalisation) through `ZomboidFileSystem` and `ChooseGameInfo`
+    for Windows: the family "mod loading" is not proven on Windows until then.
+    FIXED 2026-12-08 (branch `mods-windows`): the cause was the port, not the probe. On Windows `java.io.File` and
+    `java.nio.file.Path` read both `\` and `/` as separators and write `\` (`WinNTFileSystem.normalize`/`resolve`), while
+    a string built with `+ "/"` keeps its `/`: `setCacheDir` gives `<scratch>\java`, `getAllModFolders` lists
+    `<cache>\mods\ModA`, and the probe's `read $S/mods/ModA` passes `<cache>/mods/ModA`, a second `modDirToMod` key. The
+    port read `\` as an ordinary character, so its cache dir (`<scratch>/pz-oracle-mods\rust` from `Path::join`) never
+    matched the '/' entries `searchFolders` returns: `loadMod`'s `getRelativeFile` gave the full path as the key (no mod
+    file shadowed a game file) and the two key spellings collapsed into one. Ported: `java::file_normalize_win`
+    (WinNTFileSystem.normalize, normalizePrefix), `java::file_absolute_win` (WinNTFileSystem.resolve, prefixLength,
+    slashify; a `d:x` path on another drive taken against that drive's root: UNKNOWN), `java::FILE_SEPARATOR`;
+    `ZomboidFileSystem.absolute_native`, `canonical_path_native`, `path_resolve_native`, and through them the mod side
+    in the platform's form: `setCacheDir` (with its `replace("/", File.separator)`), `getCacheDirSub`, `getAllModFolders`
+    and `getAllModFoldersAux` (`dir.resolve(name).toAbsolutePath()`), `getRelativeFile` (`new File(s).getAbsolutePath()`
+    then `toURI`), `loadMod` (the file map's values `new File(entry).getAbsolutePath()`), `readDefaultModsTxt`,
+    `PZFolder.setWithCatch`, `ChooseGameInfo.Mod` (`Paths.get(dir)`, `resolve`, `toAbsolutePath`, the
+    `Paths.get(dir, "..", "..")` source name), `readModInfoAux`'s `mod.info`/poster/icon names and IndieFileLoader's
+    `<cacheDir>\mods\<path>` fallback. `pz-dump mods` prints `File.separatorChar` as `/`, as `ModsProbe.p` does.
+    `sh tools/oracle.sh mods` → `OK   mods: 1655 lines identical` (Windows 11, hashed in `mods.windows.sha256`); `fonts`,
+    `luagame`, `msstartup`, `metagrid`, `translator` still identical. The Linux output of the changed code is UNKNOWN
+    until `mods` runs there again (every new path function is the old one off Windows).
+    THEN the game folder's side (same day, same branch): `init` writes the file map's values as
+    `new File(entry).getAbsolutePath()` (+ `File.separator` for a `media/maps/` folder), so `\` on Windows as in the
+    original; `open_path` reads both separators; `ChooseGameInfo.getMapDetails`' `map.dir` is
+    `new File(file.getParent()).getAbsolutePath()` (`java::file_parent_native`, WinNTFileSystem's `getParent` with its
+    prefix rule); `AngelCodeFont.parseFnt`'s page name is `fntFile.getParent() + File.separatorChar + file` then
+    `replace("\\", "/")`. `pz-dump` prints paths as each probe does: `choosegameinfo` and `mods` cut the base in its
+    native form (`base.canonicalFile.getPath()`), `fonts` maps the separator to `/` first (`FontsProbe.slash`).
+    `choosegameinfo` (ChooseGameInfoProbe prints `\` as `\`: no mapping) failed in pz-dump before (`mapset: no map`:
+    the crafted mod maps never reached the file map) and is now identical: `OK   choosegameinfo: 588 lines identical`
+    (hashed in `choosegameinfo.windows.sha256`); `mods` 1655, `fonts` 1,023,561, `msstartup` 123, `metagrid` 1548,
+    `translator` 119,451, `sounds` 160,014 lines identical after it. UNKNOWN on that run: `luagame` and `menuinput`, whose
+    ORIGINAL side (the game probe) stopped at `VoiceManager.InitVMClient` with no output in that session (it ran to the
+    end, identical, earlier the same day before this change; the Java side does not use the port).
+  - `fdlibm`: `Math.exp`, `log`, `log10`, `pow`, `tan`, `tanh` differ in the last bit for some inputs (863 of the 64016 lines;
+    `asin`/`acos`/`atan`/`sinh`/`cosh`/`expm1`/`scalb`/`atan2` and `StrictMath.sin`/`cos` match). Likely the x86-64 HotSpot libm
+    intrinsics against the ported fdlibm (not measured: `-XX:-UseLibmIntrinsic` crashes this JRE with an access violation).
+  - The native assimp of Windows (`jassimp64.dll`): `xmodelscene` (40 `faces` digests), `xmodels` (200 `elements`),
+    `fbxscene` (2016 `materials`, 1 `channels`), `fbxmodelscene` (12 `faces`, 1 `channels`), `fbxanimscene` (1 `channels`),
+    `fbxmodels` (57 `elements`, 3 `keyframes`), `fbxanims` (2 `keyframes`), `glbscene`/`glbmodelscene`/`glbanimscene`
+    (66 `channels` each): section digests, equal line counts. The port follows the macOS x86-64 library (libc++ container
+    order, see the glTF notes); UNKNOWN which of the DLL's differences (MSVC's STL order, its floating point) each is.
+    UPDATE 2026-12-08 (`sh tools/measure_formats.sh`): `fbxanimscene` and `fbxanims` are now identical on Windows (hashed);
+    `xmodelscene`, `xmodels`, `fbxscene`, `fbxmodelscene`, `fbxmodels`, `glbscene`, `glbmodelscene` and `glbanimscene`
+    still differ. Left for later (noted in the planning doc "Zomboid-rs: próximo estado a portar").
+    CORRECTED 2026-12-08 (branch `models-windows`): all of them are the DLL's STL, not its floating point, except one
+    roughness value. `jassimp64.dll` is built with MSVC and links its runtime statically (imports only `KERNEL32.dll`); the
+    port now follows it on Windows (`#[cfg(windows)]`, Linux unchanged): `std::unordered_map` in microsoft/STL `xhash`
+    order (`native/assimp/msvc_map.rs`: FNV-1a 64 `std::hash`, power-of-two buckets from 8, new key in front of its
+    bucket, x8 growth) for the glTF2 channel map, the FBX `fbx_unordered_map` (`GetUnparsedProperties` and the material
+    `TextureMap`: `std::unordered_map` under MSVC, `std::map` in the libc++ build) and `JoinIdenticalVertices` (FNV-1a
+    `hash<float>`, buckets indexed by `hash & mask`, the bucket walked oldest first with `equal_to` alone); `std::sort`
+    of the bone weights is MSVC's insertion sort (stable) up to 32 elements; the FBX roughness
+    `1.0f - sqrt(ShininessExponent) / 10.0f` is float on Windows (the `<cmath>` overload), double on Linux.
+    `sh tools/oracle.sh` on Windows: `xmodelscene` 17564, `xmodels` 73499, `fbxscene` 21575, `fbxmodelscene` 19508,
+    `fbxanimscene` 19543, `fbxmodels` 61379, `fbxanims` 24556, `glbscene` 1188, `glbmodelscene` 1105, `glbanimscene`
+    1129 lines identical (hashed). MSVC `std::sort` of more than 32 weights on one vertex returns an error (no game file).
+Linux (2026-11-27, Ubuntu x86-64, Steam install, JDK 25.0.5 for the probes, the game's `jre64` (25.0.1) as `PZ_JRE`, rustc
+1.98.1, `sh tools/oracle.sh` with no argument): 65 cases identical and hashed: `tiledefs`, `fonts`, `lotheaders`, `lotpack`,
+`metagrid`, `chunkobjects`, `collide`, `entitysprites`, `specialcollide`, `basements`, `climate`, `erosion`, `zombie`,
+`actioncontext`, `zombieai`, `pathfind`, `pathgraph`, `pathsearch`, `zombiehit`, `clothingitems`, `outfitrandom`, `animsets`,
+`luacompile`, `luavm`, `luastring`, `luaos`, `javachars`, `translator`, `luaload`, `luaserver`, `luaclient`, `luaboot`,
+`luagame` (340482), `menudraw` (445), `loot`, `doortoggle`, `los`, `losdoors`, `stairs`, `items`, `recipes`, `vehicles`, `xui`,
+`mods`, `sounds`, `erosionini`, `mapver`, `txtmodels`, `xscene`, `animscene`, `xmodelscene`, `xmodels`, `animclips`, `body`,
+`inventory`, `fmodbanks`, `fmodstrings`, `fmodevents`, `fmodsamples`, the five `glb*`, `scriptparser`. The machine runs in
+pt_BR: every probe now gets `-Duser.language=en -Duser.country=US` (`JENV` in `tools/oracle.sh`, see the probe environment above; before, `items`, `recipes`,
+`xui` and `inventory` printed Portuguese names). Not hashed on Linux:
+- No input on this machine (the author's save `profile/Saves/Sandbox/2026-11-07_22-34-13` is not here): `sandbox`,
+  `worlddictionary`, `chunksave`, `mapmeta`, `mapzone`, `zoneoutlines`, `zonetriangles`, `animalzones`, `gametime`,
+  `moddata`, `outfits`, `gos`, `savemeta`, `visited`, `isoregion`, `invbytes`. `SaveMetaProbe` emptied the committed
+  `tests/savemeta_crafted` before failing on the missing save; it now checks the save first.
+- `fdlibm`: `tan`, `exp`, `log`, `log10`, `pow`, `tanh` differ in the last bit (102 to 350 inputs each). On x86-64 HotSpot,
+  `Math.tan/exp/log/log10/pow` are intrinsics (Intel libm stubs), not fdlibm, so the game's own JRE gives these values on
+  this platform; the port follows fdlibm (measured on macOS arm64). Not ported: the x86-64 stubs. UNKNOWN for `tanh`.
+- `fbx*` (the game's native Linux `libassimp`): `$mat.roughnessFactor` is computed in double on Linux (fixed, see
+  `fbx/converter.rs`; BookHand.fbx 0.8585786); left: 4 `channels` digests (`fbxscene`, `fbxmodelscene`, `fbxanimscene`)
+  and 8 to 11 `keyframes` digests (`fbxmodels`, `fbxanims`), rotation keys 1 ULP off (e.g. ModernCarWithDoors_Martin.fbx
+  `r 52.0 0.6532814 -0.6532815 0.27059814 -0.2705981`, port `0.65328133 -0.6532816 0.27059817`). Likely the order of the
+  sums in the compiled `GetRotationMatrix` (the port follows the macOS binary, `mul_in_library_order`): UNKNOWN until the
+  Linux library is read.
+- `radio`: fails in pz-dump (as on Windows).
+`cargo test --release --workspace --no-fail-fast`: all pass (oracle_hashes over the 65 Linux hashes); with `--ignored`, the
+real-content tests of `zomboid-lua` (6 of 7) and `zomboid-scene` (5 of 5) pass, `isolated_original_save_matches_java_load`
+fails for want of the isolated save.
+
+## Menu fixes: OPTIONS clipping, music, window size, Terms of Service (2026-12-13, Windows 11)
+
+Four problems seen in the window client's main menu, each fixed the original's way.
+
+- **OPTIONS screen (red panel, list spilling over the footer).** `zombie.ui.UIElement.setStencilRect` draws a red
+  (1,0,0,1) quad into the stencil buffer with `glColorMask(false, false, false, false)`, `glStencilFunc(EQUAL)` and
+  `glStencilOp(KEEP, KEEP, INCR)`; `clearStencilRect` at level 0 disables the test and clears depth+stencil. The CPU
+  rasterizer (`zomboid_scene::ui_raster`) ignored the GL state calls in the draw list, so the red quad was painted and
+  nothing was clipped. It now keeps a stencil plane and the GL state the draw list sets (STENCIL_TEST, ALPHA_TEST, BLEND,
+  `glStencilFunc/Op/Mask`, `glColorMask`, `glAlphaFunc`, `glClear` with the stencil bit) with GL's per-fragment order
+  (alpha test, stencil test and op, colour write mask). Test `set_stencil_rect_clips_and_its_red_quad_is_not_drawn`.
+  Shots (`screenshots/menu/`, Rust only, profile copy, 1280x720): `options_before.png` (main: red panel, rows over
+  BACK/ACCEPT/APPLY, the user's bug), `options_after.png`, `options_2560x1440.png`. Not compared with an original shot of
+  the OPTIONS screen (the original was not launched): UNKNOWN per pixel; the `options`/`menu*` oracles cover the draw list,
+  not the rasterizer.
+- **Menu music silent.** The client's `fmod` cargo feature was off by default, so a normal build ran with
+  `sound: built without the fmod feature; running silent` (`screenshots/menu/sound/menu_main_build_nofmod.log`:
+  `INIT backend=none`). The feature is now on by default (both DLLs are delay-loaded; `--no-default-features` builds
+  without it). Measured in a window run (`screenshots/menu/sound/menu_window_fmod.log`, `--sound-log`, which now also
+  prints FMOD's output every 2 s): `INIT backend=fmod`, `START MusicCombined event:/Music/Main`, `STATUS output=Ok(Wasapi)
+  drivers=Ok(2) driver=Ok(0) channels_playing=Ok((2, 2))` (the default WASAPI device). Heard by ear: UNKNOWN (agent run).
+- **Window size and fullscreen.** Ported `GameWindow.InitDisplay` + `Core.setDisplayModeInternal` + lwjglx `Display`
+  (read with `javap -c`): options.ini is loaded before the Lua starts (`client_boot::init_display`), `Core.width/height`
+  (`CoreObject.width/height`, before the fixed 1280x720) come from it and feed `getScreenWidth/Height`, the player screen
+  rects and `getOptionFontSizeReal` (auto font size: 720 → 1, 1080 → 2, 1440 → 3); with no options.ini the first run is
+  `fullScreen=true` at the desktop size and the file is written. Window (`zomboid-client/src/display.rs`): the primary
+  monitor; fullscreen = exclusive mode with the exact size, desktop depth, desktop refresh when the size is the desktop's
+  (the mode loop of `setDisplayModeInternal`: else the closest width; test `fullscreen_takes_the_exact_size_else_the_closest_width`);
+  borderless = undecorated at the monitor's size and origin; windowed = the asked size, centred, resizable. The frame is
+  rasterized at Core's size, so fullscreen below the monitor size is the monitor scaling a native-size frame, as in the
+  original. Measured: options.ini 1920x1080 and 2560x1440 give natively laid-out frames (`menu_1920x1080.png`,
+  `options_2560x1440.png`); the isolated `profile/options.ini` (1280x720 windowed) still gives a 1280x720 window
+  (`display: desktop 2560x1440 165 Hz; asked 1280x720 ...; window 1280x720`). NOT run live: exclusive fullscreen (it would
+  switch the user's monitor mode). A resized window relays the menu out (Core.setScreenSize each frame, below); PLACEHOLDER:
+  `user.language` is `en` (`Translator::default_user_language`); the in-game host still uses 1280x720
+  (`ingame_host.rs`, `world_init_host.rs`); `initOptionsINI`'s other steps NOT PORTED.
+- **OPTIONS: APPLY/ACCEPT did nothing (resolution included).** `MainOptions:apply` runs every GameOption's `apply`
+  and then `getCore():saveOptions()`; the first Java method the port lacked threw, so the loop stopped and nothing was
+  saved. With `ZRS_LUA_ERRORS=1` the chain was, in order: `Core.setResolutionAndFullScreen`, `Core.setOptionVSync`,
+  `Core.getOptionOnStartup` (GameOption.restartRequired), `PerformanceSettings.setWaterQuality/setPuddlesQuality`,
+  `Core.setOptionGamepadBindingPreset`, `CharacterInputBindingSet.saveAll`, plus `IsoPlayer.getPlayers` in an
+  OnResolutionChange callback. Ported: `Core.setResolutionAndFullScreen` (isUseGameViewport is false: setDisplayMode,
+  then setScreenSize at the display's size), `setDisplayModeInternal` (`exposed_methods::set_display_mode`: the same
+  check, the `fullScreen` option, the target mode: desktop size for a borderless window, the size asked, or
+  `display_mode::choose_fullscreen`), `Core.setScreenSize` (Core.width/height and `OnResolutionChange(oldW, oldH, w,
+  h)`; GameWindow.frameStep's per-frame call with the window's size, so resizing the window now lays the menu out
+  again instead of stretching it), `getScreenModes` filling a new `screenresolution.ini` from the monitor's modes
+  (before: always empty, so a fresh cache dir offered only "CURRENT"; a file the port already wrote empty stays
+  empty, as the original never refills it), the option setters MainOptions and the controller tab call
+  (`setOptionVSync`, `setOptionTieredZombieUpdates`, `setOptionUIFBO`, `setOptionTooltipFont`, `setOptionScreenFilter`,
+  the `setOptionVoice*`, `setOptionGamepadBindingPreset`, `setOptionControllerButtonStyle`, the chat opacity/fade
+  setters, `setOptionCodeFontSize`, `setOptionActiveController`, `get/setOptionOnStartup`, `setAutoZoom`,
+  `setMpTextColor`, `setDisplayCursor`, `DelayResetLua`, `zoomLevelsChanged`, `zoomOptionChanged(false)`),
+  `PerformanceSettings.setWaterQuality/setPuddlesQuality`, `IsoPlayer.getPlayers`, `CharacterInputBindingSet.saveAll`.
+  The window client carries out each mode (`display::apply`: exclusive fullscreen, borderless, or a resizable window,
+  re-centred when it leaves fullscreen/borderless). Measured (Rust only, headless shot, a profile copy with the real
+  game's `screenresolution.ini`, `--script` clicks): the list shows the monitor's modes
+  (`screenshots/menu/options_resolution_list.png`); 1600 x 900 + APPLY: `Display mode changed to 1600x900`, `Screen
+  resolution changed from 1280x720 to 1600x900`, the frame becomes 1600 x 900, options.ini `width=1600 height=900`
+  and the original's "Keep these screen settings? Reverting in 18 seconds." dialog
+  (`options_apply_confirm_1600x900.png`); Yes keeps it (`options_apply_yes_1600x900.png`), No goes back to 1280 x 720
+  and writes it back (`options_apply_no_reverted.png`). NOT run: the same clicks in a live window (the window side is
+  `display::apply`; exclusive fullscreen would switch the user's monitor). NOT PORTED side effects, each noted at its
+  method: Display.setVSyncEnabled, VoiceManager, ObjectTooltip.checkFont, the IsoWater/IsoPuddles shaders, the
+  offscreen buffer, the options' change listeners (OptionGamepadBindingPresetChanged...), Core.CheckDelayResetLua
+  (options that need a Lua reset take effect at the next launch), reading/writing binding-set XML files.
+- **Menu slow at the monitor's size (2560x1440); now drawn on the GPU.** The window client rasterized the menu on
+  the CPU (`zomboid_scene::ui_raster`) on one thread every window frame: 181-212 ms a frame at 2560x1440 (45 ms at
+  1280x720). The user's decision: the menu is drawn by the graphics card. `zomboid-client/src/ui_gpu.rs` replays the
+  frame's sprite stream with wgpu into the window's frame texture: each glDraw a quad sampled bilinear (clamped, over
+  the power-of-two TextureID with transparent padding), times the vertex colour, the glBlendFuncSeparate factors when
+  GL_BLEND is on, an 8-bit stencil buffer for GL_STENCIL_TEST / glStencilFunc / glStencilOp / glStencilMask (glClear's
+  stencil bit as a stencil-only quad through the write mask), glColorMask as the write mask, GL_ALPHA_TEST as a
+  fragment discard, the avatar previews inserted at their place; textures upload again when their pixels change (the
+  video, the animated loading man). The CPU rasterizer stays the reference (now drawn in bands of rows on all cores,
+  same bytes: test `row_bands_give_the_bytes_one_pass_gives`) and is what a `--shot` writes; `--shot ... --gpu` draws
+  with the GPU renderer on a device of its own and also writes the same frame's draw list through the CPU
+  (`<out>.cpu.png`). Measured, same frame GPU vs CPU (`screenshots/menu/gpu_*.png` and `*_cpu_reference.png`):
+  main menu 2560x1440 98.06 % of the pixels identical, the rest within 2/255; 1280x720 98.18 %, within 2; OPTIONS
+  (stencil-clipped list) 98.48 %, within 2; Terms of Service (separate runs) 99.96 %, within 1. The 1-2 steps are the
+  GPU's filtering and 8-bit blending against the reference's float math (the original draws through GL into an 8-bit
+  frame too). Frame times (`ZRS_FRAME_TIMES=1`, headless, mean of 60 frames; "raster" waits for the GPU): 2560x1440
+  logic 0.7 ms + drawing 0.1-0.2 ms on the GPU (before: 181-212 ms; the CPU in bands: 30 ms, 16-18 ms with the
+  unchanged-frame skip); 1280x720 0.7 + 0.15 ms. A frame whose draw list, size and texture pixels did not change is
+  not drawn again. NOT run: the live window (the same renderer into the window's texture; the user tests it). The
+  in-game UI layer over the world (`rasterize_layer`, 1280x720, only when the draw list changes) is still the CPU
+  rasterizer. A white rectangle in a capture of the user's window was a capture artefact (the user saw none).
+- **Terms of Service on every launch.** `ISTermsOfServiceUI.OnGameStateEnter` leaves at once when
+  `getCore():getTermsOfServiceVersion() == 1`, and ACCEPT writes it with `saveOptions()`. The port never loaded
+  options.ini at boot, so the check always failed. With `init_display`: a copy of `profile/` (`termsOfServiceVersion=1`)
+  opens the menu directly (`tos_accepted_profile.png`); an empty cache dir shows the ToS (`tos_first_run.png`), ACCEPT
+  writes `termsOfServiceVersion=1`, and the next launch opens the menu (`tos_second_run.png`).
+
+## MainScreenState on Linux (2026-12-07)
+
+Ubuntu x86-64, JDK 25.0.5 probes, game build 25485521, `PZ_ROOT` = the Steam `projectzomboid` folder, repo outside it.
+`sh tools/oracle.sh <case>`: `msstate` 514, `msrender` 1274, `msstartup` 117, `msmain` 654, `tislogo` 1492, `menudraw`
+445, `menuinput` 137, `luagame` 340482 lines identical.
+- `msmain` now runs the ORIGINAL `MainScreenState.main` (its bytecode reloaded with the window, native and
+  outside-the-scratch-folder calls redirected to the probe). Corrects the earlier note that the argument loops were a
+  hand transcription in the probe. New: `LimitSizeFileOutputStream` (main's console.txt) at 1 KB over 11 writes.
+- `msrender` also runs the original `NinePatchTexture.render`/`renderPatch` (the four media/ui files, nearest and linear
+  filters, 5 rectangles, 3 colours; inner Texture/TextureID allocated by the probe). The port keeps only the inner
+  image's size, not its pixels: nothing draws a nine-patch on screen yet.
+- `UIManager.getBlack`/`setBlack` ported and passed to render's fade quad (`menudraw` and `luagame` unchanged). Not
+  oracle-checked beyond `msrender`'s fade arguments: the menu never sets fadeAlpha.
+- `msstartup` runs with `LC_ALL=C.UTF-8` (the Linux error reason is strerror in the process locale), so its Linux hash
+  does not depend on the system language. It prints the repo path (as `luagame` does): both Linux hashes hold for this
+  clone's location only. The `luagame` Linux hash was stale (from 2026-11-27, before the menu grew) and is refreshed.
+- Not ported from `main`, each with its reason: `Display.init`/`setIcon`, `RenderThread`, `GameWindow.InitGameThread`
+  (need a GL window; boot slice), `Bullet.init`/JAssImp (natives), DebugLog/LoggerManager setup and `ProxyPrintStream`
+  (the port has no Java console to tee), the asset managers. `ConnectToServerState`: multiplayer, out of scope. Bink:
+  decoded on Linux (`bink` case); on Windows the SDK tables' offsets in `bink64.dll` are UNKNOWN.
+
+## GameStateMachine and TermsOfServiceState (2026-12-07, Linux)
+
+`zombie::game_states::game_state_machine` ports GameStateMachine (render, update, forceNextState), StateAction and
+GameState's default methods; `terms_of_service_state` has all of TermsOfServiceState (enter, exit, update, render,
+fromLua0). `MenuSession` drives GameWindow.init's state list (loopToState 1) with that machine instead of its own code.
+`sh tools/oracle.sh gamestates` -> `OK   gamestates: 576 lines identical`: the ORIGINAL machine over scripted states
+(tests/gamestates_cases.txt: empty list, loop and loopToState, no loop, redirectState, forceNext from outside and from
+inside enter/update/exit/redirectState, yield/reenter, both IndexOutOfBoundsExceptions) and the ORIGINAL
+TermsOfServiceState inside it, its LuaEventManager.triggerEvent, UIManager.clearArrays/render and Core frame calls
+redirected to the probe (so what is compared is the order of those calls, not their effect).
+Not ported: Core.StartFrame, EndFrame, StartFrameUI and EndFrameUI themselves (GL passes, the offscreen UI buffer,
+imgui, blinkAlpha): `MenuSession` answers StartFrameUI with true and draws UIManager.render alone. MainScreenState in
+`MenuSession` runs its whole enter, update and exit (next section).
+Seen in the port only (headless `--menu --shot`, empty cache dir, 1280x720): the terms panel, and after `--click 609 506`
+the main menu, with the `STATE: exit` lines for the TISLogoState and the TermsOfServiceState on stdout.
+
+## MainScreenState in MenuSession, TISLogoState closed, LoadingQueueState (2026-12-07, Linux)
+
+`MenuSession` now runs `zombie::game_states::main_screen_state`'s enter (video effects off under 8 GiB, the PZ_Logo
+ScreenElement), update (the click debounce, the elements) and exit (the 250 ms fade, then the video dropped), and its
+render reads Core's `optionDoVideoEffects`. The methods are `msstate`'s; the wiring is not compared with the original:
+`cargo test -p zomboid-engine --test menu_session` (port only) enters, updates once and forces the exit; headless
+`--menu --preview --shot --click 609 506 --frames 40` shows the main menu (`screenshots/port_menu_full_enter.png`).
+Left out, with the reason:
+- `GameClient.client = false`: the port has no GameClient.
+- Music (`setMusicState`, `stopMusic`, `setMusicVolume`): SoundManager is the DummySoundManager, whose methods do nothing.
+- The memory size is `/proc/meminfo`'s MemTotal; on Windows std has no call for it, so video effects are left as they are
+  (what the original does when the MXBean throws).
+- exit's passes are 33 ms apart on a counted clock (no wall clock in the core) and are not presented by the host, so the
+  fade is not seen. Nothing in the menu leaves MainScreenState yet (UNKNOWN until Lua's `forceNextState` is wired).
+- The "LOADED UP A TOTAL OF n TEXTURES" line (Texture.totalTextureID is not kept) and `ServerBrowser.Release` (no Steam).
+- update's `DebugFileWatcher.update`, `ZomboidFileSystem.update` and `Core.CheckDelayResetLua`: not ported (file watching,
+  mod changes and a delayed Lua reset).
+
+TISLogoState: `exit` ported (ledger 8/8). `sh tools/oracle.sh tislogo` -> `OK   tislogo: 2275 lines identical`: besides the
+update runs, the ORIGINAL constructor, enter, render, renderAttribution, centerOnScreen, setBounds and exit with the
+texture, Core, SpriteRenderer, IndieGL and TextManager calls redirected to the probe, 6 screen sizes with all logos
+ready and with one not ready and one missing: each quad's corners and colour, the FMOD line's position and alpha, every
+LogoElement's bounds, UIManager.suspend. Not covered: the pixels (scaling filter, the FMOD line's glyphs).
+
+LoadingQueueState (the server's login queue; single player passes straight through): all methods in
+`zombie::game_states::loading_queue_state`. `sh tools/oracle.sh loadingqueue` -> `OK   loadingqueue: 267 lines
+identical`: the ORIGINAL class over tests/loadingqueue_cases.txt (single player, queued and let in, Escape, the joypad's A
+held at enter, a request that throws, a lost connection), its calls redirected to the probe and LoadingQueueUI replaced
+by a stand-in, so what is compared is the fields and the order of the calls, not their effect. Not ported, behind the
+`LoadingQueueHost` trait with no client implementation yet: GameClient, its connection, ConnectionManager, the joypad,
+LoadingQueueUI, `ActiveMods.renderUI`; `redirectState` answers which state to make (its GameLoadingState is below).
+`MenuSession` does not run this state: nothing in the port makes it yet.
+
+## Loading-host stubs ported: setMusicState, WorldMapImages.Reset, WorldMapVisited.Reset, ChunkMapFilenames.clear (2026-12-12)
+
+The client's GameLoadingState/LoadingQueueState host (`zombie/lua/loading_host.rs`) no longer prints "not ported" for these four:
+`SoundManager.setMusicState` (`audio/sound_manager.rs`: the `ParameterMusicState` state and its labels 0..4; an unknown name
+gives the Java `General.warn` text), `WorldMapImages.Reset` (`world_map/world_map_images.rs`: the `s_filenameToImages` cache is cleared),
+`WorldMapVisited.Reset` (`WorldMapVisited::reset`: destroy and drop the instance) and `ChunkMapFilenames.clear` (`chunk_map_filenames.rs`:
+dirFile, cacheDir and wxFolders emptied). PLACEHOLDER: the FMOD "MusicState" global parameter is only kept, nothing plays; (WorldMapImages
+now holds its pyramids: see "Spawn screen map drawn from the image pyramid"); ChunkMapFilenames' constructor listing, getFilename and getDir are still not ported (iso_chunk_load builds the paths).
+Proof: unit tests with expected values read from the Java (switch cases and State labels, the Reset/clear bodies) and the `gameloading`
+and `loadingqueue` oracle cases, whose host calls are unchanged.
+
+## GameLoadingState and its loading thread's control flow (2026-12-07, Linux)
+
+`zombie::game_states::game_loading_state` ports enter, update, redirectState, exit, SendDone, Done, render, doQuickTips,
+getNewQuickTip, loadQuickTipList, renderProgressIndicator and the loading thread's run and runInner (`run_loader`).
+`sh tools/oracle.sh gameloading` -> `OK   gameloading: 4033 lines identical`: the ORIGINAL class and ScreenFader over tests/gameloading_cases.txt (a new game, a saved one, last
+stand, tutorial, server, Multiplayer, noSave, a missing save directory, an empty save name, each failing call of enter,
+a client getting its id, the safehouse push, the asleep player, the error screens, the conversion lines, the three intro
+texts, click to skip with mouse and joypad, quick tips with scripted Rand draws, the walking figure; the thread: both
+asset waits, when it saves, a server, the three early stops, a client, a throw from each of 20 calls), one screen size
+(1280x720) and stand-in font heights and texture sizes. Every call out of the two classes is redirected to the probe, so
+what is compared is the fields, the statics, latestSave.ini and the order and arguments of the calls, not their effect.
+
+- Everything outside the state is the `GameLoadingHost` trait. Besides `pz-dump`'s, `MenuSession` implements it with
+  the world load stubbed (corrected 2026-12-07; see "The loading screen in the window client").
+- The thread ran on the probe's own thread (`Thread.run`), with `Object.wait` answered by `update`: no concurrency was
+  compared. `run_loader` blocks in the host's `wait_asset_lock`; `MenuSession` runs it on the game's thread.
+- NOT PORTED: making the IngameState (its port is below), the asset locks' monitors and InterruptedException, the Lua thread's `debugOwnerThread`.
+- UNKNOWN for the wiring: `Translator.getUI().keySet()` order (a Java HashMap's, which decides the tip a Rand draw
+  picks; the host must give the keys in that order), and the pixels of the loading screen.
+- UNKNOWN: the effects of what the thread calls (`IsoWorld.init` beyond its first files, `GameWindow.save`, ChatManager, Bullet's physics
+  meshes, the global object systems): all behind the host. `IsoWorld.init` does not run on the server, so no
+  `server_case` covers it whole.
+
+## IngameState's control flow (2026-12-07, Linux)
+
+`zombie::game_states::ingame_state` ports the whole class: the constructor, enter, exit, yield, reenter, redirectState,
+the display focus callbacks, update (updateInternal, UpdateStuff, TickMusicDirector, onTick, updateManagers), render
+(the world frames, the world text and the screen UI), the debug overheads and their point translations,
+debugFullyStreamedIn, createWorld, copyWorld, copyDirectory and countAllFiles.
+`sh tools/oracle.sh ingame` -> `OK   ingame: 3331 lines identical`: the ORIGINAL class and ScreenFader over
+tests/ingame_cases.txt (single player, client, server, split screen, Tutorial; the exit's fade, chunk release and every
+caught exception; Core.exiting, a lost server, a world tick that throws and copies the save to `<name>_crash` on real
+files, every debug editor by field and key; the frames with UI elements, sleeping players and the FPS graph; the debug
+overheads over made-up squares and buildings at screen 1280x720). Every call out of the two classes is redirected to the
+probe (data objects of the overheads and the enums run for real), so what is compared is the state's fields, the order
+and arguments of the calls and the copied files, not the calls' effect.
+
+- Everything outside the class is the `IngameHost` trait, which has no implementation but `pz-dump`'s: nothing in the
+  port makes this state yet. A call out is a string naming the Java member (`call("iso.IsoWorld.update")`), not a
+  typed method.
+- NOT PORTED: `debugTimes` (System.nanoTime values the class only writes); `DebugType` is not told apart in debugln.
+- UNKNOWN: the effects of everything called (`IsoWorld.update`/`render`, the managers, the resets and reloads of
+  `exit`); threads (`ObjectAmbientEmitters.update` on the fork-join pool is made in place); Windows paths in
+  createWorld/copyWorld; copying a directory that cannot be listed (the original throws a NullPointerException, the port
+  logs an IOException); pixels.
+
+## The loading screen in the window client (2026-12-07, Linux)
+
+`zomboid-client <root> --menu --loading` forces the LoadingQueueState, and `MenuSession` hosts it and the
+GameLoadingState in single player (`zombie::lua::loading_host`). Measured: `cargo test -p zomboid-engine --test
+menu_session` (queue, loading, the thread over the stubs, "click to skip" after the intro, the click) and the shots
+`screenshots/port_loading_f200.png` / `f2100.png` (the first intro line; "Click to Start"). No pixel comparison with the
+game.
+
+- Stubs, each printed once as `not ported: <member>`: everything that loads or saves the world (IsoWorld, physics,
+  chat, global objects, GameWindow.save), the sounds. (The walking figure is ported since 2026-12-13, see "The loading
+  screen's walking man".) Nothing of the world is loaded. The click does not make the IngameState: the session stays on the loading screen. (Corrected 2026-12-08:
+  after a load that read a player, i.e. Continue on a save, the click now hands over to the client's world scene,
+  see "From the loading screen to the world scene".)
+- The menu's "Continue" gets here (2026-12-07; section below). "Tutorial" still does not (`createWorld`,
+  `doTutorial`). (Corrected: this note said `ActiveMods` was not ported; it was, only not exposed to Lua.)
+- The loading thread runs on the game's thread. The intro advances per frame (the window host does not move
+  `fpsMultiplier`), so its speed follows the frame rate. (Corrected 2026-12-07: the load now runs the ported
+  `IsoWorld.init`, which reads the save Continue chose; see "IsoWorld.init: the load reads the save".)
+
+## The menu's "Continue" (2026-12-07, Linux)
+
+A click on "Continue" now reaches the loading screen: `cargo test -p zomboid-engine --test menu_session`
+(`clicking_continue_reaches_the_loading_screen`: a made-up Sandbox save, world version 249, no mods, player 1 alive).
+`zombie::lua::exposed_savefile` gives the Lua `getSaveInfo`, `getLastPlayedDate`, `checkSavePlayerExists`,
+`forceChangeState(LoadingQueueState.new())`, IsoWorld's game mode / world / map, `ActiveMods` and
+`MapGroups.createGroups`; `SandboxOptions.resetToDefault` / `toLua` too.
+`sh tools/oracle.sh saveinfo` -> `OK   saveinfo: 193 lines identical`: the ORIGINAL getSaveInfo and
+checkSavePlayerExists over tests/saveinfo_cases.txt (map_ver.bin whole, old, cut short and with bad lengths; mods.txt;
+players.db and vehicles.db alive, dead, nulls and not a database; map_p.bin; a missing save).
+
+- UNKNOWN: the other Lua members (`getLastPlayedDate`, IsoWorld's setters, `forceChangeState`, `createGroups`) have no
+  oracle of their own; the click was not compared with the game, and no save written by the game was tried.
+- Dates are UTC (the port's calendar): the original shows the player's time zone, so the oracle runs it in UTC.
+- (Until 2026-12-26, see "Mods" at the end.) NOT PORTED: a save with active mods stops at `createGroups` ("not ported"; the Lua state holds no ChooseGameInfo,
+  and `getModInfoByID` is missing); a dead or missing player goes to character creation, not tried.
+- `getMods()` / `getMapOrder()` gave Lua a copy of the list; since 2026-12-26 it is a live one (section "Mods").
+- The world is not loaded and nothing is written to the save (the loading host's `no_save`). (Corrected 2026-12-07:
+  the load now reads the save's first files, section below.)
+
+## IsoWorld.init: the load reads the save (2026-12-07, Windows 11)
+
+`zombie::iso::world_init` ports `IsoWorld.init` whole (single player, client and server branches) and
+`readWorldVersion`; every call out of the method is the `WorldInitHost` trait (a string naming the Java member, as
+IngameHost). `sh tools/oracle.sh worldinit` -> `OK   worldinit: 9159 lines identical`: `WorldInitProbe` runs the
+ORIGINAL `init` with every outgoing call redirected (java.lang.classfile, `PZMath` and `GameWindow.ReadString` real)
+over tests/worldinit_cases.txt (a new game, Continue with map_ver.bin / id_manager_data.bin / important_area_data.bin
+and a live player, map_ver.bin cut short, the version error, tutorial, the new-game player made from the Lua descriptor,
+a throwing WeatherFxMask, script and sprite-config errors, client checksum / spawn point / disconnect / network player,
+a dedicated server and its soft reset, map_t.bin's GMTM on a server, WorldGenParams not present). Compared: the order
+and arguments of the calls, the files read, IsoWorld's fields; not the calls' effect. Linux hash: UNKNOWN (not run).
+
+`MenuSession` hosts it (`zombie::lua::world_init_host`): Continue now reads `map_ver.bin` (Core.gameMap, the world
+version), `map_worldgen.bin` (`WorldGenParams.load`), `map_t.bin` (`GameTime.load`, if present), and builds the save
+map's meta grid (`IsoMetaGrid.CreateStep1` over every lot header, widened by the generator's cells, then `CreateStep2`).
+Measured: `cargo test -p zomboid-engine --test menu_session` (`clicking_continue_reaches_the_loading_screen`: version
+249, the map, the generator's cells, the grid bounds against the map folder's lot header names, buildings loaded).
+
+- A save the real game wrote (2026-12-07, `continue_reads_a_save_the_game_wrote`, over a copy of the first
+  `profile/Saves/Sandbox/<name>`; skipped without one): `map_sand.bin` goes through `SandboxOptions.load` into
+  `SandboxOptions.instance` and `SandboxVars` (`toLua`), and `SandboxOptions.save` gives back the game's file byte for
+  byte; the meta grid's alarm settings come from it (Alarm, AlarmDecay, and the power grid from GameTime's world age
+  against ElecShutModifier); `map_basements.bin` is merged into the grid (`Basements.beforeLoadMetaGrid` for a saved
+  world); `map_meta.bin` goes through `IsoMetaGrid.load`; `map_zone.bin` (5632 zones), the `metagrid` cell files
+  and `map_animals.bin` (121 animal zones) go through `IsoMetaGrid.load(name, loadZone / loadAnimalZones)` and
+  `loadCells` (added 2026-12-08); `LoadPlayerForInfo` reads player 1's row of `players.db`
+  (`PlayerDB.loadLocalPlayerInfo`, or `map_p.bin` when present), and IsoChunkMap.worldXa/Ya/Za and IsoWorld.worldX/Y
+  equal the floored position and chunk the test reads from `players.db` itself. The load then goes on through
+  `CellLoader.LoadCellBinaryChunk` (ported 2026-12-08, see "The first cell of a load" below; until then it stopped
+  there, as a new game did).
+  (Corrected: this note said the load stopped at `LoadPlayerForInfo` and that `map_sand.bin` and `map_meta.bin` were
+  not read; the sandbox defaults were a PLACEHOLDER until this change.)
+- Measured against the real game (2026-12-08, Windows 11, 2560x1440): the game run with the isolated profile
+  (`-cachedir=<repo>/profile`), Continue on a copy of that save (`profile/Saves/Sandbox/medida_2026-12-08`; the
+  original save untouched). Its `console.txt` between `SandboxOptions.load` and `OnLoadedMapZones`:
+  `duplicate RoomDef.metaID for room at 10707,9484,0` (Basements.mergeRoomsOntoMetaCell), the 4 `invalid room metaID`
+  lines of grid cell 25,33 (`#231`, `#327914`, `#327911`, `#655594`), `loading 5632 zones from map_zone.bin`,
+  `loading 121 zones from map_animals.bin`. The port gives the same 7 lines in the same order
+  (`continue_reads_a_save_the_game_wrote` checks them for that save). Before: the port did not print
+  mergeRoomsOntoMetaCell's two `DebugType.General.error` lines (duplicate id / meta id); they are ported now, and the
+  `basements` (5098 lines) and `mapmeta` (4953) oracles are still identical. (Corrected: this note said whether the
+  game logs the same 4 rooms was UNKNOWN.) `Max #ZONES on one chunk is 27` (`processZones`): ported 2026-12-22, the same number (`newworldstate`).
+- NOT PORTED (`SandboxOptions.applySettings`, `updateFromLua` and `handleOldZombiesFile1` were, until 2026-12-22, and so were a new
+  world's basements and `IsoMetaGrid.processZones`): `PlayerDB.importPlayersFromVehiclesDB` (an old `vehicles.db`),
+  applying the buildings of `player_buildings.bin` (`BuildingRoomsEditor.load`), the Lua world events, the parts of a chunk's data listed under "The first cell of a load"
+  below, the world generator's Voronoi values in `CreateStep1`. (Corrected 2026-12-08: this note listed the tile
+  definitions and all of the chunks' data as not ported.)
+- UNKNOWN: the debug scenario (`KahluaTable.rawget`) and `initWeatherFx` are answered false (`WorldStreamer.isBusy`
+  runs the ported streamer since 2026-12-08);
+  the poisonous-food strings of GameTime's CorePoisonous are not wired; the loader threads of CreateStep1 run in order
+  on one thread; the cells' id maps are not `compact()`ed after `IsoMetaGrid.load` (no observable effect here).
+- Seen on this PC (2026-12-07): the golden hashes of `msmain`, `msrender` and `tislogo` no longer match, while
+  `sh tools/oracle.sh` reports original and port identical for all three (654, 1274, 2275 lines): the output of both
+  sides changed on this machine. Cause UNKNOWN; the goldens were left as committed.
+
+## The first cell of a load: CellLoader.LoadCellBinaryChunk (2026-12-08, Windows 11)
+
+Ported literally: `CellLoader.LoadCellBinaryChunk(IsoSpriteManager, int, int)` (`cell_loader::load_cell_binary_chunk_cell`),
+`new IsoCell(256, 256)` (its four chunk maps), `IsoChunkMap`'s constructor, `CalcChunkWidth`, `setInitialPos`,
+`LoadChunk`, `setChunkDirect` (`iso_chunk_map.rs`, with the statics `SharedChunks`, `chunkStore`, `worldXa/Ya`,
+`chunkGridWidth`, `IsoChunk.nextLoadID`, `assignLoadID`, `IsoChunk.loadGridSquare` in `ChunkStatics`), and
+`WorldStreamer.addJob`, `isBusy`, the single-player `threadLoop` (jobQueue to jobList, the `ChunkComparator` sort,
+the pick from the end) and `DoChunkAlways` (`world_streamer.rs`). The calls out to a chunk's data go through the
+`ChunkLoadHost` trait.
+
+- Measured: `sh tools/oracle.sh cellload` -> `OK   cellload: 2898 lines identical`, and `cellload-edge` -> `946
+  lines identical`. `CellLoadProbe` runs the ORIGINAL classes from the jar (child-first class loader) with only the
+  chunk data calls redirected and logged (`IsoChunk.LoadChunk` answering true, `VehiclesDB2.loadChunk`,
+  `loadInWorldStreamerThread`, `setCache`, `updateBuildings`, the `OnPostMapLoad` event) and `Thread.sleep`,
+  `ChunkSaveWorker.Update`, `WorldReuserThread.run`, `PlayerDB`/`VehiclesDB2` updates made no-ops; then it runs the
+  private `threadLoop` until `isBusy` is false, and IsoWorld.init's `loadGridSquare.copyTo` + `setChunkDirect` pass.
+  Compared: the cell and its four chunk maps (player, ignore, world position, tile bounds, slot count), every job in
+  the streamer's order (chunk, load id, `disk` when the save has `map/<wx>/<wy>.bin` else `new`), every
+  `setChunkDirect` result, the filled slots of chunk map 0, `SharedChunks`, `nextLoadID`. Case `cellload`: the save
+  `2026-11-28_18-31-51`'s player (squares 8036,11561, chunk 1004,1445), `chunkGridWidth` 19 (a 1920x1080 screen):
+  361 chunks, all from the save, loaded from the last queued (1013,1454) back to the first, all 361 slots filled.
+  Case `cellload-edge`: squares 20,15990 (the map's south-west corner), width 13: 117 valid chunks, all brand new,
+  117 of 169 slots. The map bounds (cells 0,0 to 77,62) are arguments on both sides, from the lot header names.
+- Measured: `continue_reads_a_save_the_game_wrote` now goes through the ported load on the real save: the 13x13
+  window around the player (the session's 1280x720 screen gives `CalcChunkWidth` 13), each chunk once, all from the
+  save's files, every slot of chunk map 0 filled with its chunk and marked loaded.
+- ASSUMED (not measured): the World Streamer thread first looks at its queue after the main thread has queued every
+  job (it sleeps 140 ms while its list is empty; queueing 361 jobs takes far less). If it woke in the middle, the
+  original's load order would differ (the comparator gives every chunk the same score while `IsoPlayer.players` is
+  empty, so the order is the reverse of the queue's order at the time of the pick). The final slots do not depend on
+  the order; anything a chunk load draws from `Rand` would.
+- Ported since (2026-12-08, the sections "Chunk data on Continue", "Continue chunk data oracle" and "Item creation Rand
+  draws" at the end): the chunks' data (`IsoChunk.LoadChunk` -> `LoadOrCreate`: `LoadFromDiskOrBuffer` / `LoadBrandNew`
+  through `CellLoader`), `loadInWorldStreamerThread`, `setCache`, `updateBuildings` (both no-ops in 42.21.0),
+  `calculateZExtentsForChunkMap` and `VehiclesDB2.loadChunk`'s query and rows; the session hands the host the tile
+  definitions, item scripts, `WorldDictionary.bin` and its `Rand`. Proven by `chunkload` (the original `LoadChunk` +
+  `loadInWorldStreamerThread` over the 361 chunks of `cellload`: identical), `chunksave`, `itemcreate`, `zextents`,
+  `vehload`. (Corrected: this bullet listed all of them as NOT PORTED.)
+- NOT PORTED: in a chunk load, `WorldGenChunk.generateChunks` and `ZoneGenerator.genForaging` for brand-new chunks
+  (so `chunkload-edge`, 117 brand-new chunks, differs from its first line: trees and blending flags),
+  `IsoChunk.BackupBlam`, the `BaseVehicle` made from a vehicle row
+  (`vehicleLoaded` from `new BaseVehicle` on: the session reports it), the Lua `OnCreate` and `ItemConfigurator`;
+  outside it, the `OnPostMapLoad` Lua event, `doLoadGridsquare`, `ConnectMultitileObjects` over a non-empty object list (the new cell has none),
+  `WorldReuserThread`, `IsoChunk.resetForStore` (a job whose chunk lost its maps: an error), a client's
+  `LoadChunkForLater`, `processAllLoadGridSquare` (the per-frame path; the load takes the chunks with
+  `setChunkDirect` itself). `CalcChunkWidth`'s `World.ChunkMap.*` debug options are taken as false (debug-only).
+- UNKNOWN: the Linux hashes of `cellload` and `cellload-edge` (not run; the Linux save differs).
+
+## From the loading screen to the world scene (2026-12-08, Windows 11)
+
+When the loading screen is clicked through, the GameStateMachine leaves GameLoadingState (`GameLoadingState.exit`:
+its fade to black, `UIManager.init`, ...) and enters the IngameState its `redirectState` names
+(`zombie::lua::ingame_host`, over the port of IngameState's control flow in `game_states::ingame_state`). `MenuSession`
+then runs `IngameState.update` and `render` each frame on the world `IsoWorld.init` loaded (`WorldLoad`).
+`MenuSession::world_start` is still set when the load read a player (the save folder and the position from
+`players.db`): `zomboid-client --menu` then makes the world scene on that save (`zomboid-client <root> --save <save>
+--player <x> <y>`'s scene, built in the same process) and shows it in the menu's window, in the same event loop (a
+handler that holds the menu until the click, then the scene); each world frame also runs one session frame.
+(Corrected: until 2026-12-08 the IngameState was not made and the client ran itself again in a second process, the
+window closing and reopening.)
+
+What the host does for real: the cell's chunk maps and the chunks' `refs` (exit's), `IsoChunkMap.processAllLoadGridSquare`
+(each chunk polled from `loadGridSquare` through `setChunkDirect` on the players' maps), `LuaEventManager.triggerEvent`
+with its number arguments through the session's Lua (`OnGameStart`, `OnLoad`, `OnTickEvenPaused`, `OnTick`,
+`OnPostRender`, ...), `UIManager.render`, `Thread.sleep` (moves the session's `System.currentTimeMillis()` on, so
+GameLoadingState.exit's fade ends) and the ScreenFader quad. `UIManager.init` clears the UI list and sets
+`showPausedMessage`.
+Measured: `menu_session` (a new game: the click reaches the IngameState, the UI is cleared, renders draw no player's world;
+Continue on a save the game wrote: `processAllLoadGridSquare` drains `loadGridSquare`, 3 frames give 3 updates and
+player 0's `IsoWorld.render` each frame, the cell's map 0 still holds 169 chunks); the IngameState's own control flow
+was already proven by the `ingame` oracle (every call redirected).
+- PLACEHOLDER: `IsoPlayer.players[0]` is taken to exist when `LoadPlayerForInfo` read a player (the port makes no
+  IsoPlayer: `setInstance` and `setCameraCharacter` are only recorded). Every other read of the host answers as a local
+  single-player game with no debug mode and no option set (false, 0, "") and is named once in `Loading::not_ported`
+  (`flag <member>`, `int <member>`, ...).
+- PLACEHOLDER: the world scene still loads the save's chunks again on its own (zomboid-scene: `map/*.bin` through
+  `IsoChunk.LoadOrCreate`, the rest from the map); the chunks the World Streamer loaded are not drawn. The session's UI
+  (`UIManager.render`'s sprites) is not drawn over the world, and the window's input goes to the scene only.
+- NOT PORTED: what nearly all of IngameState's calls do (`IsoWorld.update`, the managers, `IsoChunk.doLoadGridsquare`,
+  `WorldReuserThread`, the rest of `UIManager.init`: SpeedControls, Clock, MoodlesUI, ...); `OnCreatePlayer`
+  (GameLoadingState.exit); the UI elements that follow the game world (`renderframetext`). A `map_p.bin` save gives no
+  world start (its position goes only to IsoChunkMap's statics).
+- Driven in a window (2026-12-08, Windows 11, the user's clicks, save `2026-11-28_18-31-51`): menu, Continue, the
+  loading screen's click, then the scene in the same window (over 1200 frames; one session frame under it 0.20 ms on
+  average; 12 distinct Lua errors or exceptions from the in-game events). Three fixes it took: the main thread's stack
+  (1 MiB on Windows by default, overflowed by the scene made inside the window handler: `zomboid-client/build.rs` reserves
+  64 MiB), the scene's first redraw (an adopted window gets none from the system), and the World Streamer snapshot of a
+  chunk holding an `IsoWorldInventoryObject` (its unnamed sprite now travels as such; the standalone `--save` scene
+  failed on it too).
+- Load time (2026-12-08, Windows 11, Kaspersky on, the game under `Program Files (x86)`): the scene took about 45 s to
+  make, as it does alone, and now about 13 s (the cell 8.8 s, the combat assets 0.8 s, the Lua inventory UI 3.4 s; the
+  `load timing:` log lines of `scene.rs`). Most of it was `ZomboidFileSystem.init`'s walk of the ~49k `media` entries,
+  which stat'ed each entry two or three times (Java's `File.isDirectory` per child, then `getRelativeFile`'s own check):
+  the port now takes each child's type from the directory listing and stats only what it did not list. Same results:
+  `oracle_hashes` (148 pass; `msmain`, `msrender`, `tislogo` fail as they did before), `menu_session` 4/4,
+  `lua_require_parity` IDENTICAL. Left: the WorldGen runtime (~3 s) is built twice, by the scene and by the streamer,
+  and the scene reads the save the menu session already loaded.
+  UPDATE 2026-12-09: with the async World Streamer (no `--persist-worldgen`) the render-side scene is a mirror the
+  worker's first snapshot replaces, so it now makes WorldGen only when a chunk of its window must be generated
+  (`scene::load_streaming_mirror`). Save `2026-11-28_18-31-51` at the player (81 of 81 chunks in the save, `RUST_LOG=info`):
+  one `WorldGen runtime` (3.47 s, in the worker) instead of two; the scene's load 6.43 s instead of 9.36 s; the window
+  still opens after the worker (9.44 s, the snapshot waited 3.16 s), so the time to the first frame did not change;
+  memory 2.08 GB instead of 2.32 GB. Frames 30-43 of the same `--hold-keys S --capture-frames` run are byte-identical
+  to the earlier capture (later ones differ by the walk's frame timing). Without a save both loaders still make it
+  (every chunk generated).
+  UPDATE 2026-12-09 (second step): the mirror now reads no chunk at all and takes them, with the atlas, from the worker's
+  first snapshot right after `IsoWorld.init` (`accept_initial_snapshot` in the client). Same save and position: the
+  scene logs `0 chunks read`, the chunks are read once (81 of 81, in the worker), one `WorldGen runtime` (2.51 s), the
+  worker is ready in 8.14 s and the scene in 8.27 s (it was 9.44 s + the snapshot), so the first frame comes about
+  1.2 s earlier. Frames 30-45 of the `--hold-keys S --capture-frames 30 20` run are byte-identical to the earlier
+  capture (46, 48, 49 differ by the walk's frame timing, as between two earlier runs). Without a save the mirror no
+  longer generates either: only the worker makes WorldGen.
+  UPDATE 2026-12-09 (third step): from the menu (`--menu`), the scene and the World Streamer take the menu session's
+  IsoWorld.metaGrid (`MenuSession::world_for_scene`, `scene::MenuWorld`) instead of running CreateStep1/2, the basements
+  and the building keys again; the scene on the menu's thread also takes its ScriptManager (the worker loads its own:
+  ScriptManager's Translator is `Rc`). A new world (no `map_basements.bin`) still makes its own. Measured by
+  `cargo test --release -p zomboid-scene --test menu_world -- --ignored` (save `2026-11-28_18-31-51` copied, Continue,
+  the loading screen and its click run headless, then the same scene loaded both ways): the same squares with the same
+  objects and the same building keys; the menu's grid holds the flags of all 57545 unambiguous rooms of `map_meta.bin`
+  (read by the test byte by byte), where the scene's own grid had `lightsActive` wrong in 21220 of them (drawn with
+  `Random(1)`, the save's flags never read: CORRECTED). One scene load 5.57-6.71 s over the menu's grid, 7.39-7.96 s on
+  its own (order swapped between runs; disk cache). NOT VERIFIED in the window: the port's menu in `profile` stops at
+  its copy of the Terms of Service dialog, which the agent does not accept. Left: the chunks the menu's World Streamer
+  already loaded are read again; the menu session's Lua (the inventory UI boots its own, about 5 s).
+- The session's UI over the world (2026-12-09): IngameState.render draws `IsoWorld.render` then `UIManager.render`;
+  the window client now composites the session's draw list of each frame over the scene, after the world and the
+  client's own HUD (`session_ui.rs`), rasterized as a premultiplied layer (`ui_raster::rasterize_layer`; unit test:
+  the layer over an image equals the frame drawn on that image, within 1.5 per channel) only when the list changed.
+  Driven in the window (the user's clicks, save `2026-11-28_18-31-51`, `--capture-frames 60 5`): the session draws 40
+  sprites, the version line `42.21.0 4a0e9546ec pzBullet(1.0.0.28)` at the bottom right, over the scene. That is all
+  of its UI for now: the HUD (moodles, sidebar, clock, hotbar) is made by `OnCreatePlayer`, NOT PORTED (no IsoPlayer).
+  Not compared with the real game's pixels; the per-frame cost after the change-only rasterization is not measured.
+- players[0] and OnCreatePlayer (2026-12-09): the session answers `SystemDisabler.doPlayerCreation` (true, its
+  initialiser) and `IsoCell.LoadPlayer` with PlayerDB.loadLocalPlayer(1): the row's data through `IsoPlayer::load`
+  (the `save` oracle's reader) with the session's item factory, dictionary and sandbox, kept as `WorldLoad.player0`;
+  the Lua sees it as IsoPlayer.players[0] / IsoPlayer.instance. Test (`menu_session`
+  `continue_reads_a_save_the_game_wrote`, save `2026-11-28_18-31-51`): position and name equal the row's own columns
+  (Eleanor Branson, 8036.52, 11561.73, 0), and the load logs nothing new. A dead row's health and `map_p.bin` are NOT
+  PORTED; IsoWorldInit's own `players[0]` stays the probe's view (its LoadPlayer is a redirected call).
+  GameLoadingState.exit now fires `OnCreatePlayer(0, players[0])`. `getSpecificPlayer`, `getPlayer`,
+  `getNumActivePlayers` (IsoPlayer.numPlayers, 1) and `Core.isDedicated` (false) are ported, and `zombie.characters.IsoPlayer`
+  (with java.lang.Short and IsoPlayer[]) is spliced into the exposed table from a Windows luaexpose measurement of the
+  same day. Measured headless: the four OnCreatePlayer handlers now stop at IsoPlayer methods (`getPlayerNum` in
+  ISPlayerDataObject/createUI, `getJoypadBind` in createInventoryInterface) and `Core.getGameMode`; OnGameStart, OnLoad
+  and OnTick at `isDead`, `getPrimaryHandItem`, `isInventive`, `getIndex`, `getVehicle`: the IsoPlayer object's
+  methods are NOT PORTED yet, so the HUD is still not made. Lua parity unchanged (22 kinds identical); engine tests
+  pass except the three goldens already noted (msmain, msrender, tislogo; `sh tools/oracle.sh tislogo` identical).
+  Then (same day) the IsoPlayer Lua object (`lua/exposed_player.rs`, the loaded IsoPlayer plus `playerIndex` 0,
+  `health` 1.0 and `joypadBind` -1, their initialisers) answers getIndex/getPlayerNum, getJoypadBind, isDead,
+  isInventive, getPrimaryHandItem, getVehicle, getX/getY/getZ, isLocalPlayer, getCharacterActions (an empty
+  java.util.Stack, spliced at 185 from the same luaexpose measurement), getPerkLevel (the first perkList entry of the
+  perk) and getCurrentState (null: PLACEHOLDER, the session runs no IsoPlayer.update yet); the globals
+  getPlayerScreenLeft/Top/Width/Height (IsoCamera.getScreen*, numPlayers 1, Core 1280x720), getMouseX/getMouseY
+  (Mouse.getXA/getYA outside the live UI) and `Core.getGameMode`. Measured headless: OnLoad (XpUpdate) runs through;
+  OnCreatePlayer stops at `getCurrentSquare` (ISSearchManager) and `getInventory` (createInventoryInterface), OnTick at
+  `screenToIsoX`, OnGameStart at unexposed classes. Lua parity unchanged; the oracle-hash cases this run touched
+  (luagame, menudraw, menuinput, mods, sounds, choosegameinfo) equal their goldens when run with fresh scratch folders
+  (the usual ones were left undeletable by an interrupted test run, which makes those tests fail until they are freed).
+  Next round: IsoWorld.init's player block now runs on a Continue (`IsoPlayer.getInstance` answers the loaded
+  players[0]), so `setCurrentSquareFromPosition` sets `current` from IsoCell.getGridSquare over chunk map 0
+  (`IsoChunkMap::cell_grid_square`, getGridSquareDirect), falling to lower levels down to 0 as the original does;
+  getCurrentSquare/getSquare return that square's Lua object (one per square) and getInventory the player's
+  ItemContainer object. Measured headless: OnCreatePlayer now stops at `getCell` (ISSearchManager) and
+  `ItemContainer.getCapacityWeight` (ISInventoryPage.loadWeight). Engine tests pass except the three known goldens.
+  Then: IsoObject.getCell / IsoCell.getInstance answer the cell's Lua object (zombie.iso.IsoCell spliced at 186, with
+  IsoCell$PerPlayerRender[] at 187, from the same luaexpose measurement; set when CellLoader makes the cell), and the
+  player's ItemContainer.getCapacityWeight is IsoGameCharacter.getInventoryWeight (worn/hand items through
+  getEquippedWeight with ZomboidGlobals.EquippedOrWornEncumbranceMultiplier, the key ring fake-equipped through
+  InventoryContainer.getEquippedWeight, the rest getUnequippedWeight; Food/HandWeapon weights, ammo, fluid and hotbar
+  weights NOT PORTED). The weight VALUE is UNKNOWN against the original (no oracle yet: the save's inventory is six
+  worn clothes, Base.IDcard and Base.KeyRing). Measured headless: OnCreatePlayer now stops at `getTimestampMs`
+  (ISSearchManager.new:1314, ported only with a live viewport) and `ItemContainer.new` (ISInventoryPage
+  GetFloorContainer:1531). This last round was committed WITHOUT running the tests (the user paused the work).
+  Tested on Linux 2026-12-09 (a save the real game wrote there, `Saves/Apocalypse/2026-12-09_09-47-12` copied to
+  `Saves/Sandbox` for the test): engine tests and menu_session pass, Lua parity IDENTICAL. The run also found `mods`
+  failing on Linux: getRelativeFile's folder slash follows `isDirectory` of the LOWER-CASED path (missing for a
+  mixed-case folder on a case-sensitive disk); fixed, `mods` 1586, `choosegameinfo` 588, `fonts` identical.
+  Then: `getTimestampMs`/`getTimestamp` read the session's clock (System.currentTimeMillis of the port) outside the
+  live UI too (no oracle for the value). `getSearchMode` and zombie.iso.SearchMode (+ PlayerSearchMode,
+  SearchModeFloat; spliced at 188-190 from the luaexpose measurement) are ported: `sh tools/oracle.sh searchmode`
+  (SearchModeProbe: enable, fade in/out through update with GameTime.setMultiplier, override, the floats' setters,
+  equalise, reset) 882 lines identical on Linux. The PlayerSearchMode.getShader* methods (isPlayerExterior) are NOT
+  PORTED. Measured headless: OnCreatePlayer now stops at `IsoPlayer.isAiming` (ISSearchManager.updateVisionBonuses:1164)
+  and `ItemContainer.new`; OnGameStart and OnTick as before; the session still draws 40 sprites.
+  Then: IsoPlayer.isAiming (the throw timer `attackAnimThrowTimer`, set to System.currentTimeMillis at construction,
+  else IsoGameCharacter.isAiming; the hostile-animation flags and `isAiming` stay false since the session runs no
+  IsoPlayer.update) and isSneaking (`sneaking` from IsoGameCharacter.load). Both values UNKNOWN against the original (no
+  oracle; for a just-loaded player the code gives false and the saved flag). Measured headless: OnCreatePlayer now
+  stops at `IsoPlayer.getStats` (ISSearchManager.getPanicPenalty:1803) and `ItemContainer.new`.
+  Then: IsoGameCharacter.getStats answers the player's one Stats object (the loaded IsoGameCharacter.stats) with
+  get/set/add/remove/reset (CharacterStat.clamp), isAtMinimum/isAtMaximum/isAboveMinimum, getNicotineStress, the zombie
+  counts, endurance and tripping accessors; zombie.characters.Stats, CharacterStat and CharacterStat[] spliced at
+  191-193 from the luaexpose measurement (CharacterStat.PANIC and the rest: registry constants), with CharacterStat's
+  getId/getMinimumValue/getMaximumValue/getDefaultValue/clamp/isAtMinimum/isAtMaximum. Tested in menu_session on the
+  real save (one object, the save's temperature in 20..40, set clamps Panic to 100, reset gives 0); no oracle diff for
+  the saved values beyond Stats.load. Measured headless: OnCreatePlayer now stops at `IsoGridSquare.getLightLevel`
+  (forageSystem.getLightLevelPenalty:1889) and `ItemContainer.new`.
+  Then: `ItemContainer.new("floor", nil, nil)` (the inventory page's floor container: id -1, capacity 50, the type;
+  a fridge type, a square or a parent NOT PORTED), setExplored/isExplored/getType/getCapacity/getEffectiveCapacity/
+  getMaxWeight on it and on the player's inventory (getMaxWeight there is the character's maxWeight, the field's 8:
+  BodyDamage.Update's recomputation NOT PORTED; the Organized/Disorganized trait scaling NOT PORTED), and
+  triggerEvent with 1 to 4 parameters (triggerEventGarbage). Tested in menu_session on the real save. Measured headless:
+  OnCreatePlayer's inventory page now stops at `ItemContainer.getItems` (refreshBackpacks:1569: the items as Lua
+  objects, getCategory/isEquipped/hasTag).
+  Then: `ItemContainer.getItems` of the player's inventory (one ArrayList of the loaded items; a Lua-made container's
+  NOT PORTED), each item a Lua object of the class Item.InstanceItem makes for its ItemType (a KEY_RING type has no
+  branch there: NOT PORTED) with getFullType/getType/getID/getCategory (each class's own) /isItemType/hasTag(ItemTag),
+  IsoGameCharacter.isEquipped (worn or in a hand), InventoryContainer.getInventory (the bag's one inner container:
+  getCapacity `min(capacity, 50)`, getMaxWeight = getCapacity), and getEffectiveCapacity's Organized/Disorganized
+  scaling. zombie.scripting.objects.ItemType (194) and InventoryItem with its 15 item classes (195-210) spliced from
+  the luaexpose measurement (superclass chain not reproduced, as for every class there). Tested in menu_session on the
+  real save (5 worn clothes, an ID card, a key ring). Measured headless: the inventory page now stops at
+  `InventoryContainer.getTex` (refreshBackpacks:1574, the key ring's button: the item's texture, then getName).
+  Then: InventoryItem.getTex/getTexture (`Texture.trygetTexture("Item_" + icon)`, else Question_On.png; clothing's
+  tinted name and an IconsForTexture choice NOT PORTED), getName() (the saved name, else the script's translated
+  display name, with the Broken/Worn prefix through IGUI_ClothingNaming; fluid, remote, vehicle part, blood,
+  sharpness, empty drainable/weapon part and activated cases NOT PORTED) and getVisual/getClothingItem (null for an
+  item without a ClothingItem and in no hand). Tested in menu_session on the real save: the key ring's name is the
+  one the game saved ("Porta-chaves <character>", the game ran in Portuguese), its texture getTexture's Item_KeyRing.
+  Measured headless: the inventory page's whole on-character branch of refreshBackpacks now runs; it stops at
+  `IsoPlayer.getWornItems` (refreshContainer:2055).
+  Then: IsoGameCharacter.getWornItems (one WornItems object: size/isEmpty/get, WornItem.getItem the same item object
+  getItems lists, as the pane keys a table by them; zombie.characters.WornItems.WornItems/WornItem spliced from the
+  luaexpose measurement), getPrimaryHandItem/getSecondaryHandItem (`leftHandItem`/`rightHandItem` as item objects),
+  InventoryItem.isHidden/IsFood/getDisplayCategory/getUnequippedWeight, getName(IsoPlayer) and Clothing.getName
+  (Dirty/Bloody/Soaked/Wet/Broken/Worn from the loaded fields), ItemContainer.contains(item) (own list only),
+  setDrawDirty/isDrawDirty, getContainingItem and getItemsFromCategory (the player's inventory; a bag's NOT PORTED).
+  Tested in menu_session on the real save. Measured headless: refreshContainer now runs whole; the page stops in
+  updateItemCount at `getItemsFromCategory` of the key ring's inner container (countItemsRecursive:648): the items
+  inside a bag have no Lua objects yet.
+  Then: item objects carry a path (inventory index, then the index inside each bag), so a bag's inner container has
+  its own getItems list (one per container, kept per path), getItemsFromCategory, contains and getContainingItem; the
+  path walk is unit-tested on a bag inside a bag (the save's key ring is empty, so the real save does not exercise
+  nested items). Tested in menu_session: luautils.countItemsRecursive over the inventory gives its items plus the
+  ring's. Measured headless: the character's inventory page (ISInventoryPage, onCharacter) is now built whole; the
+  loot page stops in refreshBackpacks' floor branch at `ItemContainer.removeItemsFromProcessItems`
+  (refreshBackpacks:1638), which goes on to read the world squares around the player.
+  Then: ItemContainer.removeItemsFromProcessItems and clear (a Lua-made container; on an empty one the processItems
+  removal does nothing; a loaded container's NOT PORTED), IsoObject.getDir (the IsoDirections constant of the loaded
+  `dir`, the same object `IsoDirections.N` etc. are, so the page's `==` holds) and the global getCell (the
+  currentCell object). Tested in menu_session. Measured headless: the loot page stops at
+  `IsoCell.getGridSquare` (refreshBackpacks:1661). The loaded cell lives only in the world-load host, so the Lua
+  squares (one object per square, the player's current square among them), canReachTo and the square's object
+  lists are the next front.
+  Then (commit dbcb27a, made without re-running the checks after the last formatting edits; see "Where the HUD
+  port stopped" below): the world squares in Lua. The loaded cell and chunks moved into `WorldLoad::grid`
+  (`Rc<RefCell<WorldGrid>>`) and the chunk tables into `WorldLoad::chunk_tables` (`SharedTables`), both shared with
+  the Lua state (`State::world_grid`, `world_tables`, set where `iso_cell` is); `IngameHost::chunk_refs` returns a
+  `RefMut` (the `ingame` oracle case still reports 3331 identical lines after the change). Ported:
+  IsoCell.getGridSquare (one GridSquareObject per square, cached in `State::squares`, the player's current square
+  among them), IsoGridSquare.canReachTo (the existing `IsoGridSquare::can_reach_to`), getObjects (one list per
+  square, each object a `MapObjectObject` of its own class; the 22 IsoObject classes spliced from the luaexpose
+  measurement), getWorldObjects / getStaticMovingObjects (empty; a square with some NOT PORTED),
+  getVehicleContainer (nil; a loaded vehicle row in the chunks around NOT PORTED), IsoObject.getContainerCount
+  (the saved containers), ItemContainer.isLockedToCharacter (false), getOutermostContainer, getVehiclePart (nil),
+  getParent, isEmpty, isEmptyOrUnwanted (empty only), getItems of an empty Lua-made container. Measured headless:
+  refreshBackpacks runs whole on both pages (the save's 3x3 squares around the player, 10911,10037,0, hold no
+  container, floor item or corpse); OnCreatePlayer now stops at `UIManager.setPlayerInventory`
+  (createInventoryInterface:60). menu_session ("squares from Lua", "inventory pages from Lua") and the whole engine
+  suite passed before the last formatting edits; rustfmt, clippy, the tests and the `ingame` oracle were not re-run
+  after them.
+
+### A new game from the menu: its save files and its player (2026-12-19)
+
+Found by the user's run (`--menu`, Solo → new Apocalypse game, then Continue on it): Continue did nothing, the world had
+no lighting and ESC / the Lua HUD had no player. Three gaps of the port's new game, fixed:
+- Continue: the new save had no `mods.txt`, so `MainScreen.checkSaveFile` failed in `getMissingMods` (`saveInfo.activeMods`
+  nil: "attempted index: getMods of non-table: null", reproduced headless on a copy of the save). `GameLoadingState.exit`'s
+  `ActiveModsFile.write(getFileNameInCurrentSave("mods.txt"), ActiveMods.getById("currentGame"))` and
+  `ActiveMods.setLoadedMods` are now done by the session host (`loading_host.rs`); `checkMissingMods`/`checkMissingMaps`
+  stay no-ops (PLACEHOLDER, right for the vanilla game).
+- Lighting: the client's world clock needs `map_t.bin` and `map_sand.bin` (its day length); the new game wrote no
+  `map_sand.bin`, so no clock, no climate, no light. `new_game_save::write_initial` now writes it after `map_ver.bin`, as
+  `GameWindow.save` does, from `SandboxOptions.instance.save` of the session (`WorldStart::sandbox_bin`).
+- The player: IsoWorld.init's `new IsoPlayer(currentCell, getLuaPlayerDesc(), sq.getX(), sq.getY(), sq.getZ())`,
+  `players[0] = player`, `setInstance` are now answered by the session host (`world_init_host.rs`), so OnCreatePlayer gets
+  a player. PLACEHOLDER: the spawn square is taken as present (the session's cell does not stream there yet) and the new
+  player's visual is left default (the client's simulated player is dressed; `session_player.rs` copies its state).
+Not re-measured against the original: whether ESC and the HUD now work in the window (the user tests next). Oracles after
+the change: ingame 3324, menuload 3774, gameloading 4052, worldinit 9222 lines identical; `menu_session` 8/8.
+
+### Continue on a port-made save: the clothes (2026-12-20, Windows)
+
+- The window closed on Continue with `unsupported body damage color choice Skirt_Long`. The new-game writer put the worn clothes
+  in `HumanVisual.bodyVisuals` (in the original: wounds, bandages, stubble) and the outfit compositor refused a body visual with a
+  colour of its own. New games now write that list empty (`addBodyVisualFromItemType`, the menu's stubble, is NOT PORTED); the
+  clothes are saved as worn inventory items on exit.
+- `zombie_outfit_visual::body_visual` applies tint and hue as `ModelInstanceTextureCreator.addClothingItem` does. A body visual with
+  a model is NOT PORTED: it is left out with a warning. Saves already made lose the misfiled entries (no module in the item type)
+  when read.
+- Checked: `--continue-trace` now builds the scene's player and fails on any clothing left out. It reproduced the crash on a copy of the
+  save; after the fix three port-made saves and `--new-game-trace` pass, all with worn=5. The window itself: UNKNOWN.
+- UNKNOWN: a new game whose client dies before the controlled exit has no worn items in `players.db`.
+- `IsoGridSquare.getLightLevel` (foraging overlay, OnCreatePlayer) is a PLACEHOLDER 1: the session has no square lighting yet.
+
+### The HUD and the pause menu in the window (2026-12-20, Windows)
+
+From the user's run of a new game at 2560x1440 (HUD twice as large and cut, upstream HUD under it, ESC closing the client):
+
+- The session lays its UI out at Core's size, but the world's UI layer was a fixed 1280x720 crop stretched to the window (mouse
+  included). It is now drawn at Core's size, on the menu window's device (the CPU reference drew it before).
+- Windows open on a first game: `profile/Lua/layout.ini`, written by the real game at 2560x1440, has charinfowindow at 300,100
+  `visible=true`, inventory0 at 427,0 853x480 and loot0 at 1280,0: the places the port's session gives them.
+- ESC: the client's development shortcut (save and close) took it. In a game from the menu it is now only the session's. Ported for
+  ToggleEscapeMenu: `IsoCell.getDrag`/`setDrag`; `GameSounds` is exposed (from the luaexpose measurement) with
+  `fix3DListenerPosition` only (PLACEHOLDER: the client's listener does not move). `Core.quit` in a game is PLACEHOLDER: it saves and
+  closes the client (the return to the main menu is NOT PORTED). Test: `menu_session`'s `escape_opens_and_closes_the_pause_menu`.
+- `IsoPlayer.isPlayerMoving`, `IsoGameCharacter.isRunning`/`isSprinting` follow the simulated player: OnCreatePlayer had stopped in
+  forageSystem on the first one.
+- `zomboid_content::sandbox` refused world version 253, so a port-made save had no day length, no world clock and no lighting: fixed
+  (same layout as 249; DayLength 28-30 from the 42.23 Java). The start date now follows `SandboxOptions.applySettings` and
+  `GameTime.init` (1993-07-09 09:00 by default; it was the class's 2012-08-23). The helicopter's draws are NOT PORTED (0).
+- A save without `recorded_media.bin` loads its player (RecordedMedia.load's empty list). Writing the file is NOT PORTED.
+- The upstream HUD is neither drawn nor clicked when the session's HUD runs; LiveHud still carries sounds and the speed. No moodle
+  icons until MoodlesUI is ported.
+- Checked: `--new-game-trace` (new game, save, Continue: same character, clothing=5 worn=5); ingame 3324, menuload 3774, gameloading
+  4052, worldinit 9222, luaclient 146691, menudraw 463, menuinput 155 lines identical. The window itself: UNKNOWN (not looked at yet).
+- Still failing in game: `screenToIsoX` (an OnTick handler).
+
+### The real HUD from OnCreatePlayer (2026-12-19, branch `feat/menus-hud`)
+
+Goal of the slice: menus and HUD only from the ported Java and the installed Lua, the upstream imitation removed after.
+Measured with the headless scratch `ocp_scratch` on a copy of `profile/Saves/Sandbox/2026-11-28_18-31-51` (1280x720,
+loading screen clicked through, 60 in-game frames): before this slice OnCreatePlayer stopped at `IsoPlayer.isFemale`
+and the session drew 98 sprites; now OnCreatePlayer runs to its end, OnLoad has no error, and the frame queues 1909
+sprites (character window, health panel, equipped-item sidebar, hotbar, inventory and loot pages, vehicle dashboard,
+designation-zone panel, survival guide window, speed buttons). No pixel or sprite oracle covers this yet: UNKNOWN
+against the original (see "not done" below).
+
+- PORTED, literal (commits d010555, 0c2a3c3, e263966, 688c500, bcdfcaa and the SpeedControls commit after them):
+  `zombie.ui.NewWindow`, `NewHealthPanel`, `UI_BodyPart`, `HUDButton` (render, onMouseDown/Move/MoveOutside/Up),
+  `RadialMenu`, `VehicleGauge`, `SpeedControls` and `SpeedControls.SCButton` (constructor, ButtonClicked,
+  SetCorrectIconStates, SetCurrentGameSpeed, stepForward, render, update, mouse), `UIManager.init`'s SpeedControls
+  and `UIManager.resize`'s SpeedControls placement (below the host's Clock); `characters.Safety`;
+  `core.SurvivalGuideEntry` (the 96 registered entries in registration order, getText with getKeyName);
+  `iso.areas.DesignationZoneAnimal.getAllZones`; the Lua-facing getters the HUD reads on BodyDamage, BodyPart,
+  BodyPartType, IsoPlayer (getBodyDamage, getSafety, getModData, is*HandItem, hasTrait, isAsleep, the designation
+  zone and offSetX/YUI fields), WornItems, InventoryItem attachments, SandboxOptions, PZMath, Color.interp, Core.
+- PLACEHOLDER (labelled in the code): object identity of `getBodyParts`, `getAttachmentsProvided`,
+  `SurvivalGuideEntry.getAll`/`getKeys` (a new list per call); `RadialMenu.getSliceIndexFromJoypad` -1 (no joypad);
+  the HUDButton activate sound is not played (the session's sound manager is the dummy one); `getModData` is read from
+  the save and not written back.
+- NOT PORTED (each errors or is absent when reached): MoodlesUI, ObjectTooltip, UIDebugConsole and the
+  ActionProgressBars of `UIManager.init` (the Clock is still drawn by the host after the UI list, not inside it);
+  `PlayerCamera` and so `screenToIsoX/Y`, `isoToScreenX/Y` (DiggingUtil's OnTick fails each tick);
+  `IsoGridSquare.getLightLevel` (left to the lighting work);
+  `Safety.isToggleAllowed`/`toggleSafety`; the MP-only paths (getServerOptions, admin button).
+- UNKNOWN: MoodlesUI keeps its rows in a `HashMap<MoodleType, ...>` and MoodleType has no `hashCode`, so the original's
+  moodle order on screen follows identity hashes and may differ between JVM runs; a port must pick an order and an
+  oracle must compare the set, not the order.
+- Not done, and why: the upstream HUD (`zomboid-ui`, `hud_bridge`/LiveHud, `zomboid-game`, `inventory_panel`,
+  `desktop_inventory`, `lua_inventory`, `lua_ui_renderer`, engine `ui_runtime`) is NOT removed. The real HUD above
+  runs in the menu session, whose IsoPlayer is the saved player, while the client simulates a separate DesktopPlayer:
+  the session's moodles, health and inventory do not follow play, and LiveHud also carries the gameplay sounds and
+  the game speed the client reads. Removing it now leaves the game without a live HUD; it needs the session's player
+  and the simulated player to be one object first. No HUD oracle case exists yet either (a Java probe that runs
+  OnCreatePlayer headless and prints UIManager's sprite list).
+- One IsoPlayer (2026-12-19, after the SpeedControls commit): the client's simulated player (`LocalPlayer`, the port
+  of IsoPlayer.update) owns the character's state, and the menu session's `players[0]` takes it over once per frame
+  before the session's UIManager.update and render (`lua::session_player`: Stats, BodyDamage, CharacterTraits, Xp,
+  Moodles, position, direction, asleep, sneaking; the current square from the new position through the
+  setCurrentSquareFromPosition search, now one function shared with the load). The world scene publishes the state
+  after its update (`session_ui::set_player`), the menu session applies it before its frame, so the UI reads the
+  player its last update left, as in the original's frame. Tested: `menu_session`'s
+  `the_session_player_follows_the_simulated_player` (real save: after the sync the Lua reads the new getX/getY, the
+  current square's getX/getY/getZ, getOverallBodyHealth 42 and ENDURANCE 0.25), 8/8 pass; `ingame` 3324 and
+  `menuload` 3774 lines identical after the shared search. Not run in the window yet (no interactive check).
+  NOT PORTED: a Lua write to one of those fields is replaced by the simulated player's value next frame (the
+  simulation does not read the session's object back); the inventory is still two models (the session's
+  ItemContainer from the save, the simulation's PlayerInventory), so the Lua inventory pages show the saved items;
+  the current square is null once the player walks out of the chunks the session loaded (the session's cell does not
+  stream). The upstream HUD stays until MoodlesUI is ported and the inventory is one model.
+- Checked 2026-12-19 in the worktree after the SpeedControls commit (Windows 11): `sh tools/oracle.sh` menudraw 463,
+  menuinput 155, menuload 3774, xui 98089, clock 283, luaclient 146691 lines identical; luaexpose re-measured;
+  `cargo check -p zomboid-client` clean. luagame differs in 9 `BootstrapConnectPopup` layout values by one ULP
+  (`d4078c00000000000` against `...001`) and in the worktree's own path (the golden holds for the main folder only):
+  the original itself printed `...001` in the main checkout's run at 12:45 and `...000` in this one, while the port
+  prints `...001` in both, so the flip is the original's run-to-run variation, not this branch (cause UNKNOWN).
+  menuscreens and menucharacter were not run: their scripts and golden are being fixed for 42.23 in the main session.
+
+### Where the HUD port stopped (2026-12-09)
+
+Goal: 100% of the menus, HUD and UI. Method: run the headless measurement, port the blocker the real Lua hits,
+test it on the real save in `crates/zomboid-engine/tests/menu_session.rs`, record it here, commit.
+
+- Measure: `cargo test -q --release -p zomboid-scene --test ocp_scratch -- --ignored --nocapture` (untracked
+  scratch `crates/zomboid-scene/tests/ocp_scratch.rs`, never committed); the 3rd `OnCreatePlayer` line printed is the inventory pages' blocker.
+- dbcb27a checked 2026-12-09 (Windows 11): rustfmt on its new lines (one test line fixed; the 22 spliced
+  `exposed_table.rs` entries keep the generated table's one-line style, like its 187 older ones), clippy with no
+  warning on its lines, `cargo test -q --release -p zomboid-engine --no-fail-fast` (309 library tests pass;
+  `oracle_hashes` fails only the known msmain/msrender/tislogo hashes and the five cases whose `target/` scratch
+  folders are locked), `sh tools/oracle.sh ingame` 3331 lines identical. `continue_reads_a_save_the_game_wrote`
+  expected 5 worn clothes; the save has 6 (belt included): the original `IsoPlayer.load` lists the same 6 in the
+  `chunksave` oracle's PLY line, so the test was corrected to 6, and `menu_session` passes 4/4.
+- PORTED 2026-12-09: `UIManager.setPlayerInventory` and `setPlayerInventoryTooltip` on the menu path
+  (`exposed_ui`; player 0 only, as in Java; `UIManager.player_inventory_ui`/`player_loot_ui` and the tooltip pair;
+  the desktop's live Lua UI keeps answering from `ui_runtime`). `isMouseOverInventory` and `UIManager.init`'s reset
+  of the pair are NOT PORTED on this path. Tested in menu_session: after OnCreatePlayer the pair is the pages named
+  "inventory0" and "loot0", index 1 leaves it, `(0, nil, nil)` clears it. Measured headless (`ocp_scratch`,
+  `zomboid-scene`): OnCreatePlayer now stops at `IsoPlayer.isFemale` (createChildren:127, reached after
+  createInventoryInterface:60), the session draws 59 sprites.
+- Next blockers, in order:
+  1. `IsoPlayer.isFemale` (createChildren:127), then the rest of createInventoryInterface / createPlayerData.
+  2. OnCreatePlayer's `getLightLevel` handlers.
+  3. OnGameStart: the unexposed `INSTANCE` / `getAll` / `getInstance` / `instance` reads.
+  4. OnTick: `screenToIsoX`.
+- Known gaps left NOT PORTED on purpose (each errors when reached): items on the floor (getWorldObjects with items),
+  corpses (getStaticMovingObjects), containers of map objects (IsoObject.getContainerByIndex; containers of objects
+  made from the map without a save part), vehicles (BaseVehicle from VehiclesDB2 rows), AddItem / filled Lua-made
+  containers, InventoryItem.isUnwanted, the KEY_RING item class, Clothing textures and IconsForTexture.
+- Exposure: new Java classes come from `tools/gen_lua_expose.py` run with the class names appended to its CLASSES
+  line, then spliced into `exposed_table.rs` by global name (never regenerate the file wholesale). The splice helper
+  used so far was a session scratch script, not in the repo: it appends the new `Exposed` entries of the named
+  globals to the committed table and remaps every class index by class name (adding missing `JavaClass` lines,
+  keeping the `cfg!` UnixPath entry); restore `tools/gen_lua_expose.py` and the table after generating.
+- Flicker (the user's report on the `--menu` run): not reproduced in the standalone scene on the same save and position
+  (`--capture-frames <dir> <first> <count>` writes the presented frames): at rest, frames 0-160 are byte-identical; while
+  walking (`--hold-keys S`), consecutive frames differ only along sprite edges, the camera's subpixel steps (every
+  sprite's edge moves by a pixel at a different frame), with no sprite missing. The `--menu` run (the user's clicks, 300
+  frames from the scene's 30th, `--menu` passes `--capture-frames` and `--hold-keys` on to the scene) is the same: at rest
+  identical frames, while the camera moves fine textures (leaves, grass, siding) shimmer inside the sprites, no sprite
+  missing. The likely cause: the port draws at the camera's fractional position (`CamU.center`), where the original
+  truncates it, `PlayerCamera.getOffX`/`getOffY` returning `(int) (offX + rightClickX)`.
+  PORTED 2026-12-09 (`Camera::player_camera` in `zomboid-client/src/main.rs`): the world and the characters are drawn
+  at the camera's top-left offset truncated toward zero to whole world pixels (`rightClickX/Y`, panning, still 0), and
+  a right click picks through the same offset (`XToIso`). Measured with the same capture as above (save
+  `2026-11-28_18-31-51`, player 8036.5215 11561.731, `--hold-keys S`, frames 30-179, zoom 0.5 display px per world px)
+  and the best whole-pixel shift between consecutive frames (scratch script, edges and player masked): before, 64 of
+  149 pairs were identical after a shift (the frames before the walk); after, 89 of 149, and the pairs within one world
+  pixel are now byte-identical while walking. The other 60 pairs are a camera step of one world pixel, which at zoom 0.5
+  is half a display pixel: the 2:1 downscale changes phase and fine textures still differ (mean 7.5-12 per pixel).
+  The game does the same (measured 2026-12-09, real game, isolated profile, Continue on the same save, window 1280x720,
+  `pzdrive.ps1 walkshots`: 40 client-area shots back to back, best whole-pixel shift per region, HUD and player left
+  out): at the zoom it opened the save with (100%: the trash can 55 px wide) a walking step is a whole display pixel and
+  the scenery residual stays near the at-rest noise (roof 0.59 walking, 0.40 at rest; grass and fence 1.41 / 0.36);
+  zoomed out two wheel steps (the trash can 22 px, about 2.5x) the residual while walking is 3.9 (roof) and 4.6 (fence
+  and grass) against 0.2 at rest. So the shimmer left at a zoomed-out view is the original's too; the magnitudes are not
+  comparable (night lighting in the game, another zoom, other regions). Also measured: the game opened this save at
+  100%, the port's window started at the equivalent of 200% (`zoom: 0.5`, the trash can 28 px). CORRECTED 2026-12-09:
+  the start zoom is now ported (`MultiTextureFBO2.<init>`: zoom = targetZoom = 1.0F; `getDisplayZoom` keeps it while
+  Core.width is not above Core.initialWidth, which GameLoadingState.enter makes equal): the port starts at 1.0, the
+  trash can 55 px as in the game. Same save and spot, `--hold-keys S --capture-frames 30 60`: 31 of 59 frame pairs are
+  a camera step and every one is byte-identical after its whole-pixel shift (residual 0; at 0.5 the stepping pairs
+  left 9.2 on average, up to 29k pixels, the furniture shimmer the user saw). The game rewrote the save while running; it
+  was restored from a copy afterwards (`chunk*`, `*meta*`, `sandbox` golden tests pass).
+- The 12 Lua errors were not compared with the real client log. No pixel comparison with the game.
+
+## The menu in a window, with the mouse (2026-11-25)
+
+The logos before the terms (2026-11-28, Windows 11): `zombie::game_states::tis_logo_state` ports TISLogoState (enter,
+exit, update, render, renderAttribution, LogoElement) and `MenuSession` now runs GameWindow.init's whole state list
+(Core.debug off): the TISLogoState first (GameStateMachine's firstrun enter, `UIManager.suspend` while it is current:
+UIManager.update/render return at once), then the TermsOfServiceState, whose enter now fires OnGameStateEnter (before,
+the boot fired it), then the MainScreenState. Compared: `sh tools/oracle.sh tislogo` -> `OK   tislogo: 1492 lines
+identical` (2275 with the render since 2026-12-07, above) (JDK 27, `TISLogoProbe`: the original class allocated without its constructor, enter then update per frame
+over 8 runs: fpsMultiplier 1, 2.37, 0.5, a left click on frame 30 or 0, Space on 200, Escape on 5 at 2.37, Enter on
+120; stage, screenNumber, alpha, targetAlpha, logoDisplayTime as float bits, noRender). Covered: the state machine and
+its float arithmetic, GameTime.getMultiplier/getThirtyFPSMultiplier in the menu. Not compared with the original then (port
+only, seen; the draw calls are compared since 2026-12-07, the pixels are not): the render, `screenshots/port_tis_logo.png` (`--shot ... --logo --frames 80`, the TIS logo at full alpha)
+and `screenshots/port_tis_attribution.png` (`--logo --frames 260`); UNKNOWN until a capture of the real logos: positions,
+the bilinear scaling of the logos, the FMOD line's font. Not ported: Core.StartFrame/EndFrame/StartFrameUI/EndFrameUI
+around the draws, FPSTracking (fpsMultiplier stays 1 in the port's menu, so the logos last about 330 frames whatever the
+frame rate: PLACEHOLDER), `PerformanceSettings.fboRenderChunk` false (SpriteRenderer.render's floor/ceil branch).
+`--shot` now skips the logos as a player does (the left button held on the first frame, released on the next state's
+first frame: one frame more than before, at (0, 0)); the terms frame after it is still 386 pixels off by 1 against
+`screenshots/game_tos_1280x720.png`. Found while checking: on Windows the menu shows `renderOriginalBackground`'s
+Title*.png, not the video: `VideoTexture::get_or_create` reads the SDK tables from `natives/libbink64.so`, and the
+Windows install has `natives/bink64.dll` (not ported: its tables' offsets).
+Same day, Windows (`PZ_NATIVES` = the game folder, where the DLLs are): `menudraw` 445 and `menuinput` 137 identical
+(`menuinput.windows.sha256` new); `luagame` (340482 lines) differs in 3 doubles of `BootstrapConnectPopup`'s children
+(`height`/`y` 1 ULP over, e.g. `d407b600000000000` vs `...001`): not from this slice (pz-dump does not run MenuSession).
+UNKNOWN which Math call; likely the x86-64 libm intrinsics already seen in `fdlibm`.
+
+The game states (2026-11-27, Linux): `MenuSession` now follows GameWindow.init's state list after the boot events: the
+TermsOfServiceState (OnGameStateEnter) stays until its Lua sets `exit` (ACCEPT, or at once when `termsOfServiceVersion` is
+already accepted), then GameStateMachine.update runs TermsOfServiceState.exit (`UIManager.clearArrays`) and
+MainScreenState.enter (only its OnMainMenuEnter), in the frame's states.update between UIManager.update and the render
+(GameWindow.logic's order). Before, OnMainMenuEnter ran at boot and the main menu's buttons were drawn under the terms
+panel. Checked: a fresh cache dir's first frame (`--shot screenshots/port_tos_states.png`) against
+`screenshots/game_tos_1280x720.png`: 386 pixels differ, all by 1 level, all inside the spiffo image (as `uidraw`); after
+`--click 609 506` (ACCEPT) the frame is the main menu's buttons, version, LEGAL and Report Bug on black
+(`screenshots/port_menu_after_accept.png`). Not ported then (ported since, see the sections above): TISLogoState (the logos before the terms), the rest of
+MainScreenState.enter/render (the PZ_Logo screen element, its alpha fade, the music state) and the menu's background
+(`getVideo`'s VideoTexture): the real menu (`screenshots/game_menu.png`, 1920x1050, Russian) shows both; no 1280x720
+capture of the real main menu yet (UNKNOWN: the button layout at that size). The launcher's Original mode was run on Linux
+on 2026-11-27: the game starts with the ProjectZomboid64.json arguments, `-nosteam` and `-cachedir=<game>/project_zomboid_rust/profile`
+(a new profile shows the terms once; after ACCEPT a second Play went straight to the menu).
+- The logo (2026-11-27, port only): `MainScreen:prerender` draws `PZ_Logo_New` (a `UI.pack` sub-texture) and lays out the
+  buttons under it only when `MainScreenState.getInstance()` is not null, and from its second frame reads
+  `UIManager.getMillisSinceLastRender()`. Ported: `MainScreenState.instance` (set after OnMainMenuEnter; still null in
+  the oracles' probes, which never enter the state), `UIManager.render`'s `uiRenderTimeMS`/`uiRenderIntervalMS` (from
+  System.currentTimeMillis, capped at 1 s; the client's clock now moves with the host's elapsed time),
+  `getMillisSinceLastRender`/`getSecondsSinceLastRender`, and a pack sub-texture's load (`Texture.onBeforeReady`'s
+  `setRegion` on the page's power-of-two size, the page size read from its PNG header with the pack index); `ui_raster`
+  decodes pack pages from `media/texturepacks/<pack>.pack`. The logo fades in with `warningFade` (1.5/60 x
+  getMultiplier per frame: about 400 frames); `--frames n` runs n more frames before `--shot`. Seen:
+  `screenshots/port_menu_after_accept.png` (`--click 609 506 --frames 450`): logo top left, the buttons under it.
+  `menudraw` 445, `luagame` 340482, `luaclient` 146715 still identical. NOT compared with the original at 1280x720
+  (no capture yet): UNKNOWN whether position, size and fade match. Not ported: the background (MainScreenState.render:
+  the Bink video `title_screen_background.bik`, or `renderOriginalBackground`'s Title*.png with lightning when the
+  video is not valid or `doVideoEffects` is off), the screen fader, OnFETick.
+- The menu video (2026-11-27, measured): `media/videos/title_screen_background.bik` is Bink 1 revision `i` (`BIKi`),
+  1920x1080, 1800 frames, 60/1 fps, no audio track, video flags 0, 87 MB. The game decodes it in `natives/libbink64.so`,
+  VideoTexture's JNI bridge, which links RAD's SDK statically: VideoTexture's static block loads `Bink2x64` then
+  `bink64` on Linux, but libbink64.so has no DT_NEEDED on it and calls its own copies directly (`call 8b30
+  <BinkCopyToBuffer>`, `jmp 9d80 <BinkDoFrame>`, no PLT); corrected 2026-11-27, an earlier note said the decode went
+  through libBink2x64.so. `BinkVideo::GetCurrentFrame`
+  calls `BinkCopyToBuffer(bink, buf, pitch = (w*4+15)&~15, h, 0, 0, 6)`: RGBA, 8294400 bytes a frame.
+  `tests/original_probe/BinkProbe.java` runs those natives headless (the VideoTexture allocated without its
+  constructor) as the synchronous RenderFrame does (processFrame, nextFrame) and prints `open 1`, then each frame's
+  size, FNV-1a digest and isEndOfVideo (true on frame 1799 only).
+- Compared (2026-11-27, Linux, the game's jre64, JDK 25.0.5 javac): `sh tools/oracle.sh bink` -> `OK   bink: 1801 lines
+  identical`: all 1800 frames of the menu video, RGBA bit-exact (`pz-dump bink`, `zomboid_engine::native::bink::video`,
+  test `oracle_hashes.rs::bink_matches_original`). Covered: this file only (block types 0-9 and the scaled subtypes
+  as far as this video uses them, keyframe and inter frames, no alpha, no grayscale, revision `i`). Not covered:
+  other revisions (the old colour bundle under flag 0x8000, `BIKk`'s XOR 0xbb), alpha planes, widths that are not a
+  multiple of 16 (the blit's tail), motion vectors that leave the frame (the port uses the plane width as the stride;
+  the SDK's buffer stride may be larger: UNKNOWN), audio (three of the screens' videos: see "The videos of the screens"). Speed: 37 ms a frame on one core
+  then; now about 6 ms decode + 11 ms RGBA (64-bit bit reader, tabled products).
+- The background (2026-11-27, port only): `zombie::game_states::main_screen_state` ports MainScreenState.render around
+  UIManager.render (glBlendFunc(770, 771), the black screen quad, glBlendFunc(770, 770), renderBackground with its
+  lightning state machine and `Rand.Next(150)` on RandStandard, renderOriginalBackground's Title*.png and the additive
+  (770, 1) Title_lightning*.png, then the ScreenFader started from black: `zombie::ui::screen_fader`, 350 ms of
+  System.currentTimeMillis). `ui_raster` now follows the frame's glBlendFuncSeparate and GL_BLEND entries (every sprite
+  has the TransparentStyle, set up once). Seen: `screenshots/port_menu_after_accept.png` (Title art, logo, buttons).
+  The terms frame still differs from `screenshots/game_tos_1280x720.png` in the same 386 pixels by 1 level.
+  Compared (2026-11-27, Linux): the real menu in a 1280x720 window, `-nosteam`, a fresh cache dir with `width=1280
+  height=720 fullScreen=false language=EN uiRenderOffscreen=false doVideoEffects=false termsOfServiceVersion=1`,
+  `-Duser.language=en`, captured by the user (window, sent as lossy WebP, cropped at offset 0,0:
+  `screenshots/game_menu_novideo_1280x720.png`) against the port's `--click 609 506 --frames 450`: outside the logo
+  the mean difference is 1.9 levels (99th percentile 11), the size of WebP's loss; background art, button positions
+  and texts, version, LEGAL match. Differ: the logo (mean 31.6: the real capture was taken earlier in the
+  `warningFade` fade-in, both are frame-time dependent) and the Report Bug border (pure red 1 px in the Lua, smeared
+  by WebP's chroma subsampling in the capture). Not a pixel-exact check: a lossless capture at a known frame would be. Not
+  ported: lightningTime (nothing reads it), drawReloadingLua, ActiveMods.renderUI, JoypadManager.renderUI.
+- The menu video on screen (2026-11-27, port only): `zombie::core::textures::video_texture` ports VideoTexture over
+  the decoder (`getOrCreate` from `media/videos` with the tables of `natives/libbink64.so`, `isValid`, `RenderFrame`,
+  the Texture with UVs 0..1), and MainScreenState.renderVideo draws it 16:9 centred (the original's GL_NEAREST
+  upload, sampled nearest by `ui_raster`, which takes the frame through `ImageCache::set_rgba`). Measured: after the
+  last frame the SDK goes back to frame 0 (BinkProbe frames 1800-1802 equal 0-2; `pz-dump bink` loops the same).
+  PLACEHOLDER: the frame pacing (isReadyForNewFrame, shouldSkipFrame, the async decode one frame ahead): frames due
+  by the host clock at the header's 60 fps are decoded, at most 4 a call. Seen: `screenshots/port_menu_video.png`
+  (`zomboid-client .. --menu --shot ... --click 609 506 --frames 450`): the video's room behind the menu instead of
+  Title*.png. Cost: about 6 ms decode + 11 ms RGBA a frame (one core), so the windowed client keeps up only roughly.
+  Compared (2026-11-27, Linux, 42.21.0 `-nosteam`, a fresh cache dir with `width=1280 height=720 fullScreen=false
+  language=EN uiRenderOffscreen=false doVideoEffects=true termsOfServiceVersion=1`, mouse outside the window): four
+  lossless GNOME window captures, kept as their client areas (at 25,62 in the window shot):
+  `screenshots/game_menu_video_{1..4}_client.png`. Searching the 1800 decoded frames over a video-only region (x 480..1270, y 10..640) finds frames
+  1197, 1252, 1269, 1480 for captures taken at 15:18:27, :28, :28, :32 (consistent with 60 fps). Measured: the video
+  quad is sampled BILINEAR (GL_LINEAR, pixel centres, edges clamped), not nearest as RenderFrame's glTexParameteri
+  asks (nearest: mean 0.72 levels, 42% of pixels differ; bilinear: mean 0.06, the rest 1 level, the GPU's weight
+  rounding); `ui_raster` now samples the video bilinear (`ImageCache::set_rgba`). End to end: `zomboid-client ..
+  --menu --shot screenshots/port_menu_video_f1197.png --click 609 506 --frames 1200 --video-frame 1197` against
+  capture 1, with every texture sampled nearest except the video: 855500 of 921600 pixels identical, 59555 off by
+  1, all larger differences (6545 px, max 185) at the edges of the logo (`media/ui/PZ_Logo_New.png`, drawn scaled
+  by MainScreen:prerender). With `ui_raster` sampling every texture bilinear (GL_LINEAR, a power-of-two TextureID's
+  padding transparent past the image): 859360 identical, 62213 off by 1, 27 off by 2, none more: the real UI draws
+  its textures bilinear. The terms frame (`screenshots/game_tos_1280x720.png`) stays at 386 pixels off by 1 either
+  way (its quads are 1:1). With `--frames 450` the logo was still fading in (whites at 229). `--video-frame n` (not
+  the original's) holds the video on frame n for such comparisons.
+- Bink decoder (user's decision, 2026-11-27): our own Rust code from the SDK's code read with REA 6.10.1 + Ghidra 12.2
+  in `natives/libBink2x64.so` (the same SDK; its decoder tables are byte-identical to libbink64.so's) and the public
+  MultimediaWiki description; no FFmpeg (code or dependency). The SDK's fixed tables are read at run time from the
+  player's own `natives/libbink64.so` (sha256 `47497f4eb060801a7fca91cd2947066a8bf9d325215209cb101257ed3ee6b67b`,
+  offsets pinned to it in `video.rs`), never committed. Existing open decoders (searched 2026-11-27), none usable as
+  code under MIT: FFmpeg `libavcodec/bink.c` (LGPL, the clean-room original), ScummVM `video/bink_decoder.cpp` (GPL,
+  derived from FFmpeg's), NihAV `nihav-rad` (Rust, GPLv3/AGPL; its author offers relicensing on request). ffmpeg's
+  YUV of frame 0 was used once as a reading aid (the port's planes equalled it; the first stored chroma plane is V).
+  Reading notes (libBink2x64.so Ghidra addresses, image base 0x100000; file offsets there in brackets, libbink64.so's
+  in `video.rs`), all confirmed by the oracle above:
+  - Frame (`0x132de0`, no alpha): a 32-bit word = byte offset of the first chroma plane, the luma plane, then V at
+    that offset, then U at the 32-bit word after V's last bit. Planes: luma rounded to 8, chroma `ceil(x/2)` rounded
+    to 8 (`0x114080`); two buffers per plane, swapped each frame.
+  - Plane (`0x133180`): the trees in order block types, sub-block types, 16 colour-high trees, colours, pattern, x
+    and y motion, run. Per row of 8: each bundle refilled only when used up, in order block types, sub types,
+    colours, pattern, x, y, intra DC, inter DC, run; the count field is `bitlen(n + 511)` bits (n = blocks per row,
+    `w/16`, `64 * blocks`, `8 * blocks`, `48 * blocks`), 0 or over the capacity = dead bundle.
+  - Trees (`0x135da0`): 4 bits pick one of 16 direct lookup tables [`0x4760 + u32[0x4b40 + 4*t]`, `2^maxbits` bytes,
+    `maxbits = byte[0x3370 + t]`], each byte `(len << 4) | leaf`, LSB first (every one a complete prefix code; this is
+    why a search for 16-byte length tables found nothing). Tree 0: identity order. Else 1 bit: explicit order (3 bits
+    `n`, then `n + 1` symbols: MultimediaWiki says `n`) or 2 bits depth and the pair-swap/merge shuffle.
+  - Bundles: types (`0x135600`) 1 bit fill-with-4-bits or values where 12-15 repeat the last one 4/8/12/32 times
+    [`0x340c`]; colours (`0x135340`) high nibble with the tree picked by the previous high nibble (kept for the
+    plane), 1 bit = one value repeated; pattern two nibbles a byte, low first; motion (`0x135860`) values with a sign
+    bit after non-zero ones; DC (`0x135ac0`) an 11-bit start (inter: 10 bits + sign), then chunks of up to 8 deltas
+    with a 4-bit size each (0 = repeat).
+  - Blocks: 0 copy, 1 scaled 16x16 (only on even block rows with 16 px left; subtypes 3, 5, 6, 8, 9), 2 motion copy,
+    3 run fill over pattern order [`0xc520`, 16 x 64] (runs `run+1`, 1 bit copy/repeat, a last colour when 63 were
+    filled), 4 motion + residue, 5 intra DCT, 6 fill, 7 inter DCT, 8 two colours + 8 pattern bytes (bit 1 = second,
+    bit 0 = left pixel), 9 64 raw colours. Motion outside the reference (linear bound check) skips the block, no bits.
+  - Coefficients (`0x13aea0`): 4 bits `nbits`; a work list of `(index << 2) | mode`, starting with groups of 20 at
+    4, 24, 44 (mode 0: four singles now, then a mode-1 group of 16 after them) and singles at 1, 2, 3; mode 1 splits
+    into four groups of 4 (mode 2); a group of 4 gives each single 1 bit: 0 = value now, 1 = pushed to the front as a
+    pending single (mode 3) for the next pass. Passes from `nbits` down to 1; a value reads `bits` bits: low `bits-1`
+    under an implicit top bit, the top one the sign. List position to 8x8 order: the `SCAN` table in `video.rs` (the
+    copy at the function end; the residue's byte order in `0x13bb70` is the same permutation).
+  - Dequantisation and IDCT (`0x13a460`, scaled `0x13a7a0`, inter `0x13ab20`): `c * q >> 11` with 16 x 64 i32 tables
+    (intra [`0xb4e0`], inter [`0xa4e0`]), an 8-point integer IDCT (constants 0xb50, 0xec8, -0x14e8, 0x8a9, `>> 11`),
+    columns then rows, `(x + 0x7f) >> 8` low byte, no clamp (inter adds to the reference, wrapping).
+  - Residue (`0x13b720`): 7 bits count (in the block), 3 bits top plane; per plane first one bit per value found so
+    far (grow by the mask), then the list walk (groups of 20 at 4, 24, 44 and a 4-group at 0), new values `+-mask`;
+    stops after `count + 1` applied values; added wrapping to the reference.
+  - Colour (libbink64.so `BinkBlit_init` and the SSE2 kernel at file 0x2ad00, surface 6): chroma 9/3/3/1 (vertical
+    3 x row + the row above for even output rows, below for odd; horizontal 3 x column + the left neighbour for even
+    columns, the right for odd; edges repeat), the float matrix at file 0x2f480 turned to fixed point (`* 4096` for
+    the coefficients, `* 2048` for the offsets, rounded half away from zero), `pmulhw`, a 2x2 ordered dither (0, 4 /
+    6, 2 eighths), `>> 3`, saturated, alpha 255.
+
+`zomboid-client <game> --menu` (the launcher's Port mode) boots the port to the main menu (`zombie::lua::client_boot::MenuSession`: the steps of `luagame` without the probe inputs, with the host's wall clock; on 2026-11-25 what was not ported failed inside `OnMainMenuEnter`'s protected call at `CreditsRoleGroup.getAll` from `CreditsScreen:create`; since 2026-11-26 `luagame` runs the whole menu, the windowed client not run again since) and shows one frame per redraw: `UIManager.update` with the window's mouse, `SpriteRenderState.prePopulating`, `UIManager.render`, rasterized by `zomboid_scene::ui_raster` at 1280x720 and scaled to the window. `--shot out.png [--hover x y] [--click x y]` writes a frame without a window. Checked: the first frame equals `screenshots/game_tos_1280x720.png` as the `uidraw` image does (max difference 1 level, inside the spiffo image); `screenshots/port_menu_window.png` is the window.
+
+Menu preview (2026-11-25, NOT the original's behaviour, never used by an oracle): `zomboid-client <game> --menu --preview` runs `zombie::lua::client_boot::PREVIEW_SHIM` before `OnMainMenuEnter`: every global class table's `create` (but MainScreen's) runs in a `pcall`, so a sub-screen whose `create` reaches something not ported stays half-built and `MainScreen:instantiate` goes on; each failure is printed as `boot (not ported yet): preview: <Class>:create: <error>`. State: with the preview, `OnMainMenuEnter` now completes (MainScreen instantiated, added to the UIManager, `update` run). Failing creates: CreditsScreen (`CreditsRoleGroup.getAll`), LoadGameScreen (`isDesktopOpenSupported`), CoopOptionsScreen (`Colors.GetColorByName`), MultiplayerUI (`isPublicServerListAllowed`), MapSpawnSelect (a missing class table's `new`), ModSelector (`Texture.getWhite`), ServerSettingsScreen (`getServerSettingsManager`). Ported for it (past luagame's cut, no oracle covers them yet): `deleteAllGameModeSaves` (deletes `<cache>/Saves/<mode>`), `isSteamRunningOnSteamDeck` (false: no Steam), `getServerAddressFromArgs`/`getServerPasswordFromArgs` (null: no `-connect`). Still: after ACCEPT the frame is empty except the LEGAL/Report Bug buttons and the version (`screenshots/menu_preview_main.png`, `--shot ... --click 609 506`); UNKNOWN why (likely the TermsOfServiceState exit and MainScreenState's enter/update, the frame loop and MainScreen's fade-in, none ported). Next: find what the original does between ACCEPT and the visible menu (TermsOfServiceState.update/exit, MainScreenState.enter, `MainScreen.instance:setVisible`), then port the failing creates above one by one with the luagame cut (`CreditsRoleGroup.getAll` first).
+- Ported for the mouse: `UIManager.update` (the pending lists, always-on-top/toTop last, back-most first, the left button on the elements and the `OnMouseDown`/`OnMouseUp`/`OnRightMouseDown`/`OnRightMouseUp`/`OnKey*` events, the mouse move, `lastMouseX/Y`, `updateUIElements`), `UIElement.onMouseDown` (with `isDoubleClick`: 5 px, 500 ms of the host's clock), `onMouseDoubleClick`, `onMouseUp`, `onMouseUpOutside`, `onMouseDownOutside`, `onMouseMove`, `onMouseMoveOutside`, `update`, `isPointOver`, `isMouseOver`; `Mouse` (position and button states fed by the host); `UIManager.setShowPausedMessage/isShowPausedMessage/getSpeedControls` (null in the menu); `getSoundManager` = `DummySoundManager` (the `-nosound` client: `playUISound` 0, `isPlayingUISound` false, `stopUISound`), spliced into `exposed_table.rs` from the Linux measurement.
+- Seen working (port only, `--click 600 505` on ACCEPT): `ISButton:onMouseUp` → `ISTermsOfServiceUI:onButtonAccept` writes `termsOfServiceVersion=1` to the port's options.ini and removes the panel. The screen was then empty (2026-11-25): `MainScreen` stopped before `addToUIManager`.
+- Compared (2026-11-27, Linux, JDK 25.0.5 probes, en_US, 1280x720, pinned calendar): `sh tools/oracle.sh menuinput` ->
+  `OK   menuinput: 137 lines identical` (130 before the keyboard frames). `MenuInputProbe` builds luagame's menu, marks LWJGL's two cached MouseStates
+  created with 8 buttons (headless none is, and `Mouse.getButtonCount()` is then 0: no click is handled), then runs 7
+  frames 1100 ms apart, each setting Mouse's x, y and left button (previous states kept as Mouse.update keeps them),
+  the whole UIManager.update, prePopulating and UIManager.render: still at (0,0); over ACCEPT; left down; left up
+  (`onButtonAccept`: the panel goes, 445 -> 122 sprites, `termsOfServiceVersion=1` written); still; over SOLO (its
+  hover quad: 123); still; over CREDITS (182, 655); left down; left up (the credits screen: 77); still; Escape
+  down; Escape up (MainScreen:onKeyRelease through ToggleEscapeMenu closes it: 123); still. It prints each frame's sprite counts and the last frame's TextureDraws; `pz-dump
+  menuinput` runs the same script on the port with System.currentTimeMillis moving 1100 ms a frame. The 1100 ms gaps
+  make the frames timing-free: every UITransition fade has run out and UIManager's render interval is at its 1000 ms
+  cap. Ported for it: `UITransition.UpdateAll` (in UIManager.render; `TransitionClock` on the UIManager, read by
+  `UITransition.update`; before, the clock stayed 0 and no hover fade ever rose), and MainScreenState.update's
+  `OnFETick` in the windowed client (no Lua of the game listens to it), and the keyboard: `GameKeyboard.update` (run
+  before UIManager.update, as GameWindow.logic does; `zombie::input::game_keyboard` holds its statics and the polled
+  KeyboardState, the probe marks LWJGL's KeyboardStates created as for the mouse), `UIManager.onKeyPress/onKeyRepeat/
+  onKeyRelease` and `UIElement.onConsumeKey*` with `isKeyConsumed`, and `org.lwjglx.input.KeyCodes.toLwjglKey` (the
+  GLFW to LWJGL table, from Vineflower on the class) for the window: the client maps winit's physical keys to GLFW
+  codes (host glue) and feeds the held keys each frame. Core.currentTextEntryBox is not ported (never typing). Not
+  covered: frames closer than a fade's length (the fade values in between), double clicks, the right button, the
+  wheel, held-key repeats, text entry, the windowed client's key mapping (not run with a real keyboard yet). Not ported: the right and other buttons on elements, the wheel, picking, Gizmos, tooltips, text entry.
+
+## The first UI frame (UIManager.render) by direct port (2026-11-25)
+
+`sh tools/oracle.sh menudraw` → `OK   menudraw: 445 lines identical` (2026-11-26, Windows 11, JDK 27, en_US, the default 1280x720 screen, the whole menu and the pinned clock; 326 lines on 2026-11-25, Linux, with the cut). `MenuDrawProbe` builds the menu as `LuaGameProbe` does (same steps, GlChecksAgent, locale and slice cut), moves `toRemove`/`toAdd` into `UI` (the first lines of `UIManager.update`), runs one `UIManager.render()` and prints every `TextureDraw` it queued in `SpriteRenderer`'s populating state (UI list, then main): type, texture name, the 4 vertices, UVs, colours, the GL ints `a b c d` and the sprite's Style. `pz-dump menudraw` does the same on the port.
+- What the frame drew on 2026-11-25: only `ISTermsOfServiceUI` (the one element in `UI`; `MainScreen` did not reach `UIManager` before the cut; since 2026-11-26 `UI` holds the three elements `toAdd` had, and the frame's 445 draws include the main menu's): `glEnable(GL_BLEND)`, `glBlendFuncSeparate(770,771,770,771)`, `glDisable(GL_DEPTH_TEST)` (GLState's dirty first set; `UIManager.useUiFbo` is false), then 323 untextured quads: the panel background and border, the title, the rich text, the 4 buttons (background, border, text). Measured: the full `UIManager.update()` gives the same 326 lines as the list moves alone.
+- Ported: `UIManager.render` (the reached branches), `UIElement.render`, `DrawTextureScaledColor/Col`, `DrawTextureColor/Col`, `DrawText` and `DrawTextCentre` (the UIFont overloads), `TextManager.DrawString/DrawStringCentre`, `AngelCodeFont.drawString/render` and `CharDef.draw` at scale 0, `GenericSpriteRenderState.render` (no cutaway, no wall shader), `glEnable/glDisable/glBlendFuncSeparate`, `GLState` Blend/BlendFuncSeparate/DepthTest, `TextureDraw.Create/reset`, `Color.colorToABGR` (`zombie::core::sprite_renderer`, `zombie::core::textures::texture_draw`, `exposed_ui::ui_manager_render`).
+- Not covered by this oracle: textures. Headless, the original loads no image (`Texture.isReady()` is false), so `GenericSpriteRenderState.render` drops every textured draw (`spiffoJudge.png` of the panel is missing from the list) and glyphs have no `CharDef.image` (texture null, UVs 0..1). The positions, sizes, colours and order of the glyph quads are compared here; the textures are covered by the screenshot below.
+- Screenshot (2026-11-25, Linux, 42.21.0 `-nosteam`, a fresh cache dir with only `width=1280 height=720 fullScreen=false language=EN uiRenderOffscreen=false` in options.ini, `-Duser.language=en`, mouse outside the panel, the Terms of Service state): `screenshots/game_tos_1280x720.png` (client area). The port: `pz-dump menudraw-ready` (the same frame after `Textures::finish_loading` and `TextManager::init_char_images`, which stand for the render thread's texture loads: 327 draws, the 326 above plus `spiffoJudge.png`; glyphs on `media/fonts/zomboidSmall_0.png` and `zomboidMedium_0.png`), rasterized by `zomboid-ctl uidraw` on black → `screenshots/port_tos_1280x720.png`. Per pixel: 386 of 921600 pixels differ, all by 1 level, all inside the spiffo image (blend rounding); `zomboid-ctl imgdiff` = 0.00. Not covered: `uiRenderOffscreen=true` (the UI FBO, on in a normal options.ini), other resolutions and font sizes, mouse-over colours, the window client (the port image comes from the CPU rasterizer, not from wgpu).
+- Not ported: the wall clock (`uiRenderIntervalMS`, `UITransition.UpdateAll`: the ISButton fades of this frame give the same colours either way), `stencilLevel`, the `black.png` lookup, the fade overlays, the tooltip and the paused message (none reached), the debug outline (`Core.debug` false).
+
 ## Local human player foundations (2026-11-29)
 
 Reference: pinned Project Zomboid 42.21.0 (build 25485521), tested against the installed GOG jar and native libraries. Decompiled Java is the implementation source; the probes invoke the original classes. No original graphical client or user save was used.
@@ -90,8 +1260,64 @@ Measured, and different from what a first reading of the files gives:
 
 NOT ported / UNKNOWN: audio playback itself (`FMOD_System_Init` output, event instances, DSP graph, the 3D engine), Vorbis decoding (setup headers inside the library), the bank GUID hashes (`HASH`), the events' numeric head fields, the buses' and effects' contents, the parameter id hash, `radio.bank` as a loaded bank (only its FSB5 and container are compared).
 
+## Sound: menu music and the player's footsteps through the game's own FMOD Studio (2026-12-13)
+Playback is not reimplemented: the desktop client (`crates/zomboid-client/src/sound.rs`, cargo feature `fmod`, Windows)
+drives the game's own `fmod.dll`/`fmodstudio.dll` (FMOD 2.03.09) and banks (`media/sound/banks/Desktop`) through the
+`libfmod` crate, the NPC-Studio fork at rev 0060e9aa51 generated for FMOD 2.03.09 (safe API: no `unsafe` in this
+repository). Its import libraries are made at build time from a list of API
+names (`crates/zomboid-client/fmod_exports.txt`, `lib.exe /def`) and both DLLs are delay-loaded, so nothing of the game is
+linked or committed and a machine without them starts. The logic that decides what plays is ported from the Java:
+- `zombie/audio/footstep.rs`: ParameterFootstepMaterial / ParameterFootstepMaterial2 (`getMaterial`), the movement type
+  and speed of `IsoPlayer.DoFootstepSound(String)`, ParameterShoeType.getShoeType, the two footstep slots of
+  `CharacterSoundEmitter.playFootsteps`. `sh tools/oracle.sh footstep` -> `OK   footstep: 586 lines identical`
+  (FootstepProbe on the booted server: all 560 sprites with FootstepMaterial, a stairs tile type or the trash/leaves
+  tilesets, each alone on a square, then 25 crafted squares: last material object wins, stairs -> Metal by property and
+  Wood by fallback, an object without sprite, broken glass as a special object, trash before leaves, puddles -1, 0.1,
+  0.10001, 0.5, 0.50001, 1 (the square's puddle cache primed), the Upstairs test with one listener and a second player at
+  z below/level/above, two listeners, a null player slot). Golden `tests/golden/engine/footstep.windows.sha256`, test
+  `oracle_hashes.rs::footstep_matches_original`. The playFootsteps slot swap has a unit test (expected values by hand).
+- `zombie/audio/sound_manager.rs`: the bank list and `FMOD_System_Init(1024, 0, 131840)` arguments of FMODManager.init;
+  the settings VCA volumes GameWindow.init sets from options.ini (`vca:/Settings_Sfx` = soundVolume/10,
+  `Settings_Music` = musicVolume/10, `Settings_Ambience` = 1.0 as setAmbientVolume forces, `Settings_VehicleEngines`);
+  the global music parameters updateMusic feeds (MusicState from setMusicState, MusicLibrary and MusicActionStyle from
+  the options, MusicToggleMute from allowMusic). 42.21 has no master volume option (Core has sound, music, ambient,
+  vehicleEngine). GameSound scripts: `MusicCombined` -> clip event `Music/Main`, `HumanFootstepsCombined` -> clip event
+  `Character/Foley/Footsteps`, both volume 1 (the `sounds` oracle already compares the registry).
+- The client: the menu session's SoundManager (MusicState) drives the music each frame; each footstep event of the live
+  player starts `HumanFootstepsCombined` at the player's position (FMOD gets z * 3, as FMODSoundEmitter) with
+  FootstepMaterial, FootstepMaterial2, CharacterMovementSpeed and ShoeType of the square it steps on; the listener follows
+  the player with SoundListener.tick's orientation. `--mute` runs FMOD without an output (since 2026-12-23; it played nothing before); `--sound-log <file>` logs every VCA volume,
+  global parameter change and started event; `--sound-wav <file>` sets FMOD's WAV writer output.
+Measured (`screenshots/sound/`, not committed; the client built with `--features fmod`, a save copy, `--hold-keys S`
+from (8031.5, 11561.5)):
+- Menu (`--menu --shot --frames 600 --sound-wav menu_fmod.wav --sound-log menu_fmod.log`): the nine music globals
+  (MusicState 0 = MainMenu, MusicLibrary 0 = Official for musicLibrary=1), `Music/Main` started once at the session's
+  first frame (4.8 s); FMOD's WAV writer (48 kHz stereo 16 bit) is silent until then and carries the music after it
+  (peaks 984 at 5 s up to 14642 at 14 s), the file finalized by Studio release at exit (16.7 s).
+- Walk (`walk_yard_fmod.wav/.log`): 240 footsteps, 6 START + 234 RESTART (with the original's two slots, a playing
+  instance is restarted with the step's position and parameters), FootstepMaterial Grass (3) and Gravel (4) as the path
+  crosses the yard, CharacterMovementSpeed 0 (the saved player is crouched: SneakWalk), ShoeType 0; the kitchen without
+  `--player` gives Concrete (2). Run with a scratch `--cachedir` whose options.ini has musicVolume=0
+  (`walk_yard_fmod_nomusic.*`): `vca:/Settings_Music` 0, the WAV is silent before the first and after the last footstep
+  and holds sound right after the steps (peaks 659-3308); the first steps after the load are silent (the event's sample
+  data is still loading: FMOD loads it asynchronously; whether the original loses them too is UNKNOWN).
+- Without FMOD (DLLs missing, no `fmod` feature, or the output device failing: `FMOD_Studio_System_Initialize` code 51
+  measured with a locked WAV file) the client logs `sound: FMOD not available (...)` once and runs silent, the log still
+  written; `--mute` runs FMOD without an output (since 2026-12-23; it played nothing before). The published `libfmod` 2.222.6 (FMOD 2.02.22) fails against the game's DLLs with
+  FMOD_ERR_HEADER_MISMATCH (code 20), hence the fork.
+- Exit: FMOD Studio is released explicitly before `main` returns (`sound::shutdown`); released from the thread-local's
+  destructor (inside ExitProcess, under the loader lock) the process hung and could not be killed (measured).
+UNKNOWN: an A/B against the original game's own audio output (not recorded: it needs the original game launched);
+what the native `fmodintegration64` shim does around Studio initialize and `EventInstance3D` (orientation). The
+`--hold-keys` walks are not reproducible step for step (frame timing, and a focused window also takes the real
+keyboard: one run went north sprinting). PLACEHOLDER: snow (gridSquareIsSnow) and puddles are not computed in the
+client (false / 0), the shoe type is Shoes for any worn shoes, the in-game music parameters (intensity, threat, zombies,
+wake state) are 0, the in-game music state comes from the session (or "InGame" without the menu). Side finding, not changed here: the player controller
+(`player_controller.rs` footstep) uses IsoGameCharacter.DoFootstepSound's volume table, but IsoPlayer overrides
+`DoFootstepSound(String)` (walk 0.5, run 0.75, sprint 1.0, sneak 0.25, strafe 0.5): it only feeds the world noise radius.
+
 ## Player body and needs by direct port (2026-11-17)
-`sh tools/oracle.sh body` -> `OK   body: 738 lines identical` (golden hash `tests/golden/engine/body.sha256`, test `oracle_hashes.rs::body_matches_original`; `BodyProbe` in the booted dedicated server against `pz-dump body`). The ORIGINAL runs on a headless `IsoPlayer` (no client, no animation, no inventory contents): `Nutrition.update`, `IsoGameCharacter.calculateStats`, `Moodles.Update` and `BodyDamage.Update` are ticked N times per scenario (`tests/body_cases.txt`, spec `seed:ticks:run:every:show[:options]`), and the probe prints every stat, the nutrition state, the moodle levels (with the thermoregulation chevrons), the trait list, the draw count of `RandStandard`, the thermoregulator and its 17 nodes, every body part (pain and 40 fields) and the body state, floats as the hex of their raw bits. Scenario options set the world (`mpd`, `mult`, `tod`, `nights`, `sb.<SandboxOption>`, the climate floats `temp wind daylight night rain humidity`), the player (`stat.<Id>`, nutrition, traits, perks, `moving running sprint sneak asleep sit bed delay sleep`, `zombies`, the square: `room`, `sqfield`) and inject any Java field of a part, the body, the character, the thermoregulator or a node by name (`bp.<i>.<field>`, `bd.`, `ch.`, `th.`, `node.<i>.`; no setter runs, so no random draw is spent).
+`sh tools/oracle.sh body` -> `OK   body: 738 lines identical` (golden hash `tests/golden/engine/body.<os>.sha256`, test `oracle_hashes.rs::body_matches_original`; `BodyProbe` in the booted dedicated server against `pz-dump body`). The ORIGINAL runs on a headless `IsoPlayer` (no client, no animation, no inventory contents): `Nutrition.update`, `IsoGameCharacter.calculateStats`, `Moodles.Update` and `BodyDamage.Update` are ticked N times per scenario (`tests/body_cases.txt`, spec `seed:ticks:run:every:show[:options]`), and the probe prints every stat, the nutrition state, the moodle levels (with the thermoregulation chevrons), the trait list, the draw count of `RandStandard`, the thermoregulator and its 17 nodes, every body part (pain and 40 fields) and the body state, floats as the hex of their raw bits. Scenario options set the world (`mpd`, `mult`, `tod`, `nights`, `sb.<SandboxOption>`, the climate floats `temp wind daylight night rain humidity`), the player (`stat.<Id>`, nutrition, traits, perks, `moving running sprint sneak asleep sit bed delay sleep`, `zombies`, the square: `room`, `sqfield`) and inject any Java field of a part, the body, the character, the thermoregulator or a node by name (`bp.<i>.<field>`, `bd.`, `ch.`, `th.`, `node.<i>.`; no setter runs, so no random draw is spent).
 
 | Part of the original | Ported in | Compared or blocker |
 |---|---|---|
@@ -114,7 +1340,7 @@ NOT ported / UNKNOWN (each returns `Err(not ported ...)` in the port when a scen
 - `TriggerSneezeCough` (a world sound with an `IsoGameCharacter` emitter), god mode, burning to death, vehicles (`UpdateWetness` in a car), tents and beds as objects (the bed type is a probe flag), the weight-carried damage of `BodyDamage.Update` (inventory weight; `capw` is read from the headless inventory), corpse sickness (`CorpseCount` chunk data; the probe reports 0), `Hemophobic` (`getTotalBlood`), the Lua events of the body, blood on clothing and floors (`addBlood`, visuals), eating (`JustAteFood` reads `Food` items; only the `Nutrition` side is compared), the attacking metabolic target (`WeaponType`), `Thermoregulator_tryouts.java` (not ported by decision).
 
 ## Inventory items and containers by direct port (2026-11-18)
-`sh tools/oracle.sh inventory` prints `OK` (golden hash `tests/golden/engine/inventory.sha256`, test `inventory_matches_original` in `crates/zomboid-engine/tests/oracle_hashes.rs`). `tests/original_probe/InventoryProbe.java` runs the ORIGINAL `InventoryItemFactory`, `InventoryItem`, `ItemContainer`, `Food` and `DrainableComboItem` inside the booted server (`ServerHarness`), with `GameServer.server` cleared while it runs: the items' `update()` reads the game clock in single-player (`calculateTimeMultiplier`), a server reads `System.currentTimeMillis()`, which no port can reproduce. `pz-dump inventory` prints the same lines from `crates/zomboid-engine/src/zombie/inventory/runtime/` (`item.rs` the items, `world.rs` the arenas and what an operation reads from the rest of the game, `container.rs` `ItemContainer`, `food.rs` `Food`), an arena `World` of items and containers addressed by index. Floats print as raw bits and `Float.toString`; the generator is `java.util.Random(seed)` with `RandAbstract.id` counted, so every random draw of an operation is compared too.
+`sh tools/oracle.sh inventory` prints `OK` (golden hash `tests/golden/engine/inventory.<os>.sha256`, test `inventory_matches_original` in `crates/zomboid-engine/tests/oracle_hashes.rs`). `tests/original_probe/InventoryProbe.java` runs the ORIGINAL `InventoryItemFactory`, `InventoryItem`, `ItemContainer`, `Food` and `DrainableComboItem` inside the booted server (`ServerHarness`), with `GameServer.server` cleared while it runs: the items' `update()` reads the game clock in single-player (`calculateTimeMultiplier`), a server reads `System.currentTimeMillis()`, which no port can reproduce. `pz-dump inventory` prints the same lines from `crates/zomboid-engine/src/zombie/inventory/runtime/` (`item.rs` the items, `world.rs` the arenas and what an operation reads from the rest of the game, `container.rs` `ItemContainer`, `food.rs` `Food`), an arena `World` of items and containers addressed by index. Floats print as raw bits and `Float.toString`; the generator is `java.util.Random(seed)` with `RandAbstract.id` counted, so every random draw of an operation is compared too.
 
 | What | Class and method | Result |
 |---|---|---|
@@ -179,13 +1405,13 @@ Status: every part of the 3D model and animation-clip loading that is pure Java 
 
 FBX: not ported (E63). No game file reaches any of these (every case above is byte-identical on all 2032 files, nothing is skipped), and each returns an `UNPORTED` error instead of a guess: `LayeredTexture` objects, a texture whose video object carries embedded content (binary or text), a texture with a `UVSet` name outside a mesh, a scene where `FindInstances` would replace a mesh, `MergeMeshes` of skinned meshes in `OptimizeMeshes`, `std::sort` of 24 or more bone weights. Ignored without an error (the library converts them, the game's Java never reads them and the probe does not dump them): camera and light parameters (3 files have one of each; the count and the nodes are compared), `Shape` (blend shape) and `Line` geometry, `RotationOrder` `SphericXYZ` (the library warns too), FBX files older than 2011 (rejected like the library). Materials are dumped by `fbxscene` (`+mat`) and match, although the game's Java never reads an `AiMaterial`.
 
-FBX: measured on the macOS library, UNKNOWN for Windows (E63). The reference is the x86-64 slice of the macOS `libjassimp.dylib` (libc++, Apple libm). The importer itself uses ordered containers and sorts only integer key times (equal keys are indistinguishable), so the STL decision is the one already open for `JoinIdenticalVertices` (`std::unordered_map` order) and `LimitBoneWeights` (`std::sort` ties): MSVC's STL could differ there, UNKNOWN. The libm is the other open point: the rotation keys call `sinf`/`cosf` through Apple's `__sincosf_stret` (not correctly rounded for about 0.026% of arguments, measured), the quad test of `TriangulateProcess` calls `acosf`; this port uses correctly rounded `f64` `sin`/`cos` rounded to `f32`, which matches on every corpus file but differs from the library on a random rotation key about 0.1-0.5% of the time (3001 random rotation curves fed to `door1.fbx`). A Windows build of the library (UCRT `sinf`/`cosf`, MSVC STL) may therefore differ from this reference in the last bit of some rotation keys: UNKNOWN, not measured (no Windows build here).
+FBX: measured on the macOS library and (2026-12-08) on Windows' `jassimp64.dll` over the game corpus, with the MSVC STL order ported (see the Windows list at the top); the libm notes below still apply to inputs outside the corpus (E63). The reference is the x86-64 slice of the macOS `libjassimp.dylib` (libc++, Apple libm). The importer itself uses ordered containers and sorts only integer key times (equal keys are indistinguishable), so the STL decision is the one already open for `JoinIdenticalVertices` (`std::unordered_map` order) and `LimitBoneWeights` (`std::sort` ties): MSVC's STL could differ there, UNKNOWN. The libm is the other open point: the rotation keys call `sinf`/`cosf` through Apple's `__sincosf_stret` (not correctly rounded for about 0.026% of arguments, measured), the quad test of `TriangulateProcess` calls `acosf`; this port uses correctly rounded `f64` `sin`/`cos` rounded to `f32`, which matches on every corpus file but differs from the library on a random rotation key about 0.1-0.5% of the time (3001 random rotation curves fed to `door1.fbx`). A Windows build of the library (UCRT `sinf`/`cosf`, MSVC STL) may therefore differ from this reference in the last bit of some rotation keys: UNKNOWN, not measured (no Windows build here).
 
 glTF2: not ported (E66). No game file reaches any of these (every glb case is byte-identical on all 59 files), and each returns an error that starts with `UNPORTED glTF2:` instead of a guess: `extensionsUsed`/`extensionsRequired` and any extension object on a material, mesh, primitive, skin, node or animation (the 59 files use none), sparse accessors, buffers with a `uri` or a second buffer, images given as a data URI, morph targets and mesh `weights`, cameras and lights on a node, `skin.skeleton`, a skin without `inverseBindMatrices`, material members other than `name`, `pbrMetallicRoughness` (`baseColorFactor`, `baseColorTexture`, `metallicFactor`, `roughnessFactor`), `emissiveFactor`, `doubleSided`, `alphaMode`, `alphaCutoff` (so no normal, occlusion, emissive or metallic-roughness texture), texture info members other than `index` and `texCoord`, an animation channel without a node, primitive modes other than TRIANGLES (the library decodes POINTS, LINES, LINE_LOOP, LINE_STRIP, TRIANGLE_STRIP and TRIANGLE_FAN; it is decompiled but not ported), colour accessors that are not VEC4, weights that are not float VEC4, joints that are not u8/u16 VEC4, an inverse bind matrix or keyframe accessor that is not float. glTF 1 (`version 1` in the GLB header) is another importer (`glTFImporter`) and `.gltf` text files are not game files (all 59 are binary `.glb`, version 2); neither is ported. Not visible through jassimp and so not dumped: the embedded texture bytes, scene and node metadata, the asset block.
 
 glTF2 (E66), measured on the macOS x86-64 library and reproduced on all 59 files and on six hand-made files: the objects are loaded lazily (`LazyDict::Retrieve`): an object is created on its first use and appended to its dictionary AFTER its own `Read`, so a node's children (and their meshes) come before the node and a mesh before the skin that uses it; `Asset::Load` retrieves the default scene's nodes (the `scene` member, else `scenes[0]`), then every skin, then every animation (a channel target outside the scene loads that node). The `Ref` index is the load-order position, and it decides the order of the `aiMesh`es, the material indices (a primitive without a material gets the index after the loaded ones, a default material appended), the numbering of embedded textures (`*N`) and the keys of the channel map; objects nothing refers to are never loaded. An unnamed node is named after its id (`nodes[N]`), so bone names are never invented. A mesh gives one `aiMesh` per primitive (`<name>-<p>` when there are several), vertices are renumbered by first use in the index buffer, normals, colours and UV sets are read only when their accessor has the position count, tangents only next to normals (bitangent `(N ^ T) * w`, the cross product times the tangent's w), colours as `u8/255.0f`, `u16/65535.0f` or float, `V = 1 - v`; a face with an index out of range is dropped. Bone weights come from every `JOINTS_n/WEIGHTS_n` set (weight above 0, joint below the joint count), a bone without weights gets one weight `(0, 0.0)`. Animations: the channel order is that of a libc++ `std::unordered_map<unsigned, ...>` keyed by the node's `Ref` index (identity hash, bucket counts 2, 5, 11, 23, 47, 97, a new node first in its bucket, rehash behind the bucket head: `libcxx_map.rs`, 120-channel files and shuffled trees match), key times are `float(t) * 1000.0f`, `CUBICSPLINE` takes the value at offset 1 of 3, `STEP` is read as linear, a node without a channel path but with static TRS gets a single key at time 0, the duration is the largest last key and the ticks per second 1000. Materials: properties in the library's order (`?mat.name`, `$clr.diffuse`, `$clr.base`, textures with `$tex.file` (`*N` for an embedded image, else the uri), `$tex.uvwsrc`, then with a sampler `$tex.mappingname`, `$tex.mappingid`, `$tex.mapmodeu/v` (wrap 0, clamp 1, mirror 2) and the raw GL filter enums when set; WITHOUT a sampler only `$tex.mapmodeu/v` = 0), `$mat.metallicFactor`, `$mat.roughnessFactor`, `$mat.shininess`, `$clr.emissive`, `$mat.twosided`, `$mat.opacity`, `$mat.gltf.alphaMode`, `$mat.gltf.alphaCutoff`, `$mat.shadingm` = 11). Numbers are `rapidjson`'s: an integer stays integer, a fraction is `d / 10^k` in double with at most 17 significant digits (not `strtod`), converted to float. An image without a `uri` needs `bufferView` and `mimeType` (the library's error text is reproduced).
 
-glTF2: measured on the macOS library, UNKNOWN for Windows (E66). The reference is the x86-64 slice of the macOS `libjassimp.dylib`. Two places depend on the standard library or libm: the channel order of an animation comes from libc++'s `std::unordered_map` (MSVC's STL has another bucket and node order, so on Windows the `aiAnimation` channels, and with them the order the game sees bones animated, could differ; UNKNOWN) and the rotation matrix of a node given as a TRS quaternion uses float arithmetic of the compiled library (port: the same float operations in the same order, matches on all 59 files and on the synthetic ones; whether MSVC contracts them differently is UNKNOWN). The importer reads no `sinf`/`cosf`.
+glTF2: measured on the macOS library and (2026-12-08) on Windows' `jassimp64.dll` (the channel order is MSVC's `std::unordered_map` there, ported in `msvc_map.rs`; all 59 files identical) (E66). The reference is the x86-64 slice of the macOS `libjassimp.dylib`. Two places depend on the standard library or libm: the channel order of an animation comes from libc++'s `std::unordered_map` (MSVC's STL has another bucket and node order, so on Windows the `aiAnimation` channels, and with them the order the game sees bones animated, could differ; UNKNOWN) and the rotation matrix of a node given as a TRS quaternion uses float arithmetic of the compiled library (port: the same float operations in the same order, matches on all 59 files and on the synthetic ones; whether MSVC contracts them differently is UNKNOWN). The importer reads no `sinf`/`cosf`.
 
 ## Radio data and scripts by direct port (2026-11-16)
 `sh tools/oracle.sh radio` -> `OK   radio: 75917 lines identical`. The booted original server (`RadioProbe` in `ServerHarness`) runs 718 commands of `tests/radio_cases.txt` on the ORIGINAL classes (`ZomboidRadio`, `RadioScriptManager`, `RadioChannel`, `RadioScript`, `RadioBroadCast`, `RadioLine`, `RadioData`, `RadioTranslationData`, `Translator`, `Rand`) and `pz-dump radio` runs the same commands on the port; every step prints the state both sides reached. Inputs: the player's own `radio/data/RADIO_SAVE.txt` (`radiosave @real`), 28 hand-made save files, files the original's own `Save` wrote (`saveto`/`updatescripts ... name`, then `radiosave @name`), 87 crafted `RadioData` XML files (88 `xml` commands) and 21 translation files in `tests/radio_crafted` (invented IDs and texts; nothing of the game's data is committed). `RadioData.xml` of the game (the only radio file; 1.5 MB: 18 channels, 36 scripts, 1123 broadcasts, 13166 lines) is read by the port itself from `media/radio` and its texts from the `RD_<id>` translations of `RadioData.json`.
@@ -221,7 +1447,7 @@ The Lua side is stood in for, and proved only for the game's Lua: of the `OnLoad
 
 UNKNOWN / not ported:
 - Single player and client: the harness is a dedicated server (`GameServer.server`), so `getGameMode()` is `Server`; the `SinglePlayer` and `Client` branches (device wake-up in `UpdateScripts`, the player-speech loop of `update`, `GameClient.sendRadioServerDataRequest`, `LouisvilleObfuscationCheck`, which is a no-op on a server) are not compared.
-- Devices: `DeviceData` and `WaveSignalDevice` lookups (`RegisterDevice`, `DistributeTransmission`, `DistributeToPlayer`, `doDeviceRangeDistortion`) are not ported (the server has no device; the oracle sees a transmission only through the Rand draws of its scrambling), nor `RecordedMedia.init`/`save`, `StorySoundManager`, `FreqListEntry`, and the network (`GameServer.sendIsoWaveSignal` and `sendRadioPostSilence` loop over no connection; `WriteRadioServerDataPacket`).
+- Devices: `DeviceData` and `WaveSignalDevice` lookups (`RegisterDevice`, `DistributeTransmission`, `DistributeToPlayer`, `doDeviceRangeDistortion`) are not compared (written later, see "Radios and televisions that play"; the server has no device; the oracle sees a transmission only through the Rand draws of its scrambling), nor `RecordedMedia.init`/`save`, `StorySoundManager`, `FreqListEntry`, and the network (`GameServer.sendIsoWaveSignal` and `sendRadioPostSilence` loop over no connection; `WriteRadioServerDataPacket`).
 - Mods (`RadioData.fetchRadioData` over mod folders), the community translation files of `loadRadioScripts` (language other than EN with content translations enabled; `currentTranslation` is read by `checkForTranslation`, which nothing calls, so the output would not change), `getTranslatorNames` and the order of several `media/radio/*.xml` files (the port sorts the names; the game has one file, so `File.list` order is unobserved).
 - XML decoding: only the encodings listed above; any other JDK charset name (the original accepts many) fails in the port, UNKNOWN; XML features beyond those in the crafted files (external entities, namespaces) are unmeasured.
 - The Unicode tables of `Character.isLetter` come from the JDK that runs the oracle here (`java` 27.0.1); the game's own JRE (25) may differ for characters added in Unicode 17 (UNKNOWN). `String.toLowerCase`/`toUpperCase` (full mappings) are untouched.
@@ -240,8 +1466,8 @@ E53 measured which files the original game writes into a save folder and which o
 | `map_visited.bin` (4,016,044 bytes) | `WorldMapVisited.getInstance` load, legacy format included (`save`) | compared: real file, files made by the original's own mutators and `save()` (the port re-applies the same commands and writes the same hash), hand-made headers, short and long bodies, `MapAllKnown` | `visited` (80 lines) |
 | `isoregiondata/datachunk_*.bin`, `RegionHeader.bin` (40 chunks) | `IsoRegionWorker.loadSaveMap`, `JobChunkUpdate.addChunkFromFile`/`readChunksPacket`, `DataChunk.load`, `DataRoot` lookups (`JobChunkUpdate.saveChunksToDisk`) | compared (the saved flags); the regions derived from them are not ported (below) | `isoregion` (151 lines) |
 | `erosion.ini` | `ErosionConfig.readFile` (`writeFile`) | compared: real file and 41 hand-made files | `erosionini` (3655 lines) |
-| `map_ver.bin`, the `GMTM` header of `map_t.bin` | `IsoWorld.readWorldVersion`, the `map_ver.bin` read of `IsoWorld.init`, `GameWindow.ReadString(DataInputStream)` (`GameWindow.save`) | compared | `mapver` (40 lines) |
-| `map_t.bin` body (GameTime), `map_sand.bin`, `map_meta.bin`, `map_zone.bin`, `map_basements.bin`, `metagrid/*`, `map_animals.bin`, `z_outfits.bin`, `global_mod_data.bin`, `iTrack.bin`, `fishingData.bin`, `recorded_media.bin`, `WorldDictionary.bin`, `map/<x>/<y>` chunk files, `vehicles.db`, `players.db` | | compared before E53 (the sections below: `gametime`, `sandbox`, `mapmeta`, `mapzone`, `animalzones`, `outfits`, `moddata`, `FishingSaveProbe`, `chunksave`, `worlddictionary`) | those cases |
+| `map_ver.bin`, the `GMTM` header of `map_t.bin` | `IsoWorld.readWorldVersion`, the `map_ver.bin` read of `IsoWorld.init`, `GameWindow.ReadString(DataInputStream)` (`GameWindow.save`) | compared; the new-game `map_ver.bin` writer is also compared for five map names | `mapver` (40 lines), `newgamesave` (5 lines) |
+| `map_t.bin` body (GameTime), `map_sand.bin`, `map_meta.bin`, `map_zone.bin`, `map_basements.bin`, `metagrid/*`, `map_animals.bin`, `z_outfits.bin`, `global_mod_data.bin`, `iTrack.bin`, `fishingData.bin`, `recorded_media.bin`, `WorldDictionary.bin`, `map/<x>/<y>` chunk files, `vehicles.db`, `players.db` | | compared before E53 (the sections below: `gametime`, `sandbox`, `mapmeta`, `mapzone`, `animalzones`, `outfits`, `moddata`, `FishingSaveProbe`, `chunksave`, `worlddictionary`); `DictionaryData.saveToByteBuffer` compared for empty and loaded dictionaries; `WorldDictionary.init` compared with empty load lists; `PlayerDB.SQLPlayerStore.add` with an existing serialized player row; `ObjectIDManager.checkForSaveDataFile(true)` after `clear`; `GameTime.save(DataOutputStream)` plus the single-player climate body for a synthetic new game with no running weather or mod data; `Nutrition.save` and `Fitness.save` with synthetic populated fields | those cases; `newgamesave` (30 lines) |
 | `zpop/zpop_*.bin`, `zpop/zpop_ids.bin`, `zpop/zpop_virtual.bin`, `chunkdata/chunkdata_*.bin` | native code (`PZPopMan64`, `MapCollisionData`) | NOT compared, no Java loader exists (below) | none |
 | `reanimated.bin` (8 bytes: version 249, 0 zombies) | `ReanimatedPlayers.loadReanimatedPlayers` | NOT compared: it reads `IsoObject.factoryFromFileInput` and `IsoZombie.load`, and `IsoZombie` is not ported; the real file holds no zombie | none |
 | `entity_data.bin` (4 bytes: 0 entities) | `GameEntityManager.load` (`MetaEntitySystem.saveMetaEntities`) | NOT compared: needs the entity engine and component loaders; the real file holds no entity | none |
@@ -267,7 +1493,12 @@ Ported: `zombie.globalObjects` (`SGlobalObjects`, `SGlobalObjectSystem` load, `G
 
 UNKNOWN / not ported:
 - `zpop/*` and `chunkdata/*` are written and read by native libraries (`ZombiePopulationManager` has `private static native` methods `n_init`, `n_config`, `n_updateMain`, `n_save`, ... and loads `PZPopMan64`; `MapCollisionData` has `n_init`, `n_chunkUpdateTask`, `n_save`, ... and only hands the sub-folder names `chunkdata` and `zpop` to the native side with `n_setGameState`). The Java side has no loader to port, so this is outside the direct-port method (porting decompiled Java); the formats are not documented anywhere in the Java, and nothing here was attempted on the native side. The real save's `zpop_32_45.bin` (28,280 bytes), `zpop_virtual.bin` (11,830), `zpop_ids.bin` (6) and `chunkdata_32_45.bin` are therefore unchecked.
-- Isoregion data derived from the saved flags (`IsoChunkRegion`, `IsoWorldRegion`, `DataRoot.processDirtyChunks`, flood fill and merging) and the network packet forms of the same data are not ported; the `isoregion` case compares the loaded `DataRoot` (levels, flags, square lookups by world coordinate) only. The writers (`JobChunkUpdate.saveChunksToDisk`, `DataChunk.save`) run from the original in the probe and are not ported (the probe writes the crafted `RegionHeader.bin` itself, in the format the worker thread writes: version, count, ids), so the port reads these saves and cannot write them; the same holds for `gos`, `savemeta` and the `map_ver.bin` writer. The writers that are ported and compared are `WorldMapVisited.save` (equal file hashes) and `ErosionConfig.writeFile`'s text (the file I/O around it is not).
+- Isoregion data derived from the saved flags (`IsoChunkRegion`, `IsoWorldRegion`, `DataRoot.processDirtyChunks`, flood fill and merging) and the network packet forms of the same data are not ported; the `isoregion` case compares the loaded `DataRoot` (levels, flags, square lookups by world coordinate) only. The writers (`JobChunkUpdate.saveChunksToDisk`, `DataChunk.save`) run from the original in the probe (the port's own came later: "Leftovers of the map and the farm"; the probe writes the crafted `RegionHeader.bin` itself, in the format the worker thread writes: version, count, ids), so the case compares only the port's reading of them; `gos` and `savemeta` still compare readers only. The writers that are ported and compared are `WorldMapVisited.save` (equal file hashes), `ErosionConfig.writeFile`'s text (the file I/O around it is not), the `map_ver.bin` part of `GameWindow.save` (equal bytes for five map names), `DictionaryData.saveToByteBuffer` (equal bytes for an empty dictionary and one loaded from the isolated save), `IsoMetaGrid.save` for the synthetic single-player grid described below, and the 209-byte `map_t.bin` from `GameTime.save(DataOutputStream)` with a non-running climate, no mod data table and fixed date, time, helicopter schedule and climate offsets. `newgamesave` compares that full file byte for byte (`RUSTC_WRAPPER="" sh tools/oracle.sh newgamesave` → `OK   newgamesave: 32 lines identical`). The same `newgamesave` run compares `Nutrition.save` and `Fitness.save` buffers for synthetic populated values, including two stiffness keys and all five Fitness collections. Synthetic complete `IsoPlayer.save` blobs with an empty inventory and with two identical plain items are compared; the actual menu character and HashMap key collisions remain UNKNOWN. Active weather, climate mod data and a client save have writers but remain UNKNOWN by oracle. `WorldDictionary.init` with empty script, erosion and XUI lists now writes `WorldDictionary.bin` and `WorldDictionaryReadable.lua` identically in the headless probe; it writes no log in this empty case. The vanilla item, entity and erosion lists are now registered and their combined 115,385-byte binary is oracle-identical; script/string registers and the full WorldDictionary.init files remain NOT PORTED. The client now writes the partial dictionary and a continuable new-game folder (trace below).
+- `newgamesave` also compares all 16,384 bytes of a new `players.db` after the original `PlayerDB.SQLPlayerStore.add` and the Rust writer insert the same row (id 1, world version 249, position/name/death flag and 4,363-byte `data` blob read from the isolated save). The only SQLite library difference before the Rust writer set the original header value was the version number at offsets 98–99: original JDBC SQLite 3.48.0 versus bundled rusqlite SQLite 3.46.0. This verifies the database container and insert for that row, which still uses the source blob; the separate synthetic `IsoPlayer.save` blobs are compared, while byte parity of the actual menu character remains UNKNOWN; the client now writes and reloads a character row (trace below). The same case compares `IsoMetaGrid.save(ByteBuffer)` for a synthetic 2×2 new-world grid, both empty and with one authored room and building plus two user-defined entries that the original excludes. The Rust writer matches those bytes. It has not been checked over the actual loaded map; nonempty safehouse, zone, faction and stash lists have no writer yet, so a complete new-game `map_meta.bin` remains UNKNOWN. `Stats.save(ByteBuffer)` now writes the 24 ordered floats; `sh tools/oracle.sh newgamesave` printed `OK   newgamesave: 23 lines identical` (2026-12-13, Windows), including non-default Hunger/Panic and clamped Boredom/Temperature. The complete new-character player blob remains UNKNOWN.
+- `newgamesave` compares the full 41 bytes of a new `id_manager_data.bin` after `ObjectIDManager.clear` and `checkForSaveDataFile(true)`: version 249, four permanent types (Item, Container, DeadBody, Vehicle) with last ID zero. Saving counters after IDs have been allocated is UNKNOWN.
+- `newgamesave` now also compares `CharacterTraits.save` for SlowReader, Brave and a repeated SlowReader in insertion order, and `BodyDamage.save` for a newly constructed player with all 17 parts, conditional bandage/infected-wound/splint fields on the left hand, changed cold/pain fields and a full `Thermoregulator.save` node array. `sh tools/oracle.sh newgamesave` printed `OK   newgamesave: 23 lines identical` (2026-12-13, Windows). The complete synthetic `IsoPlayer.save` blob is compared below; a real menu-selected character save remains UNKNOWN.
+- The same 23-line diff compares `IsoGameCharacter.XP.save` for a constructed player with nonzero total XP and a single Cooking perk XP/multiplier. Multi-key `HashMap` iteration order, perk-level entries and the complete new-character XP blob remain UNKNOWN.
+- `SurvivorDesc.save` is compared with a synthetic name, profession, two extras, one Cooking XP boost and voice. `HumanVisual.save` is compared for the original newly constructed player's visual after fixed colours, hair model, skin texture and non-attached hair, with an `ItemVisual` body entry. The same case now compares `ItemContainer.save` for two empty containers (constructor defaults and changed type, exploration, looted and capacity), `PlayerCraftHistory.save` for zero entries and one UTF-16 recipe key, and `PlayerCheats.save` for zero and two enum flags. `RUSTC_WRAPPER="" sh tools/oracle.sh newgamesave` printed `OK   newgamesave: 32 lines identical` (2026-12-13, Windows). The same case also compares `InventoryItem.saveWithSize` for a plain item with changed uses, condition and favourite, and the full `IsoPlayer.save` blob of a newly constructed player both with an empty inventory and with two identical plain items compressed into one group (32 lines). Clothing and other starting-item subclasses and byte parity of the actual menu-selected character remain UNKNOWN; the client save/load round trip is measured below.
 - `Helicopter.load`'s single-player branch, `MetaTracker.save`, `StatisticsManager.save`, `WorldGenParams.save`, `MapItem.SaveWorldMap` and the `gos` writer exist only in the original (they produced the committed inputs).
 - (E56 fixed the first part: `java::parse_int` takes the BMP digits of every script and `java::parse_double`/`parse_float` read hex floats, both measured in the `radio` oracle and by unit tests; the E53 cases still print `OK`.) A Java string holding an unpaired surrogate (a `map_ver.bin` map list written with one) comes out of the port with U+FFFD, since a Rust `String` cannot hold it (that case was left out of `mapver`).
 - The speed scaling `ErosionMain.initConfig` applies after reading `erosion.ini`, `ErosionConfig`'s network `save`/`load` (`ByteBufferWriter`), and everything that happens to these states after the load.
@@ -336,7 +1567,7 @@ Measured on the way (each a line of the oracle):
 - `media/data/erosion.ini` does not exist in the install, so the config is the defaults changed by the sandbox options until a save has an `erosion.ini`; `mainTimer` writes it at every tick (the probe prints the last text). `ErosionMain.epoch` is not read from the file.
 - `media/lua/shared/Util/CustomTileProps.lua` (`OnServerStarted`) changes sprite properties before a probe runs (the bathtubs' `waterPiped`, bed types, materials); the square flags of the oracle show it. The ported Lua VM does not expose `IsoSpriteManager` yet, so `pz-dump erosion` reads the three tables of that file at run time and applies them in the file's order (`SetPair`, `RemovePair`, `SetFlag`); a statement of another shape is an error.
 
-UNKNOWN / not ported: the client side of `ErosionMain` (`GameClient` branches, `sendState`, `receiveState`, `DebugUpdateMapNow`, `updateMapNow`, the config over the network), `ErosionData.Square.rand` outside a server (`RandLocation`), the Lua event `OnInitSeasons` (only `LastStand/WinterIsComing.lua` listens), `snowCheck` (empty in the original), the roof-snow setters of the ice queen (nothing calls them), `consolePrint`; of the chunk load, the border squares of a server cell (`EnsureSurroundNotNull` and `RecalcAllWithNeighbours` across cells), the collide, path and vision matrices of the neighbour recalculation, the other steps of `IsoChunk.doLoadGridsquare` (grass regrowth, the Lua `LoadGridsquare` handlers, zombies, `OnObjectAboutToBeRemoved` handlers, barricades), and `IsoChunk.save`/`load` integration of the erosion data beyond the bytes (`ErosionData.Chunk.save/load` and `Square.save/load` are ported and compared as hex). The order in which `ErosionIceQueen` visits its sprite `HashMap` is not defined by the source: the port visits in creation order, which only decides the order in which missing winter sprites would be created (the boot made them all, so no scenario creates any). Whether other Lua of the install changes sprites at server start is UNKNOWN (the oracle shows none beyond `CustomTileProps.lua` in the squares it covers: Rosewood and a town, with trees, bushes, plants, flowers, flowerbeds, street cracks, wall cracks and wall vines).
+UNKNOWN / not ported: the client side of `ErosionMain` (`GameClient` branches, `sendState`, `receiveState`, `DebugUpdateMapNow`, `updateMapNow`, the config over the network), the Lua event `OnInitSeasons` (only `LastStand/WinterIsComing.lua` listens), `snowCheck` (empty in the original), the roof-snow setters of the ice queen (nothing calls them), `consolePrint`; of the chunk load, the border squares of a server cell (`EnsureSurroundNotNull` and `RecalcAllWithNeighbours` across cells), the collide, path and vision matrices of the neighbour recalculation, the other steps of `IsoChunk.doLoadGridsquare` (grass regrowth, the Lua `LoadGridsquare` handlers, zombies, `OnObjectAboutToBeRemoved` handlers, barricades), and `IsoChunk.save`/`load` integration of the erosion data beyond the bytes (`ErosionData.Chunk.save/load` and `Square.save/load` are ported and compared as hex). The order in which `ErosionIceQueen` visits its sprite `HashMap` is not defined by the source: the port visits in creation order, which only decides the order in which missing winter sprites would be created (the boot made them all, so no scenario creates any). Whether other Lua of the install changes sprites at server start is UNKNOWN (the oracle shows none beyond `CustomTileProps.lua` in the squares it covers: Rosewood and a town, with trees, bushes, plants, flowers, flowerbeds, street cracks, wall cracks and wall vines).
 
 ## Loot generation (ItemPicker) by direct port (2026-11-16)
 `sh tools/oracle.sh loot` -> `OK   loot: 339123 lines identical`. The original `ItemPickerJava` (`LootProbe`, a `game_case`: `LuaGameProbe.init` with the shared and server Lua, the three distribution merge events, `Parse`, `InitSandboxLootSettings`, `StashSystem.init`) against the port (`pz-dump loot`). Stage a (`Parse` and the tables) compares the 61672 lines of the parsed tables as before. Stage b compares 5155 scenarios of `tests/loot_scenarios.txt` (61025 containers filled one after another from one seeded `java.util.Random`, as `climate` swaps its generator; 206116 `ITEM` lines; 142 fills end in a Java exception that the port reproduces): per container the `RandAbstract.id` draws it took, the item count and the items' full types in order (`EXC <class>` when the original throws, e.g. the `NullPointerException` of `Clothing.getVisual()`), then one `ITEM` line per item (its path, `id`, `getCurrentUses()`, `getCondition()`, the bits of `getActualWeight()` and `getSharpness()`, `getCurrentAmmoCount()/getMaxAmmo()`, `getUnequippedWeight()`, `isContainsClip()`, the charge; per class the key id, the radio channel, the alarm time, the fluid amount and the `Food` state: age, off ages, cooked/burnt/rotten, cooking time, hunger, thirst, endurance, boredom, unhappiness, stress, fatigue, flu, sickness, pain, calories, carbohydrates, proteins, lipids, poison power, `freezingTime` and frozen; for a bag its `getCapacity()`, its container's capacity, `getWeightReduction()`, item count, the bits of `getContentsWeight()` and `getUnequippedWeight()` and the explored flag, followed by the lines of its own items, path `n.m.k`); per scenario the generator's counter after the last container (`END ... rand=N`). Scenario `seed:room:container:times[:capacity[:same|fresh[:rooms of the building joined by +[:world]]]]`: `times` containers of that type on a square of a room `room` in a building with the given rooms (default just `room`), filled by `ItemPickerJava.fillContainer` (`same` keeps one room, so its `proceduralSpawnedContainer` counts persist; `fresh`, the default, builds a new one each time); `veh/<VehicleDistributions key>` as room fills from that vehicle distribution's normal room with `fillContainerType` and no square; `corpse/<outfit>` as room fills the container (`inventorymale` or `inventoryfemale`) of an `IsoDeadBody` whose `HumanVisual` outfit is `<outfit>` (the probe builds the body on the cell, sets its square and calls `setContainer`); the optional last field `world` is a comma list of `name=value` with `nights` (`GameTime.nightsSurvived`), `tod` (time of day) or a sandbox option (`MaximumDiminishedLoot`, `DaysUntilMaximumDiminishedLoot`, `ElecShutModifier`, `FoodRotSpeed`, `FridgeFactor`, ...), applied for that scenario and put back after it (the building field must then be given; use the room name). The list (E55: 868 scenarios; E58: the bag pairs, a sweep of every distribution pair, feature-heavy pairs with other seeds and capacities, and the world, zombie and corpse scenarios): 2982 plain scenarios (the room/container pairs of the distributions, their vehicle containers, `same`, capacities 4, 8 and 15, a second room in the building for `forceForRooms`); 1897 with a `world` field (`nights` 3 to 400, `tod` 2.5 and 19, `TimeSinceApo` 2 to 4, `ElecShutModifier` -1 to 20 so the fridges and freezers meet the electricity shut-off, `FoodRotSpeed` 1 to 5, `FridgeFactor` 1 to 5, `MaximumDiminishedLoot` 30 to 70 over 0 to 120 days, so the diminished-loot percentage is above 0); 326 zombie containers (`inventorymale`/`inventoryfemale` with no parent) and corpses of each of the 125 `Outfit_<name>` tables of `Distributions.lua` and of one unknown outfit (294 `corpse/` scenarios). Every scenario of the list runs to the end: each of the 61025 fills is compared whole.
@@ -389,6 +1620,12 @@ Ported: `zombie.gameStates.ChooseGameInfo` (`getModDetails`, `getAvailableModDet
 
 UNKNOWN / not ported: the Steam folders (`workshop`, `steam` in `-modfolders` need Steam mode; standalone they add nothing, as measured), the file watchers, `loadModPackFiles`/`loadModTileDefs` (the packs and tiledefs are parsed only), the client's translation-only mods (`loadTranslationMods`), `ActiveModsFile.write` (so `mods/loaded.txt` and `saveModsFile` give an `Err`), `checkMissingMaps` (`MapGroups`; a list with maps gives an `Err`), `isModded`, `getWorkshopItemMods`, `searchForModInfo`, the poster texture (`Mod.getTexture`). `loadModAfter`/`loadModBefore`/`incompatible` are only parsed: the Java side never applies them (the Lua mod selector does, `ModOrderListBox.lua`, not ported). A require cycle passed to `loadMods` recurses without end in the original (StackOverflowError by reading the code; not run). Unicode digits in a Steam id or in `tiledef=`/`Integer.parseInt` are not taken as digits here (Java takes them). Not measured: a case-sensitive file system, a cache dir behind a symlink, `getString`'s `relativeMap` cache (not kept; a cache).
 
+### ChooseGameInfo: maps, and the rest of Mod (2026-12-07, Linux)
+
+`sh tools/oracle.sh choosegameinfo` → `OK   choosegameinfo: 588 lines identical`. The original standalone (`ChooseGameInfoProbe`) against the port (`pz-dump choosegameinfo`), over `tests/choosegameinfo_cases.txt`. Measured: `getMapDetails` of every folder of `media/maps` and `media/maps/challengemaps` in EN and FR (every `Map` getter, floats as bits); crafted maps in a mod's `42` and `common` folders (every key, `\r` line breaks, a BOM, malformed UTF-8, a bad `zoomX`, empty/half/unknown/upper-case `only_for_game_mode`, `map.info` as a folder, broken translation JSON, a mod's map over a vanilla one, a mod's translation over the game's); a failure is not cached, a success is until `Reset`; every `Map` and `Mod` setter; `getTexture` (no poster, null, ready and failed texture, cached); `SpawnOrigin`. All 76 method names are cited. `mods`, `metagrid` and `translator` rerun identical.
+
+UNKNOWN: the real textures. Headless, the original's `getSharedTexture` of a file gives null and `getWhite` aborts the JVM (no GL context), so both sides answer from textures without pixels placed in `Texture`'s shared table; the oracle shows which name is asked for only where one was placed. The port's `Textures` has no failed state (`ChooseGameInfoHost::is_failure`). Not covered by the oracle: `getWhite` throwing inside `getTexture`; game modes a mod registers (`ChooseGameInfoHost::game_mode` answers the base six); the `IOException` while reading `map.info`. The meta grid still reads `map.info` from the game folder alone (the free `get_map_details`): no file map, so a mod's map or override is not seen there. Nothing in the client calls the cached `getMapDetails` or `getTexture` yet.
+
 ## Weather and climate by direct port (2026-11-16)
 `sh tools/oracle.sh climate` → `OK   climate: 306807 lines identical` (about 56 s). The original `zombie.iso.weather.ClimateManager` runs inside the booted dedicated server (`ClimateProbe` in `ServerHarness`) against the port (`pz-dump climate`). The probe: the global `Rand` (`RandStandard`) is swapped for a `java.util.Random(seed)` (the draw counter `id` is printed, so the number of draws is compared too); `GameTime` is set to the scenario date and hour (60 minutes per day, multiplier 1, fps multiplier 2, so `getMultiplier()` is 1.6 on a server); the erosion season (the object `ClimateManager.init` takes from `ErosionMain`) is moved by `setDay` the way `ErosionMain.mainTimer` does on a new date; then `new ClimateManager()` (the server's `ClimateMain.lua` handler runs), `init(metaGrid)`, and per tick the clock core of `GameTime.update` (time of day, nights at 7:00, midnight `advanceOneDay`, minute stamp, ten-minute mark with `updateEveryTenMins`) followed by `ClimateManager.update()`. Scenarios are `seed:year:month:day:hour:days[:options]` (month and day 0-based); the JVM's zone is pinned to UTC. Printed: the set-up (sandbox options, game mode, map bounds), the colours, all 36 season colours, the 40 forecasts after `init` and after every day change (values, fronts, dummy periods), and at every climate tick (each game minute) all 13 climate floats (final and internal), colours, the snow bool, the air masses, snow state, fog, moon phase, view distance, the current front, the weather period (header when it starts or stops, every stage, the running stage) and the thunder clouds and, when it changes, the thunder event the server would send. Floats and doubles are printed with `Float.toString`/`Double.toString`.
 
@@ -410,7 +1647,7 @@ UNKNOWN / not reproduced:
 - `climateHistory`, world flares and the climate-related statics of `Core` other than `forceSnow` are not modelled.
 
 ## The client's startup before the main menu, on the ported Lua VM (2026-11-16)
-`sh tools/oracle.sh luagame` → `OK   luagame: 201101 lines identical`. `LuaGameProbe` runs the ORIGINAL client's steps in the original's order, headless, and then what `luaboot` runs (`LoadDirBase("shared")`, `LoadDirBase("client")`, `ZomboidGlobals.Load`, the boot events), and dumps what `luaboot` dumps plus the UI the scripts built (`UI toAdd|toRemove|UI`, `UICHILD`, `UITABLE`: every `UIElement` with its fields as raw bits and its Lua table, depth first). `pz-dump luagame` does the same on the port (`zombie::game_window::ClientStartup` before `LuaManager.init`, `exposed_game::init_shared` after it). The client is the one `-nosound` starts (`Core.soundDisabled`: the Dummy sound managers and bank, no FMOD). `luaload`, `luaserver`, `luaclient`, `luaboot`, `sandbox` and `translator` are unchanged (104755, 271055, 146715, 155934, 539, 119451 lines identical): their Lua state is the standalone one, only `luagame` has a client's startup behind it.
+`sh tools/oracle.sh luagame` → `OK   luagame: 340482 lines identical` (2026-11-26, Windows 11, JDK 27 probes, en_US: the whole main menu, no slice cut, with the probe inputs below; 228482 on 2026-11-23 with the first cut, 201101 before `Keyboard.create` and the GL check let the menu run). `LuaGameProbe` runs the ORIGINAL client's steps in the original's order, headless, and then what `luaboot` runs (`LoadDirBase("shared")`, `LoadDirBase("client")`, `ZomboidGlobals.Load`, the boot events), and dumps what `luaboot` dumps plus the UI the scripts built (`UI toAdd|toRemove|UI`, `UICHILD`, `UITABLE`: every `UIElement` with its fields as raw bits and its Lua table, depth first). `pz-dump luagame` does the same on the port (`zombie::game_window::ClientStartup` before `LuaManager.init`, `exposed_game::init_shared` after it). The client is the one `-nosound` starts (`Core.soundDisabled`: the Dummy sound managers and bank, no FMOD). `luaload`, `luaserver`, `luaclient`, `luaboot`, `sandbox` and `translator` are unchanged (104755, 271055, 146715, 155934, 539, 119451 lines identical): their Lua state is the standalone one, only `luagame` has a client's startup behind it.
 
 Steps of the original, in order (read from the decompiled `MainScreenState`, `GameWindow` and the game states; each run by the probe and ported unless listed under "cannot run"):
 - `MainScreenState.main`: `RandStandard`/`RandLua.init`, `Bullet.init`, the `-nosound` argument, `InitDisplay`'s language option (no `options.ini` on a fresh cache: from `user.language`), the asset managers.
@@ -423,12 +1660,48 @@ Cannot run headless (each measured by running it in the probe):
 - `ZomboidFileSystem.loadMods` needs `RandStandard.init` first (NullPointerException otherwise); `ScriptManager.Load` needs `Bullet.init` (the vehicle scripts call it); both are in the steps above.
 - `Core.loadOptions` (`InitDisplay`) fails on the GLFW display modes (no display): left out; every option keeps its initialiser and the language comes from `user.language`.
 - FMOD record devices (`Core.getOptionVoiceRecordDevice`, `VoiceManager.RecordDevices`) need a sound system: `-nosound` gives device 0 and an empty table.
-- `Keyboard.initKeyNames` needs LWJGL's keyboard: not run, so `Keyboard.getKeyName` returns null for every code below 256 and `getKeyName(code)` (the global) returns null: this is where both runs stop (see below).
+- `Keyboard.initKeyNames` runs headless (`Keyboard.create`, the field names; the GLFW key-name branch needs a window: the layout's names are UNKNOWN).
+- OpenGL: the probe runs with `tests/original_probe/GlChecksAgent.java` (`-javaagent`, luagame only), which puts LWJGL's own capability check (`GL.getCapabilities()`, `Checks.CHECKS`) in front of every native `org.lwjgl.opengl` function, so a GL call without a context throws LWJGL's `IllegalStateException: No GLCapabilities instance set for the current thread. ...` instead of aborting the JVM in LWJGL's function-missing handler. No GL state is made up. The texture uploads the menu's Lua causes (`getVideo`, `Texture.getWhite`, `getTexture`) run in `RenderThread.queueInvokeOnRenderContext`, whose `RenderContextQueueItem.invoke` logs the exception and carries on, so the original's `OnMainMenuEnter` callback completes (`true`).
 - `ModelManager.create` and `TileDepthTextureManager.init` abort the JVM without OpenGL (exit 134); `TileDepthMapManager.init` needs the latter's textures (NullPointerException): left out.
 - `RandStandard`/`RandLua` take their seed from `SecureRandom` (`PZSeedGenerator`): the probe gives both a `CellularAutomatonRNG` with a fixed seed after `initShared`'s `init` (`{0,0,0,1}`, `{0,0,0,2}`), which the port uses too (nothing draws between).
 - `Bullet.getPZBulletVersion` is a native library call: the measured value `"1.0.0.28"` is a constant in `zombie/core/core.rs`; `Core.getGitSha` is `"4a0e9546ec"` when `Core.IS_DEV` is false.
 
-What the Lua does after `OnMainMenuEnter` (`MainScreen.lua:1686`): `MainScreen:instantiate` builds the main-menu UI and the options screen; in both runs it stops in `MainOptions:addKeybindingPanel` (`MainOptions.lua:2185`) with `__concat not defined for operands:  and null`, because `getKeyName(tonumber(v.key))` is null without `Keyboard.initKeyNames`. So the main menu does not open fully in either; the port reaches exactly the original's last state (the terms window in `UIManager.toAdd`/`toRemove`, the Lua globals and Java state the options screen filled).
+What the Lua does after `OnMainMenuEnter` (`MainScreen.lua:1686`): `MainScreen:instantiate` builds the main-menu UI, the options screen, character creation, the sandbox and server screens; both the original and the port run it to the end (`true`, compared line for line since 2026-11-26).
+
+Probe inputs (luagame only; the locale applies to the original only):
+- The main menu plan's gates (2026-11-26, Windows 11, JDK 27, rustc 1.100): `luaload` 104755, `luaserver` 271055, `luaclient` 146715, `luaboot` 155934, `translator` 119451, `luagame` 340482, `menudraw` 445 lines identical (one case per `oracle.sh` call). `sandbox` not run here: its input is a save of the isolated profile (`profile/Saves/Sandbox/2026-11-07_22-34-13/map_sand.bin`), which exists on the macOS machine only (`FAIL sandbox (java probe)`: NoSuchFileException). `sh tools/check.sh --quick`: `cargo fmt --check` fails only on `crates/zomboid-scene/src/scene.rs:1331` (formatting older than this work); clippy `-D warnings` fails on 30 lints older than this work (`chunks_exact_to_as_chunks` 19, `needless_range_loop`, `needless_late_init`, `too_many_arguments`, ... in assimp, erosion, zones, radio, `zomboid-content/src/rng.rs`; none in the files of the menu slices); the tests pass but `zomboid-engine --test oracle_hashes` (25 of 88 failed on Windows: the goldens were macOS hashes, e.g. `luaload`'s Rust output hashes to the Windows original's `cdb11536...`, the golden was `0597a268...`; `loot` exceeds Windows' command-line length). Fixed the same day: the goldens are per platform since (see "Golden hashes per platform").
+- No slice cut (2026-11-26, branch feat/date-format, Windows): `LuaGameProbe`, `MenuDrawProbe` and pz-dump no longer cut anything; the whole `MainScreen:instantiate` (every screen it creates, to `startNormalMainScreen`) runs on both sides and `OnMainMenuEnter` returns `true` on both. `sh tools/oracle.sh luagame` → `OK   luagame: 340482 lines identical` (2026-11-26, Windows 11, JDK 27 probes, en_US), `menudraw` → `OK   menudraw: 445 lines identical` (the frame now draws the whole menu: 326 lines with the earlier cuts); `luaboot` 155934, `luaclient` 146715, `luaload` 104755, `luaserver` 271055, `translator` 119451 unchanged. A probe input pins the clock instead (`LuaGameProbe.clock`, pz-dump's `luagame_clock`, applied where the cut was): the JVM's default zone becomes UTC and `getInstance` in the global class table `PZCalendar` (also the global `Calendar`) returns `new PZCalendar(c)` for a GregorianCalendar in UTC at 1764163925123 ms, so MapSpawnSelect's save name is `2025-11-26_13-32-05` on both sides (the real client passes the host's wall clock to `MenuSession::boot`). Ported for the move: `zombie.util.PZCalendar` (`getInstance` at the platform's `current_time_millis`, `getTime`, `getTimeInMillis`, `setTimeInMillis`; LuaManager.exposeLuaCalendar's global `Calendar`), `java.util.Date`, `java.text.SimpleDateFormat(String, Locale)` (SimpleDateFormat.compile: letter runs, quotes, IllegalArgumentException for other letters) and `format(Date)` for the numeric fields y M d H k K h m s S (zeroPaddingNumber with English digits; `yy` keeps two digits), in UTC (`zombie::lua::exposed_calendar`); `Texture.getWhite` (`white = new Texture(32, 32, "white", 0)`; without a render context the GL upload throws after `white` is set, so the first call from Lua gives nil and the shared table gets no `white.png` entries, later calls give `white`: measured, the headless original's `ModInfoPanelDesc.tex` is nil); `ServerSettingsManager` (`zombie::lua::exposed_server_settings`: `instance` and `getServerSettingsManager()`, `getSettingsFolder` = getCacheDir's string with `File.separator` + `Server` (backslashes on Windows, measured in the dump), `readAllSettings` (the folder made with mkdirs; a settings `.ini` found would make a ServerSettings: not ported), `getSettingsCount`, `getSettingsByIndex`, `isValidName`, `getNameInSettingsFolder`, the length checks, `getSuffixes`); `getModDirectoryTable` (getAllModFolders; a listing not made yet is made without being kept, ZomboidFileSystem's `peek_all_mod_folders`). For menudraw's frame: `TextManager.MeasureFont` from Lua, `getGameTime()`/`GameTime.getInstance()` (`GameTime.instance`, the field initialiser's object) with `getMultiplier` (no IsoPlayer, so not the sleeping branch: 0.8 with the initial fields), `MainScreenState.getInstance()` = null (`instance` is set by MainScreenState.enter, which neither the probe nor the port's client runs, so MainScreen:prerender skips the logo block on both sides; the real game draws it: the port's client does not yet). Exposure spliced from the same day's Windows luaexpose measurement: `zombie.util.PZCalendar` (176), `zombie.network.ServerSettingsManager` (177), `zombie.GameTime` (178), `zombie.gameStates.MainScreenState` (179). UNKNOWN: a player's own time zone and locale (the port formats in UTC with English symbols), month/day names and the other pattern letters (not ported), ServerSettings objects (a cache with server settings files), mods in the cache's `mods` folder (none in the oracle's fresh cache).
+- The previous cut (moved 2026-11-26, branch feat/world-map, Windows): `LuaGameProbe.cut` and pz-dump's `luagame_cut` replace `new` in the global class table `SimpleDateFormat` with a `LuaGameProbe$Cut` that throws `RuntimeException("slice cut: java.text.SimpleDateFormat.new")`, reached from `MapSpawnSelect:create` line 953 (`SimpleDateFormat.new("yyyy-MM-dd_HH-mm-ss", Locale.ENGLISH)`, whose `format(Calendar.getInstance():getTime())` becomes the save name entry's text and its table's `title`: the wall clock's date in the default time zone, so comparing past it needs both sides to read the same clock, a probe input not designed yet). `sh tools/oracle.sh luagame` → `OK   luagame: 284752 lines identical` (2026-11-26, Windows 11, JDK 27 probes, en_US), `menudraw` → `OK   menudraw: 326 lines identical`; the other Lua cases keep their counts (`luaboot` 155934, `luaclient` 146715, `luaload` 104755, `luaserver` 271055, `translator` 119451). Now compared: `MapSpawnSelectImage:instantiate` (the map panel's table with its `javaObject` UIWorldMap and `mapAPI` UIWorldMapV3) and `MapSpawnSelect:create` up to the save name entry. Ported for the move: `zombie.worldMap.UIWorldMap` (`zombie::world_map::ui_world_map`: `UIWorldMap(KahluaTable)` as a UIElement with its own fields `mapEditor` and `doStencil`, its `apiV3` object, `getAPI`/`getAPIv3`, `isMapEditor`/`setMapEditor`, `setDoStencil`, UIElement's methods on it; `render` does nothing for a hidden map and is not ported for a visible one), WorldMapRenderer's 49 boolean options in declaration order with their defaults, and UIWorldMapV1's `setBoolean`/`getBoolean` on the API object (an unknown name: nothing / false). Exposure spliced from the same day's Windows luaexpose measurement: `zombie.worldMap.UIWorldMap` (java class 171), `UIWorldMapV3` (172), `java.text.SimpleDateFormat` (173, for the cut), `java.util.Locale` (174, `Locale.ENGLISH` is evaluated before the cut is called) and `java.lang.Character` (175, the class of Locale's Character statics). UNKNOWN: the option values the Lua sets (internal to the renderer: no line of the dump shows them, and nothing before the cut reads them back); the map data, style, markers, symbols, view and drawing (not ported).
+- The previous cut (moved 2026-11-26, branch feat/server-list, Windows): `LuaGameProbe.cut` and pz-dump's `luagame_cut` replace `new` in the global class table `UIWorldMap` with a `LuaGameProbe$Cut` that throws `RuntimeException("slice cut: zombie.worldMap.UIWorldMap.new")`, reached from `MapSpawnSelectImage:instantiate` (MapSpawnSelect.lua line 17, from `MapSpawnSelect:create` line 926, `MainScreen:instantiate` line 726): the world map element and its `getAPIv3` options, not ported. `sh tools/oracle.sh luagame` → `OK   luagame: 284647 lines identical` (2026-11-26, Windows 11, JDK 27 probes, en_US), `menudraw` → `OK   menudraw: 326 lines identical`; the other Lua cases keep their counts (`luaboot` 155934, `luaclient` 146715, `luaload` 104755, `luaserver` 271055, `translator` 119451). Now compared: the rest of `MultiplayerUI:create` after `refreshList` and what `MainScreen:instantiate` runs up to `MapSpawnSelect:create`. Ported for the move: `zombie.savefile.AccountDBHelper` `create` and `getServerList` (`zombie::savefile::account_db_helper`, rusqlite on the same file with the same SQL: `<cache>/db/ServerList.db`, the folder made with mkdirs, the `server` and `account` tables made when the file is new, `PRAGMA JOURNAL_MODE=TRUNCATE`, `setAutoCommit(false)` as the driver's `begin;`, the servers by most recent account logon with their accounts, the connection closed at the end; `getInt` as `sqlite3_column_int`, `parseDateTime` `yyyy-MM-dd HH:mm:ss`), the parts of `zombie.network.Server`/`Account` it sets (`zombie::network::server`), and the global `getServerList` (a table 1..n of Server objects). The oracle's scratch folder is shared by both sides and the probe runs first, so the oracle case covers the port opening the original's file; the port making the file was checked by a pz-dump run on a copy of the scratch without `db` (dump identical to the probe's, and the two `ServerList.db` files have the same `sqlite_master` and 0 servers, read with Python's sqlite3). The exposure of `zombie.worldMap.UIWorldMap` (java class 171) is spliced from the same day's Windows luaexpose measurement, for the cut. UNKNOWN (not ported or not reached: the server list is empty on a fresh cache): the Server and Account methods from Lua (the objects reach Lua as `zombie.network.Server` without a metatable), an account icon (a Texture from the BLOB: the port refuses it), the import of an old `<cache>/Lua/ServerList.txt` (`parseInputFile`: refused), Steam mode's `ServerListSteam.db`, `parseDateTime` beyond four-digit years.
+- The previous cut (moved 2026-11-26, branch feat/colors, Windows): `LuaGameProbe.cut` and pz-dump's `luagame_cut` replace the global function `getServerList` (over `zombie.savefile.AccountDBHelper.getServerList`, the SQLite `ServerList.db` in the cache's `db` folder that the port does not have) with a `LuaGameProbe$Cut` that throws `RuntimeException("slice cut: getServerList (zombie.savefile.AccountDBHelper.getServerList)")`, reached from `MultiplayerUI:refreshList` (`MultiplayerUI:create` line 315). `sh tools/oracle.sh luagame` → `OK   luagame: 281766 lines identical` (2026-11-26, Windows 11, JDK 27 probes, en_US), `menudraw` → `OK   menudraw: 326 lines identical`; the other Lua cases keep their counts (`luaboot` 155934, `luaclient` 146715, `luaload` 104755, `luaserver` 271055, `translator` 119451). Without any cut the original's `OnMainMenuEnter` callback returns `true` (measured the same day, 340482 lines); without the cut the port's next stops after `namedColorToTable` were `PZMath.clamp_01` and `isPublicServerListAllowed` (both ported), then `getServerList`. Ported for the move: the exposure of `zombie.core.Colors` (java class 168, with `Colors$ColNfo` 169 and `Colors$ColorSet` 170; its Color statics are class 88) spliced from a Windows luaexpose measurement of the same day; its static Color fields are real `ColorObject`s with the original's values (`zombie::lua::exposed_colors`: one object per colour instance of the tables, so `Colors.White` and `GetColorByName("white")` are the same object, `Fuchsia`/`Aqua` the Magenta/Cyan ones); initShared gives the objects the colours ScriptManager's `XuiManager.ParseScripts` left (game colours set in place, new ones added); `GetColorByName`, `CB_GetColorByName`, `GetColorInfo`, `ColorExists`, `CB_ColorExists`, `GetColorsCount`, `CB_GetColorsCount`, `GetColorFromIndex`, `CB_GetColorFromIndex`, `GetColorNameFromIndex`, `CB_GetColorNameFromIndex` (an index out of range is ArrayList's `IndexOutOfBoundsException`); `ColNfo` with the constructor's copies (`getR/G/B`, `getRInt` = `(int)r * 255`, the cast binding first, `getHex`) and `getColor`/`getColorSet`/`getColorSetIndex`/`getName`; `ColorSet.getIndex`; `PZMath.clamp_01` (the `float` clamp to [0, 1], its only overload); `isPublicServerListAllowed` (`isDebugEnabled()` or, Steam mode being off, `true`). `namedColorToTable("ProgressYellow")` (CoopOptionsScreen) finds no colour on either side: x_colors.txt names it `C_ProgressYellow`, so env.lua's fallback `{1,1,1,1}` is what the compared UI holds. UNKNOWN (not ported, not reached): `GetRandomColor`/`CB_GetRandomColor` (Rand), `getNameFromColor` (HashMap order), `GetColorNames`/`CB_GetColorNames` (the live lists), `AddGameColor` from Lua; a Lua `set` on a Colors colour before initShared would be overwritten by initShared's values in the port.
+- The previous cut (moved 2026-11-26, branch feat/credits-role-group, Windows): `LuaGameProbe.cut` and pz-dump's `luagame_cut` replace the global function `namedColorToTable` (media/lua/shared/env.lua, the helper over `zombie.core.Colors.GetColorByName`; the port does not expose `zombie.core.Colors` yet, so the cut cannot sit inside its class table) with a `LuaGameProbe$Cut` that throws `RuntimeException("slice cut: namedColorToTable (zombie.core.Colors.GetColorByName)")`. `sh tools/oracle.sh luagame` → `OK   luagame: 280000 lines identical` (2026-11-26, Windows 11, JDK 27 probes, en_US), `menudraw` → `OK   menudraw: 326 lines identical`; the other Lua cases keep their counts (`luaboot` 155934, `luaclient` 146715, `luaload` 104755, `luaserver` 271055, `translator` 119451). Without any cut the original's `OnMainMenuEnter` callback returns `true` (measured the same day): `MainScreen:instantiate` runs to its end headless. Now compared: all of `CreditsScreen:create` (`doCreditsText` over every role group, role and name, the translator credits, then `ISRichTextPanel:paginate`) and what `MainScreen:instantiate` runs after it up to the cut. Ported for the move: `zombie.core.CreditsName`, `CreditsRole` and `CreditsRoleGroup` (`zombie::core::credits_*`: the constants in declaration order, `getName`, `getSort` = the given sort or the last word of `name.split(" ")`, upper-cased; `getNames` sorted by `getSort` with a stable sort unless declared unsorted, as FOUNDERS; the `credits_role.`/`credits_role_group.` titles; `getLogo`; `getRoles`), `CreditsRoleGroup.getAll`, `CreditsRole.getTranslatorCredits` (`Files.walk` of `media/lua/shared/Translate` at depth 1 in the file system's order, every language folder other than the default with a non-empty `Translator` string in `Credits_Translator.json`, split at newlines; the DebugLog lines of its failure paths are kept by the port but not printed), the `List.of`/`Stream.toList` lists they return (`ImmutableCollections$ListN`/`List12`, whose `size`/`get` Kahlua finds in `java.util.List`'s metatable through the superclass chain; the port's `is_instance` now follows superclasses and interfaces like `Class.isInstance`), and `isDesktopOpenSupported` (`return true`). Exposure spliced from a Windows luaexpose measurement: `zombie.core.CreditsRole` (java class 164), `zombie.core.CreditsName` (165), `java.util.List` (166) and the class of CreditsRole's `Path` statics (167, `sun.nio.fs.WindowsPath` on Windows, `UnixPath` elsewhere). `tools/gen_lua_expose.py` now decodes the probe's `\uXXXX` escapes in string keys (four CreditsName constants have non-ASCII names, e.g. `NICOLÁS_SOSA_IALAZZO`; no earlier key had one). Measured: the original's `PZMath.clamp` overload is a property of the JVM run, as noted below: one of four Windows luagame runs took the `float` overload (`viewDimensions.previewHeight` 396.0 instead of 396.00000000000006, and the panels laid out from it), the other three the `double` one that the port follows. UNKNOWN: `getTranslatorCreditsList` called from Lua (not ported), `CreditsRoleGroup.values`/`valueOf`.
+- The previous cut (moved 2026-11-25, branch feat/laststand): `LuaGameProbe.cut` and pz-dump's `luagame_cut` replace `getAll` in the global class table `CreditsRoleGroup` with a `LuaGameProbe$Cut` that throws `RuntimeException("slice cut: zombie.core.CreditsRoleGroup.getAll")`, reached from `CreditsScreen:create`'s `doCreditsText` (`MainScreen:instantiate` line 718). `sh tools/oracle.sh luagame` → `OK   luagame: 273281 lines identical` (2026-11-25, Linux; 273362 with the intermediate cut at `getVideo`), `menudraw` → `OK   menudraw: 326 lines identical`. `LastStandPlayerSelect:create` (no saved players on a fresh cache) and all of `SandboxOptionsScreen:create` (the five vanilla presets, each a `SandboxOptions.new()` with `loadGameFile`, then `settingsToUI` of the selected one) and all of `NewGameScreen:create` (with its preview video) are now compared. Ported for the move: `getVideo` (`VideoTexture.getOrCreate` without the Bink player: a video file that exists counts as opened, measured in luagame's state with an ad hoc probe: `getVideo("Apocalypse.bik", 1920, 658)` gives `VideoTexture{ name:"null", w:1920, h:658 }`; UNKNOWN: a missing file, taken as null), `getLastStandPlayersDirectory`, `getLastStandPlayerFileNames` (`<cache>/Lua/LastStand`, made when missing), `getSandboxPresets` (`<cache>/Sandbox Presets`, the `.cfg` names sorted), `SandboxOptions.loadGameFile` on any SandboxOptions object, the sandbox option objects of any SandboxOptions (not only `SandboxOptions.instance`; `getNumOptions`/`getOptionByIndex`/`getOptionByName` on the receiver), `getValue` of the boolean, double, integer and enum options, `PZMath.clamp` (the `double` overload: measured in luagame's state with an ad hoc LuaGameProbe that wraps the function, `clamp(431.8125, 0, 396.00000000000006)` = 396.00000000000006; MultiLuaJavaInvoker takes the first overload in getMethods() order a Double fits, and a standalone exposer of PZMath alone reached the `float` one, 0.10000000149011612 for `clamp(0.1, 0, 0.7)`: the order is a property of the JVM run, UNKNOWN in the real game). Exposure spliced from the Linux measurement: `zombie.core.math.PZMath` (java class 161), `zombie.core.textures.VideoTexture` (162), `zombie.core.CreditsRoleGroup` (163, for the cut). UNKNOWN: `listFiles()` order with several LastStand or preset files (the port reads the directory in the platform's order; the presets are sorted afterwards, the LastStand names are not); `loadGameFile`'s catch of a Lua error (the port propagates it). The previous cut (branch feat/traits): `LuaGameProbe.cut` and pz-dump's `luagame_cut` replace the global function `getLastStandPlayerFileNames` with a `LuaGameProbe$Cut` that throws `RuntimeException("slice cut: zombie.Lua.LuaManager$GlobalObject.getLastStandPlayerFileNames")`, reached from `LastStandPlayerSelect:createPlayerList` (`MainScreen:instantiate` line 715, the screen after the profession screen). `sh tools/oracle.sh luagame` → `OK   luagame: 234261 lines identical` (2026-11-25, Linux), `menudraw` → `OK   menudraw: 326 lines identical`. OnGameBoot's `DoTraits`/`DoProfessions` now run over the trait and profession definitions on both sides (descriptions rewritten with the XP boosts), and all of `CharacterCreationProfession:create` (profession, trait and bad-trait lists, `onSelectProf` of the first profession) is compared. Ported for the move (`zombie::lua::exposed_definitions`): `CharacterTraitDefinition.getTraits`/`getCharacterTraitDefinition` and `CharacterProfessionDefinition.getProfessions`/`getCharacterProfessionDefinition` over the script definitions (`Shared.traits`/`professions`, one Lua value per definition), their getType, getUIName, getLabel, getLeftLabel, getRightLabel, getCost, getDescription, setDescription, getXpBoosts (a `java.util.HashMap` of Perk to `java.lang.Integer`), getGrantedTraits, and the trait's isFree, getMutuallyExclusiveTraits, isMutuallyExclusive; `transformIntoKahluaTable`; `Integer.intValue`; `isMultiplayer` (false); `SurvivorDesc.setProfessionSkills`/`setCharacterProfession`. Exposure spliced from the Linux measurement: `java.lang.Integer` (class 124, already listed). UNKNOWN: `getXpBoosts` returns a new map object per call in the port (the original's is the definition's own map: same contents, other identity); `getMutuallyExclusiveTraits` returns a copy (the original's live list). The previous cut (branch feat/textbox):  `LuaGameProbe.cut` and pz-dump's `luagame_cut` replace `getTraits` in the global class table `CharacterTraitDefinition` with a `LuaGameProbe$Cut` (a named class on both sides: a lambda's class name carries an address the dump prints) that throws `RuntimeException("slice cut: zombie.characters.traits.CharacterTraitDefinition.getTraits")`, reached from `CharacterCreationProfession:create`'s trait lists (`MainScreen:instantiate` line 714, `charCreationProfession:create`; a cut at `getProfessions` instead showed the original's 49-item trait list against the port's empty one); the same cut fails OnGameBoot's `BaseGameCharacterDetails.DoTraits` on both sides. `sh tools/oracle.sh luagame` → `OK   luagame: 232576 lines identical` (2026-11-25, Linux; 231754 with the intermediate cut at `SurvivorDesc.getHumanVisual`), `menudraw` → `OK   menudraw: 326 lines identical`. All of `CharacterCreationMain:create` now runs and is compared. Ported for the move: `UITextBox2` (`zombie::ui::ui_text_box2`: the constructor without a frame, `SetText`, `update` without the blink timer, `Paginate` with wrapping, the setters/getters ISTextEntryBox calls, `unfocus`/`clearInput` with their Lua callbacks; a frame (UINineGrid), `render` (an error for a visible box) and input are not ported; in a UI frame its `update` replaces UIElement's), `getAllVoiceStyles` and `VoiceStyle` (`VoiceStyles.init` in initShared), `SurvivorDesc.getCommonHairColor`, the `ImmutableColor` getters, `ColorInfo.set` (both overloads) and `toColor`, `getAllHairStyles`, `getAllBeardStyles`, `getHairStylesInstance`/`getBeardStylesInstance` with `FindFemaleStyle`/`FindMaleStyle`/`FindStyle` and the HairStyle/BeardStyle getters (`zombie::lua::exposed_creation`), `SurvivorDesc.getHumanVisual` with HumanVisual's skin index, body hair, body visuals by item type, hair/beard colours and models (lazy getters, as `copyFrom` runs them), `SandboxOptions.getAllClothesUnlocked`; exposure spliced from the Linux measurement: UITextBox2 (153), VoiceStyle (154), ImmutableColor (155), HairStyles/HairStyle/BeardStyles/BeardStyle (156-159), HumanVisual (160). Known gap, not shown by the dump: in the original's client state `CharacterTraitDefinition.getTraits()`/`CharacterProfessionDefinition.getProfessions()` return the script definitions, and OnGameBoot's DoTraits rewrites each trait's description in Java; the port's lists are empty (the next slice). UNKNOWN: identity of the ImmutableColor objects getHairColor returns (the original's are the HairCommonColors elements).
+- The cut before (2026-11-25, see the next entry; it was `UI3DModel.setState`, 228482 lines, then `IsoSurvivor.new`, 228732 lines, then `UI3DModel.setSurvivorDesc`, 228733 lines): now `LuaGameProbe.cut` and pz-dump's `luagame_cut` replace `new` in the global class table `UITextBox2` with a function that throws `RuntimeException("slice cut: zombie.ui.UITextBox2.new")`, reached from `ISTextEntryBox:instantiate` (line 41) for the forename entry (`CharacterCreationMain:createNameAndGender`, line 599, from `create` line 215). `sh tools/oracle.sh luagame` → `OK   luagame: 228931 lines identical` (2026-11-25, Linux), `menudraw` → `OK   menudraw: 326 lines identical`. The dump gained a `VISUAL` line (both sides): `MainScreen.instance.desc`'s HumanVisual fields read as fields (hair and beard models, the four hair/beard colours as raw float bits, skin texture index and name) and `OutfitRNG.getSeed()`. Ported for the move: `UI3DModel.setSurvivorDesc` → `AnimatedModel.setSurvivorDesc` (`zombie::ui::ui_3d_model`) up to `HumanVisual.copyFrom`, whose lazy getters (`zombie::core::skinnedmodel::visual::human_visual::LiveHumanVisual`: getHairColor through `HairOutfitDefinitions.getRandomHaircutColor`, getNaturalHairColor, getNaturalBeardColor, getHairModel through `HairStyles` and `getRandomFemaleHaircut`/`getRandomMaleHaircut`, getBeardModel through `BeardStyles.getRandomStyle`, getSkinTexture) fill the descriptor's visual; `HairStyles.init`/`BeardStyles.init` (`media/hairStyles/*.xml` by JAXB rules, in initShared after ClothingDecals; mods not ported); `HairOutfitDefinitions` for a null outfit only (`zombie::characters::hair_outfit_definitions`; an outfit name is not ported); `Item.InstanceItem`'s OutfitRNG save/seed/restore in `create_item` (the restore `setSeed(getSeed())` re-seeds OutfitRNG from its own state, so after the first item it is no longer all zero); `SandboxOptions.getAllClothesUnlocked`; `SurvivorDesc` get/set of forename, surname, torso, voice prefix/type/pitch, `getFullname`, `isFemale`/`setFemale`, `getID`; the `UITextBox2` exposure spliced into `exposed_table.rs` (java class 153). Measured on the original (ad hoc probes, not kept): without the cut it runs `OnMainMenuEnter` to the end headless (`MainScreen.lua:1686 true`, 340481 lines); `setSurvivorDesc` called from Java throws `IndexOutOfBoundsException: Index 0 out of bounds for length 0` in `HumanVisual.getSkinTexture` (PopTemplateManager's skin lists are filled by `ModelManager.create`, which the headless probe cannot run), and called from Lua it returns normally because `MethodCaller.call` logs and swallows the exception; replacing it with a no-op instead makes the original fail later (`disableBtn`: `skinColors[getSkinTextureIndex() + 1]` is nil with index -1), which is how the descriptor's visual was found to be what the Lua reads back. So the skin index after the first call is `OutfitRNG.Next(0)` = 0, and each later call flips it (index == size 0 steps back to -1, -1 draws 0 again). UNKNOWN: the real game's run, where the skins exist and setModelData goes on (model instance, AdvancedAnimator: not ported, `Err`); the identity of the hair colour object (the port keeps the value, the original the list's ImmutableColor).
+- The previous cut (2026-11-25): `LuaGameProbe.cut` and pz-dump's `luagame_cut` replaced `setSurvivorDesc` in the method table (`__index`) of UI3DModel's class metatable (`KahluaUtil.getClassMetatables`, keyed by the class) with a function that throws `RuntimeException("slice cut: zombie.ui.UI3DModel.setSurvivorDesc")`, reached from `self.avatarPanel.avatarPanel:setSurvivorDesc(MainScreen.instance.desc)` (`CharacterCreationMain:setAvatarFromUI`, line 2116, from `createAvatar` line 2112, `create` line 186; `ISUI3DModel:setSurvivorDesc`, line 101, `self.javaObject:setSurvivorDesc`). `sh tools/oracle.sh luagame` → `OK   luagame: 228733 lines identical` (2026-11-25, Linux; the line gained is `CharacterCreationMain.instance.parent.avatar = userdata zombie.characters.IsoSurvivor`); `menudraw` stays `OK   menudraw: 326 lines identical`. Ported for the move (`zombie::characters::iso_survivor`): `IsoSurvivor(SurvivorDesc, IsoCell, int, int, int)` with a null cell at 0,0,0 and the part of IsoLivingCharacter/IsoGameCharacter/IsoMovingObject/IsoObject construction that draws, creates an item or sets a field the Lua reaches, in the original's order: `IsoMovingObject.idCount` and `IsoGameCharacter.instanceId`, `patience = Rand.Next(20, 150)`, the position, `inventory.setExplored(true)`, `bareHands = InventoryItemFactory.CreateItem("Base.BareHands")`, InitSpriteParts (legs sprite name = the torso, `useParts`), `speakColour` (three `Rand.Next(200) + 55`, `Color(int, int, int, int)`), `finder.maxSearchDistance = 120`, `neightbourUpdate = Rand.Next(20)`, Dressup (nothing: `wornItems` is still null), the OnCreateSurvivor and OnCreateLivingCharacter events (their callbacks protected), then `initWornItems("Human")` / `initAttachedItems("Human")`; `IsoGameCharacter.getDescriptor`/`getInventory`; `ItemContainer.AddItem(String)` and `InventoryItemFactory.CreateItem(String)` for Normal and Weapon scripts without components or OnCreate (InstanceItem's OutfitRNG seed draw, then the id draw; other classes are refused as not ported); the global `ZombRand` (both overloads, on RandLua); the `ItemContainer` exposure spliced into `exposed_table.rs` from the Linux measurement (java class 152). The draws were measured in the original with an ad hoc probe (a tracing CellularAutomatonRNG with the same seeds around `IsoSurvivor.new`): Rand draws patience, BareHands (2), speakColour (3), neightbourUpdate, then BaseballBat (2) inside the OnCreateSurvivor handler (`BaseGameCharacterDetails.CreateCharacterInstance`: `ZombRand(0, 6)` on RandLua, `s:getInventory():AddItem("Base.BaseballBat")`), and the inventory holds the bat; no other draw. The port makes the same draws by its code; the generators' state after them is not part of the dump (UNKNOWN by oracle). Not modelled (no draw, nothing the Lua reads here): the sprite, state machine, chat element, path finder, file watcher, ECS components, variable callbacks, `desc.setInstance` (the descriptor's back reference). Everything before the cut is compared: the UI tree, the Lua globals and the Java statics.
+- The JVM locale: only the original's JVM gets `-Duser.language=en -Duser.country=US` (tools/oracle.sh); the port gets no locale input, its Translator hard-codes `en` (PLACEHOLDER). On a fresh cache InitDisplay sets the language option from `user.language`, so a pt_BR machine otherwise gives a Portuguese menu in the original only.
+
+Ported on the way (2026-11-23):
+- `JoypadButton.getButtons` and `JoypadAxis1d/2d.getAxes`
+- `typeof`
+- the `LogSeverity` exposure
+- `DebugType.printStackTrace` (log only)
+- the controller bindings' `findBindings`, thresholds and `getNameTranslationKey`s
+- `Input`'s controller slots (all null headless; argued from the code, not measured) with `getControllerCount`, `isControllerConnected` and `Core.setOptionActiveController`
+- `Core.getMpTextColor` (three `Rand` draws)
+- `triggerEvent(String)`
+- `SurvivorFactory.CreateSurvivor`
+- `UI3DModel.new`
+- `UIManager.toTop` kept in the published static list (`bringToTop`)
+
+The `LogSeverity` and `UI3DModel` entries of `exposed_table.rs` come from a Linux measurement spliced into the macOS one: a full regeneration on Linux reorders 854 method tables.
+
+Past the cut, not ported. These are the Java functions the original's Lua calls during `OnMainMenuEnter` and the port lacks, measured by wrapping every exposed JavaFunction (about 100), by group:
+- Professions and traits: ported 2026-11-25 (branch feat/traits, see the cut above). `LastStandPlayerSelect` and the sandbox presets screen: ported 2026-11-25 (branch feat/laststand). `NewGameScreen` with `getVideo`: ported 2026-11-25. Next (the cut): the credits, `CreditsRoleGroup.getAll`/`getTitle`/`getLogo`/`getRoles`, `CreditsRole` (`LOCALIZATION`, `getTranslatorCredits`), `CreditsName.getName`, `getTextOrNull`; then the screens `MainScreen:instantiate` creates after it (load, online coop, multiplayer, connect popups, world select).
+- Animated character: AnimatedModel.setModelData past `HumanVisual.copyFrom` (model instance, AdvancedAnimator; not reached headless). (`UI3DModel` setState, setDirection, setIsometric, setDoRandomExtAnimations, setZoom, setYOffset, setSurvivorDesc up to copyFrom: ported 2026-11-25; `IsoSurvivor.new`, getDescriptor, getInventory, `ItemContainer.AddItem`, `ZombRand`: ported 2026-11-25.)
+- Character creation: `SurvivorDesc` getters and setters (getHumanVisual and the rest; forename, surname, torso, voice, isFemale, setFemale, getFullname, getID ported 2026-11-25; getCommonHairColor, setProfessionSkills, setCharacterProfession); `HumanVisual` (skin texture, hair and beard models, hair colour, body visuals); `HairStyles`/`HairStyle` (FindFemaleStyle, isNoChoose, getAllHairStyles); `VoiceStyle` (getAllVoiceStyles, getName, getBodyTypeDefault); `ImmutableColor`/`ColorInfo` conversions; `CharacterTraitDefinition`/`CharacterProfessionDefinition` UI getters; `PerkFactory.getPerkName`; `transformIntoKahluaTable`; `getLastStandPlayerFileNames`; `getSoundManager`.
+- Text boxes: `UITextBox2` ported 2026-11-25 without a frame (UINineGrid) or render.
+- Sandbox and server screens: `SandboxOptions.loadGameFile`, `getSandboxPresets`, the option objects' getName/getType/getValue/getValueAsString, `PZMath.clamp`/`clamp_01`, `getServerSettingsManager`/`getSettingsFolder`, `ServerOptions.new`, `getServerList`, `isPublicServerListAllowed`, `getServerAddressFromArgs`, `getModDirectoryTable`, `deleteAllGameModeSaves`.
+- Credits, map and misc: `CreditsRoleGroup`/`CreditsRole`/`CreditsName`, `getTextOrNull`, `getVideo`, `Texture.getWhite`, `UIWorldMap` and `UIWorldMapV3.setBoolean`, `SimpleDateFormat`/`PZCalendar`, `Colors.GetColorByName`, `isDesktopOpenSupported`, `isSteamRunningOnSteamDeck`, `Core.getInstance`/`getOptionDoVideoEffects`/`getOptionStreamerMode`/`isPopulateServerListOnStart`.
 
 Compared: the `luaboot` lines (order of the 1101 files loaded, every global and key added to an init table, every event handler, the Java state the scripts filled, the closures' upvalues, every `BOOT` line with the callback results), `STATIC <class>.<field>` lines for the static collections changed since the init snapshot, and the UI section. Ported for it: the client's startup (`zombie/game_window.rs`: `ClientStartup`, `Shared`; `PerkFactory.init`; `CharacterTraitDefinition`/`CharacterProfessionDefinition`; `ScriptManager` buckets, `Item.tags`; `CellularAutomatonRNG`), `UIElement` (full state and every method the Lua calls, `UIManager.AddUI/RemoveElement/clearArrays`, `UITransition`, `GameWindow.doRenderEvent`), `Core` (the 158 `newOption`/`newFakeOption` fields as ported `ConfigOption`s in `zombie/core/core_options.rs`, generated by `tools/gen_core_options.py` with the 241 one-line accessors; the colour options, key maps `addKeyBinding`/`getKey`/`reinitKeyMaps`, `getScreenModes`, `saveOptions` through `ConfigFile.write` into `<cache>/options.ini`, `getVersion`/`getGitSha`/`getBulletVersion`), `PerformanceSettings`, `SystemDisabler`, `MapGroups` (full: `createGroups`, `checkMapConflicts`, `addMissingVanillaDirectories`), `Keyboard.getKeyName`, `SandboxOptions.new`, `Translator.getAvailableLanguage`/`getLanguage` and `Language`, `zombie.core.Color`, the `VoiceManager` Lua table, `LuaManager`'s `cacheFileExists`/`getFileReader`/`getFileWriter` with `BufferedReader` and `LuaFileWriter`, `getLatestSave`/`getFullSaveDirectoryTable`, `DebugType.trace`. The exposure table gained `java.io.BufferedReader` and `LuaFileWriter` (`tools/gen_lua_expose.py`, same measurement). The files the port writes into the scratch cache dir equal the original's: `Lua/keysB42.ini`, `Lua/screenresolution.ini` (empty in the original's run, measured), `options.ini` (byte-identical, `cmp`), the `Saves` folder; the original also writes `Crafting/AllRecipes.txt`, `messaging/DebugOptions_list.xml` and `mods/*.txt`, which the port does not write (the Java steps that make them, the recipe, debug-option and mod-list code, are not part of the port's startup; the probe's comparison does not read them).
 
@@ -474,7 +1747,7 @@ Compared:
 
 Ported: `Translator` (`loadFiles`, `tryFillMapFromFile`, `formatFixer`, `getText`/`getTextOrNull` with `getTextInternal`, `fixupArgs` and `reportMissingArgumentsFromPastAbuse`, `setLanguage`, `getLanguage`, `getAvailableLanguage`, `getDefaultLanguage`, `getAzertyMap`, `getUI` and the lookups above); `Languages` (`init`, `loadTranslateDirectory`, `getByName`, `getIndexByName`, `getByIndex`), `Language`, `LanguageFile`; org.json `JSONTokener`, `JSONObject` (parsing, `opt*`, `stringToValue`, `stringToNumber`, `BigDecimal`/`Double` text) and `JSONArray` parsing; `java.util.Formatter` (parser, specifier checks, argument indexing, the general conversions `b B h H s S`, `%%`, `%n`, and every conversion of a null or wrong-class argument). `ScriptManager` now takes item display names from `Translator::start(root, "EN")`; the `items`, `chunksave` and `tiledefs` golden hashes still match.
 
-Not reproduced: Lua does not see this translator yet (`zombie/lua/exposed_methods.rs` still treats every key as missing; `zomboid-lua::text` below is unchanged); mods (`Languages` and `Translator` read the game's folder only), `readMapTranslation`/`readModTranslation` (`tempMap`), `getMoveableDisplayName(IsoObject)`, and the `Core.IS_DEV`/`Core.debug`/`Translator.debug` branches (all false in the probe). `java.util.Formatter` numeric, character and date conversions of an argument of their own class (an Integer to `%d`, a Double to `%f`, `%c`, `%t`) give `NotPorted` (PLACEHOLDER). Lua passes numbers as Doubles, so `%d` of a Lua number takes the ported `IllegalFormatConversionException` path. The game's files hold only `%N$s` after `formatFixer` and one `%02d` (CS `IGUI_CraftUI_TimeRequiredFormat`). `user.language` (the JVM's, from the OS locale) is `en` in the port (PLACEHOLDER); the probe sets it.
+Not reproduced: Lua does not see this translator yet (`zombie/lua/exposed_methods.rs` still treats every key as missing; `zomboid-lua::text` below is unchanged); mods (`Languages` and `Translator` read the game's folder only), `getMoveableDisplayName(IsoObject)`, and the `Core.IS_DEV`/`Core.debug`/`Translator.debug` branches (all false in the probe). `java.util.Formatter` numeric, character and date conversions of an argument of their own class (an Integer to `%d`, a Double to `%f`, `%c`, `%t`) give `NotPorted` (PLACEHOLDER). Lua passes numbers as Doubles, so `%d` of a Lua number takes the ported `IllegalFormatConversionException` path. The game's files hold only `%N$s` after `formatFixer` and one `%02d` (CS `IGUI_CraftUI_TimeRequiredFormat`). `user.language` (the JVM's, from the OS locale) is `en` in the port (PLACEHOLDER); the probe sets it. (`readModTranslation` was ported with the mods, `readMapTranslation` on 2026-12-07 with `ChooseGameInfo.getMapDetails`.)
 
 UNKNOWN:
 - The order of the `Languages` list: the directory stream's, as in Java, and compared sorted.
@@ -584,7 +1857,9 @@ UNKNOWN:
 `sh tools/oracle.sh chunksave` → `OK   chunksave: 86830 lines identical`: all 380 chunks of the isolated profile's save (`profile/Saves/Sandbox/2026-11-07_22-34-13`, world version 249) read by the original server's own `IsoChunk.LoadFromDiskOrBuffer` and by the port give the same chunk state, 28,642 squares (room ids, erosion, flags, modData), 43,263 objects (class, sprites, names, flags, attached sprites, wall blood splats, overlay, components, modData and the class fields of doors, windows, curtains, frames, trees, light switches, barbecues, fireplaces, stoves, washers/dryers, radios/TVs, mannequins, floor items), 651 containers with their item registry types and ids, and the one corpse (descriptor, visual, container). `sh tools/oracle.sh worlddictionary` → `OK   worlddictionary: 5584 lines identical` for that save's `WorldDictionary.bin`. Item contents are compared since E21 (section above); component contents and the other exclusions are listed under E20 in `docs/PORT.md`; the port does not write saves; the window client loads them since E22 (section above).
 
 ## Procedural basements by direct port (2026-11-13)
-`sh tools/oracle.sh basements` → `OK   basements: 5098 lines identical`: with the same seed the port chooses the same 785 basement layouts and ends with the same rooms, buildings, ids and room lookups as the live server world in the 25 cells checked. Room ids of the port now match a real new world for that seed. Basement squares are not generated yet.
+`sh tools/oracle.sh basements` → `OK   basements: 5098 lines identical`: with the same seed the port chooses the same 785 basement layouts and ends with the same rooms, buildings, ids and room lookups as the live server world in the 25 cells checked. Room ids of the port now match a real new world for that seed. (Corrected 2026-12-26: this said the squares are not generated.)
+
+`Basements.onNewChunkLoaded` → `NewMapBinaryFile.SpawnBasementInChunk` builds them into a brand-new chunk (`iso/new_map_binary_file.rs`): `sh tools/oracle.sh basementchunk` → `OK   basementchunk: 86733 lines identical`. Covered: the chunks of the first placement of every layout the world of seed DeadOxideOracle chose (395 chunks: tiles, rooms, doors, windows, tints and the next draw of `Rand`). Left out: chunk (1038, 1445), where the difference is a water dispenser of the ordinary map: the original draws its fluid amount (`FluidContainerScript.getInitialAmount`, two draws) when the tile loads, the port does not. Not covered: `SpawnBasement` into loaded chunks (a debug command), the room lights. Chunks a save already holds keep what they have, as in the original.
 
 ## Square collision matrices and entity sprite marks by direct port (2026-11-13)
 `ItemsProbe` runs inside the booted original (`ServerHarness`) and prints every item script (`ScriptManager.getAllItems`, sorted by full name) with 340 fields read by reflection (floats as bits); `pz-dump items .. <field list>` prints the same from the port. `sh tools/oracle.sh items` → `OK   items: 5092 lines identical` (display names from EN `ItemName.json`, resolved model names included). `aimingMod` is not compared (rewritten at run time by item instancing from Lua); what else is out is listed under E19 in `docs/PORT.md`.
@@ -604,12 +1879,13 @@ UNKNOWN:
 `LotHeadersProbe "Muldraugh, KY"` drives the original `IsoMetaGrid.MetaGridLoaderThread.loadCell` over all 4,065 `.lotheader` files (single thread, empty zombie-voronoi list) and prints headers, rooms and buildings; `pz-dump lotheaders .. "Muldraugh, KY"` prints the same from `zomboid-engine`. `sh tools/oracle.sh lotheaders` → `OK   lotheaders: 1037796 lines identical` (45.7 MB). Limits are listed under E2 in `docs/PORT.md`. `zomboid-content::lot` (the older reader the client uses) is not replaced yet.
 
 ## Tile definitions by direct port (2026-11-12)
-`TileDefsProbe` calls the original `IsoWorld` loading sequence for the seven vanilla `.tiles` files (reflection on the private methods, `GameServer.server = true`, no mods, no scripts) and prints one line per sprite of `IsoSpriteManager.namedMap`. `pz-dump tiledefs ..` prints the same from `zomboid-engine`. `sh tools/oracle.sh tiledefs` → `OK   tiledefs: 61228 lines identical` (10.7 MB, sha256 in `tests/golden/engine/tiledefs.sha256`). Fields compared are listed in `docs/PORT.md` (E1). Deviations chosen on purpose and invisible in that dump: property ids are assigned in key order instead of Java `HashMap` order; `initSurface` is computed per call instead of cached. UNKNOWN/unverified: `loadedTileDefinitions` (textures are absent headless), mod tile files, `EntityScriptName` values (scripts not loaded in the probe). The window client does not use this loader yet.
+`TileDefsProbe` calls the original `IsoWorld` loading sequence for the seven vanilla `.tiles` files (reflection on the private methods, `GameServer.server = true`, no mods, no scripts) and prints one line per sprite of `IsoSpriteManager.namedMap`. `pz-dump tiledefs ..` prints the same from `zomboid-engine`. `sh tools/oracle.sh tiledefs` → `OK   tiledefs: 61228 lines identical` (10.7 MB, sha256 in `tests/golden/engine/tiledefs.<os>.sha256`). Fields compared are listed in `docs/PORT.md` (E1). Deviations chosen on purpose and invisible in that dump: property ids are assigned in key order instead of Java `HashMap` order; `initSurface` is computed per call instead of cached. UNKNOWN/unverified: `loadedTileDefinitions` (textures are absent headless), mod tile files, `EntityScriptName` values (scripts not loaded in the probe). The window client does not use this loader yet.
 
 ## Progress measurement (2026-11-10)
 - Lua compile coverage: 1395/1395 installed files (100%), `cargo run -q --release -p zomboid-lua -- .. compile`. Compile and execution share a narrow numeric-suffix retry; it preserves strings and comments. This measures syntax coverage, not game compatibility; full Kahlua lexing remains UNKNOWN.
 - Lua warning oracle: 22/22 recorded normalized lines (100%) as a sorted multiset, compared with `tests/golden/lua_real/client_lua_warnings.txt` using the equivalent PowerShell filter and sort. This covers only the logged warning categories in that fixture, not their order or all Lua behavior.
 - Texture names resolved: 25981/26063 (99.69%) in `zomboid-ctl resolve ..`; 82 remain unresolved and their rendering behavior is UNKNOWN.
+  CORRECTED 2026-12-08: that measure compared the names with pack textures, which is not how the game looks them up. IsoCell.PlaceLot looks a name up in `IsoSpriteManager.namedMap`; measured with the oracle case `tilenames` (original vs port, 26,064 lines identical): 25,927/26,063 names are sprites the original game can place, the other 136 are missing in the original too (it logs `Missing tile definition` and places nothing). 76 of the 82 pack-less names are sprites the game does place; only 6 are in neither. See "Format families measured (2026-12-08)" at the end.
 - Overall game parity percentage: UNKNOWN. Scope and weighting have not been measured; these percentages cannot be averaged into a 1:1 completion figure.
 - Full Windows check passed on 2026-11-11: `pwsh -NoProfile -File tools/check.ps1` ran fmt, workspace Clippy, 38 workspace tests and the Lua warning diff: `require + map-objects + Mannequin warnings IDENTICAL (22 lines)` / `ALL CHECKS PASSED`. One real-content scene test was ignored in this run and passed when explicitly run separately. The PowerShell equivalent uses a local fxc wrapper because this host's Git Bash cannot initialize MSYS and fxc cannot resolve GPUI's include in the Cargo cache. The original `sh tools/check.sh` itself remains unavailable on this host.
 - Current headless port screenshot: `screenshots/port_adjacent_2026-11-11.png`, Rosewood x=8303.5, y=11689.5, z=0, zoom 1, 1920x1050, experimental `--lit-room`. `cargo run -q --release -p zomboid-ctl -- imgdiff .. screenshots/game_clean2.png screenshots/port_adjacent_2026-11-11.png 650 300 1280 600` reports mean luma difference 12.55/255 at shift (0,0), on the specified crop and existing paused-night oracle. This is not whole-frame parity; player rendering, lighting and visibility remain incomplete, and the still does not test movement or windows.
@@ -681,8 +1957,8 @@ For absent squares, `MissingSquareProbe` observes that `CalculateCollide` with t
 | LOTP index / LOTH tile names | hexdump of 0_18.lotheader, world_0_18.lotpack | zomboid-content::lot | yes | zomboid-ctl lots | yes, 8130/8130 files parse (structure only) | none | decode LOTH tail + chunk payload |
 | LOTP chunk payload (z,x,y squares, skip runs) | IsoLot.load control flow (javap hint) + bytes | zomboid-content::lot::parse_chunk | yes | zomboid-ctl lots | yes: 4162560/4162560 chunks consume exactly to next offset | none (no oracle dump yet) | S2 tile defs; oracle dump of a chunk from real game |
 | Chunk tile ids = index into lotheader tile_names | min/max tile id vs name count on cells 0_18/0_20/30_20 | zomboid-ctl hist | observed | n/a | 3 cells only | none | check all cells |
-| PZPK texture packs v0/v1 | TexturePackDevice.initMetaData/readPage control flow (javap hint) + bytes | zomboid-content::pack | yes | zomboid-ctl packs | yes: 24/24 parse to exact EOF, 65,236 subtextures (no PNG decode yet; no unit test yet) | none | PNG decode, atlas lookup |
-| Tile name → pack texture resolution | resolve over Muldraugh headers | zomboid-ctl resolve | partial | – | 26063 used, 82 unresolved (camping_*) | none | find where those sprites come from |
+| PZPK texture packs v0/v1 | TexturePackDevice.initMetaData/readPage control flow (javap hint) + bytes | zomboid-content::pack; since 2026-12-08 the direct port `zombie/file_system/texture_pack_device.rs` | yes | zomboid-ctl packs; oracle `texturepacks`, `texturepacks-all` | yes: 24/24 packs, every page's metadata and every page's PNG decoded (ImageData + PNGDecoder mask) byte-identical to the original (68,062 lines) | oracle | atlas lookup |
+| Tile name → sprite (IsoSpriteManager.namedMap, as IsoCell.PlaceLot) | every Muldraugh header's tilesUsed vs the vanilla sprites | pz-dump tilenames | yes | oracle `tilenames` | 26,063 distinct: 25,927 found, 136 missing in the original too; port identical (2026-12-08). The old row ("82 unresolved" vs pack textures) measured the wrong lookup | oracle | – |
 | Isometric tile placement (128x64 2x tiles, orig/off rect) | visual check only | zomboid-ctl::render | yes | zomboid-ctl render | by eye: cell 41_39 window, 1982 sprites, 3 unresolved | none (no game screenshot diff) | screenshot comparison against real game
 | wgpu sprite renderer, offscreen shot path | – | zomboid-client | yes | zomboid-client [--shot] | cell 41_39 by eye only | none | stream neighbouring cells; diff vs real game
 | Multi-cell region + layered atlas | – | zomboid-client::scene::load_region | yes | zomboid-client | 3x3 cells by eye (tests/out/region.png) | none | verify missing sprites vs real game; streaming
@@ -782,6 +2058,7 @@ NOT adapted: Horizon's `tools/port_ledger.py` (a method-level ledger needs the d
 
 ## UPDATE: rooms parsed from the .lotheader; visibility mask WORKS on the spawn sample
 Header layout after the 4 dimension ints (bytes of real 32_45.lotheader, parsed to byte 120,687 of 123,391; the remaining ~2.7 KB is NOT decoded):
+(CORRECTED 2026-12-08: that byte count was `zomboid-ctl rooms`, the old zomboid-content reader, which stops after the rooms. The direct port of `IsoMetaGrid.MetaGridLoaderThread.loadCell` reads the buildings and the 1,024 zombie-intensity bytes too: `pz-dump lotbytes .. "Muldraugh, KY"` → all 4,065 headers read to the last byte, 31,749,022/31,749,022 bytes; the decoded values equal the original's in oracle case `lotheaders`, 1,037,796 lines.)
 `u32 room_count`, then per room: `name\n`, `i32 level (= floor z, observed -2..2)`, `u32 rect_count`, rect_count x (x,y,w,h as i32, cell-local),
 `u32 object_count`, object_count x (type,x,y as i32; type meaning UNKNOWN). (My first reading called the level a "tag" and the object count a "trailer" — wrong, corrected here.)
 Per-square `room_id` in the lotpack is NOT the room (earlier hypothesis confirmed wrong for the purpose of visibility).
@@ -790,7 +2067,8 @@ Visibility mask (`zomboid-client --lit-room`, Scene::retain_room): keep the play
 (screenshots/game_clean2.png, 1 sample, paused, player indoors): whole-frame mean|luma diff| 79.7 -> 18.1 /255 and the best shift is now exactly (0,0) (independent confirmation of the camera alignment).
 Still different: the lit road cone (game 131.9 vs port 0), room brightness (56.9 vs 67.8), a strip of outer wall/bench and grass patches the game hides, the room's left neighbour. Day-time, other rooms, upper floors: not measured.
 
-## Header tail after the rooms (32_45.lotheader, 2,704 bytes from byte 120,687) — first look, NOT decoded
+## Header tail after the rooms (32_45.lotheader, 2,704 bytes from byte 120,687) — DECODED (corrected 2026-12-08)
+CORRECTION: the tail is the building table (`i32 count`, per building `i32 room count` and that many room indices) and then 1,024 bytes of zombie intensity (column-major 32x32), as `IsoMetaGrid.MetaGridLoaderThread.loadCell` reads it. Ported in `iso/iso_meta_grid.rs` and proven by oracle `lotheaders` (B and Z lines). The "first look" below is kept as the history of the guess.
 It starts `57, 9, 1, 0, 2, 3, 6, 9, 5, 7, 8, 1, 4, 11, 10, 11, 14, 252, 253, 254, 255, 12, 257, 256, ...` as i32: a count (57?) followed by id-like numbers, some 252..257.
 No strings seen in the first 200 bytes. Not building data as far as can be told; meaning UNKNOWN. Do not build on it.
 
@@ -825,16 +2103,38 @@ For saves where both the supported `map_t.bin` time and `map_sand.bin` day lengt
 `ClockStepProbe` initializes the original Java/Lua environment with a scratch cache, sets the original's previous-minute and ten-minute markers to the current value to avoid firing unrelated uninitialized systems, and executes 100 completed `GameTime.update(false)` calls in each of 12 normal-mode scenarios (three day lengths, four multipliers, 30 FPS setting, no ten-minute or date boundary). Two captures were identical in `tests/golden/clock_step.txt`; Rust's isolated `measured_clock_step` agrees bit-for-bit at steps 1, 30 and 100 using the effective multiplier reported by the original. This primitive does not calculate the effective multiplier or process pause, calendar rollover, events, weather or lighting and on its own does not model those systems; the restricted World integration and its limitations are described above. These traces are not a comparison of the full game loop.
 
 ## SQLite WAL save reads (2026-11-11)
-The client previously copied only `players.db` before opening it. That omitted committed transactions still stored in `players.db-wal`, so a live save could load stale player coordinates. `saved_player_includes_committed_wal_without_changing_database` creates a synthetic database, checkpoints the initial position, commits a new position to WAL with the writer kept open, and exercises the actual client loader: the old main-file-only copy reads `(1,2,0)`, while the read-only SQLite connection reads the committed `(42.5,67.25,1)`. The main database bytes and writer-visible row were unchanged by the read. The client now uses a single SQLite read-only query rather than copying only the main file. SQLite can use or create transient `-shm` and `-wal` sidecars, and opening/locking can fail for a live or inaccessible save; no claim is made about a consistent snapshot across `players.db`, `map_t.bin` and world chunks. This is an SQLite integration check, not a comparison against player movement in the original game.
+The client previously copied only `players.db` before opening it. That omitted committed transactions still stored in `players.db-wal`, so a live save could load stale player coordinates. `saved_player_includes_committed_wal_without_changing_database` creates a synthetic database, checkpoints the initial position, commits a new position to WAL with the writer kept open, and exercises the actual client loader: the old main-file-only copy reads `(1,2,0)`, while the read-only SQLite connection reads the committed `(42.5,67.25,1)`. The main database bytes and writer-visible row were unchanged by the read. The position query uses a read-only SQLite connection. The desktop reads the appearance and session inventory separately, so concurrent writes can lead to different snapshots. SQLite can use or create transient `-shm` and `-wal` sidecars, and opening/locking can fail for a live or inaccessible save; no claim is made about a consistent snapshot across `players.db`, `map_t.bin` and world chunks. This is an SQLite integration check, not a comparison against player movement in the original game.
+
+## Saved player appearance (2026-12-12, Windows)
+
+`sh tools/oracle.sh saveplayer` printed `OK   saveplayer: 31 lines identical`.
+The byte comparison covers the descriptor, seeded personality rolls, XP boosts, human visual,
+resolved skin, worn slot order and item IDs, clothing visuals and recursive inventory summary.
+The headless SavePlayerProbe calls the installed 42.21.0 IsoPlayer.load on a private copy of
+Sandbox/2026-11-28_18-31-51, localPlayers id 1, WorldVersion 249. Both sides use the save's
+WorldDictionary.bin and the installed Human body locations. The probe drains clothing XML tasks
+without starting a game window. Eleanor Branson has FemaleBody01, LongBraids02 (954040), six
+worn visuals and eight root inventory items, including an empty key ring. The six slots in order
+are belt, tanktop, tshirt, socks, shoes and longdress. The dress is Base.Dress_long_Straps (96a7a0).
+
+The Rust window opened a copy at (8036.5215, 11561.7314, 0), save time 09:02. The local capture
+`screenshots/player-eleanor.png` shows the saved outfit and hair at 1280x720 after zooming in.
+The desktop and `--real-player` shots share the new-game body, clothing and hair renderer.
+
+PLACEHOLDER — the descriptor uses java.util.Random seed 1 for the constructor and load rolls.
+UNKNOWN — the original session RNG state, other versions and saves, mod assets, damaged garments,
+hat and mask combinations, subsequent outfit changes, full live inventory behavior and pixel parity.
+The read-only session inventory still admits supported groups through the existing E67 importer.
+Death handling, burning characters and full world restoration remain outside this case.
 
 ## Saved-player render wiring (2026-11-11)
-The client `--save` now initializes the camera and rendered level from the saved position in both window and `--shot` modes; `--shot` uses the saved player by default. Explicit `--player` still overrides it, with optional `--player-z`. The scene preserves its actual minimum level when rebuilding ranges after `--lit-room` filtering. The installed isolated Rosewood save has `(8306.65625, 11692.8720703125, 0)`; `--save profile/Saves/Sandbox/2026-11-07_22-34-13 --shot screenshots/port_save_auto_2026-11-11.png --lit-room` produced a PNG byte-identical to `32_45 --shot <out> -216717.8125 639928.875 0.5 1280 720 --player 8306.65625 11692.8720703125 --level 2 --lit-room` (SHA-256 `36b67dc7b91f5b5d58ae58c8585d406352dcc9e3fbc103600d6ac414cca056d4`). A scratch copy of the same DB with only the z column set to 1 produced `screenshots/port_save_z1_auto_2026-11-11.png`, byte-identical to explicit `--player-z 1 --level 3` and camera `-216717.8125 639736.875` (SHA-256 `849149ee259aee4a046846bf22001d5f677598c342569dae56f3765af08fbcb6`). These comparisons test port wiring, not an original screenshot or authentic upstairs save; the character remains a red marker and lighting is experimental. Save blobs, changed world chunks, time, inventory and writing remain unimplemented.
+The client `--save` now initializes the camera and rendered level from the saved position in both window and `--shot` modes; `--shot` uses the saved player by default. Explicit `--player` still overrides it, with optional `--player-z`. The scene preserves its actual minimum level when rebuilding ranges after `--lit-room` filtering. The installed isolated Rosewood save has `(8306.65625, 11692.8720703125, 0)`; `--save profile/Saves/Sandbox/2026-11-07_22-34-13 --shot screenshots/port_save_auto_2026-11-11.png --lit-room` produced a PNG byte-identical to `32_45 --shot <out> -216717.8125 639928.875 0.5 1280 720 --player 8306.65625 11692.8720703125 --level 2 --lit-room` (SHA-256 `36b67dc7b91f5b5d58ae58c8585d406352dcc9e3fbc103600d6ac414cca056d4`). A scratch copy of the same DB with only the z column set to 1 produced `screenshots/port_save_z1_auto_2026-11-11.png`, byte-identical to explicit `--player-z 1 --level 3` and camera `-216717.8125 639736.875` (SHA-256 `849149ee259aee4a046846bf22001d5f677598c342569dae56f3765af08fbcb6`). These comparisons test port wiring, not an original screenshot or authentic upstairs save; this early capture used a red marker and experimental lighting. See the saved player appearance measurement above for the later desktop path.
 
 ## Saves (first slice): the saved character position
 `zomboid-content::save::load_player` reads `localPlayers` of a save's `players.db` (SQLite, read-only; rusqlite bundled): id, name, x, y, z, isDead.
 `zomboid-client --save <save folder|players.db>` (or `.\play.cmd save`) reads the row through a read-only SQLite connection, picks the map cell from the position and puts the character there
 (printed: `save: Тейлор Столлворт at (8303.5, 11689.5) z0`). Test (independent oracle): the saved square lies in a `livingroom` of the cell header at the saved z — matches the real screenshot.
-NOT done: everything else in the save (inventory, health, skills, world modifications, `map/` chunk data, weather and lighting driven by time, zombies); writing saves; loading any save other than the first local player; z > 0 starting levels untested.
+This first position check covered only the first local player on the ground floor. The later measurements cover individual save subsystems separately.
 
 ## Save time/date prefix (2026-11-11)
 The installed 42.21.0 jar is SHA-256 `e1a69eb743ede60b213a0fe7f8b83d4fcab773036d256cc4543a336f3b058a33` (REA archive identification). `SaveTimeProbe` invokes the original `GameTime.load(DataInputStream)` on a copy of the isolated profile's `map_t.bin` (SHA-256 `d3f557bf76844c1fd304f9718c8471010d7eded05d88809aa00808c81646db1d`) and on individually patched copies; it consumed the whole file and the selected outputs were repeated identically in `tests/golden/save_time_probe.txt`. In version 249, tested changes identify the current f32 time at offset 24 and day/month/year integers at 28/32/36; raw day and month are zero-based as used by the game's Lua. The sampled file yields 11:25, year 1993, month index 6, day index 8. Prior notes treated a different time as an unverified guess; the original loader now establishes these fields for this copied file. It does not establish the time of the older screenshots or explain their lighting.
@@ -862,6 +2162,7 @@ Sweep of the flat multiplier (`--ambient k`, whole-frame mean|luma diff| of 255)
 Honest limits: ~1 point of 255 gained; the factor was picked from frame 1's median and the frame 2 sweep agrees, so frame 2 is no longer fully held out for lighting. Still UNKNOWN: how the real game computes per-square light (lamp, door cone, vision cone), time of day, daytime ambient. Reproduce frame 2: camera centre = iso(8305.8252, 11691.6582) - (0, 56), `--player 8305.8252 11691.6582`.
 
 ## The 82 unresolved tile names — checked, cause still UNKNOWN
+CORRECTED 2026-12-08: the cause was the measure itself (name vs pack textures). The game resolves map tile names in `IsoSpriteManager.namedMap`; 76 of these 82 are sprites there (the game places them), 6 (`furniture_seating_indoor_03FIX_48/68`, `lighting_outdoor_01_off_17/18/34/41`) are missing in the original too. Oracle `tilenames`. What texture the game draws for a sprite with no pack texture is still UNKNOWN (rendering, not file reading).
 
 `zomboid-ctl resolve ..` lists them: `vegetation_trees_01_*` (13), `vegetation_groundcover_01_*` (about 28), `lighting_outdoor_01_off_*`, `rooftop_furniture_56/57`, `street_decoration_01_17`.
 Raw check (`grep -a` over every `media/texturepacks/*.pack`): `rooftop_furniture_55` occurs in Tiles2x.pack, `rooftop_furniture_56` and `_57` occur in no pack, so those names are really absent (not a reader bug). `vegetation_trees_01_0` occurs in no pack and only as a comment in `media/newtiledefinitions.tiles.txt`; the jumbo tree packs name their pages `JumboTrees2x<N>`. A name that `resolve` does resolve, `vegetation_groundcover_01_9`, also gives no raw grep hit, so raw grep is not a reliable test for names stored in another form; do not read this as proof for groundcover.
@@ -1274,8 +2575,3144 @@ E65k, a sprinter's slow factor (2026-12-02; `sh tools/oracle.sh zombieattack` ->
 
 E65l, drag-down death and lethal hit while eating (2026-12-02; `sh tools/oracle.sh zombieattack` -> `OK   zombieattack: 24468 lines identical`, 28 scenarios; `zombieattackx` 3710 identical). `BodyDamage.AddRandomDamageFromZombie`: when `dragDownZeds >= neededZedToDragDown` with `ZombieLore.ZombiesDragDown` and not sitting, sets `baseChance`/`biteChance`/`lacerationChance` to 0, `hitReaction = "EndDeath"`, `deathDragDown = true` (`iso_player_combat.rs`); `surrounding_attacking` counts extra attacking zombies in the 3x3 square neighborhood within `distSq < 0.80999994F`. Probe `attackers=<n>,<x>,<y>` places `n` non-ticked attacking zombies targeting the player on that square, and `PL` prints `dragDown=<0|1>`. Measured: 3 attackers at strength 2 (`zai:374`) and 2 attackers at strength 1 (`zai:375`) both trigger `EndDeath` / `dragDown=1` and `AttackOutcome=enddeath`; a lethal hit on an eating zombie (`zai:376`) kills it and spawns the corpse (`CORPSE T ...`). NOT PORTED / UNKNOWN: the player's own `EndDeath` animation state and `playDeadSound`, `HumanVisual.copyFrom` hair/beard `OutfitRNG` draws when a killed zombie becomes a corpse (`zai:376` runs without `see=1`).
 
+E65m, zombie senses, `WorldSoundManager`, `ZombieGroupManager`, and active/inactive phases (2026-12-22; `sh tools/oracle.sh zombiesense` -> `OK   zombiesense: 1791 lines identical` on 42.23.0, Windows; golden `tests/golden/engine/zombiesense.windows.sha256`, test `oracle_hashes.rs::zombiesense_matches_original`). Ported from the decompiled 42.21.0 in the upstream fork, then measured again on 42.23.0: `WorldSoundManager` (`addSound`, `getSoundZomb`, `getBiggestSoundZomb`, `getSoundAttract`, `getStressFromSounds`, `update` with chunk sound cleanup), `IsoZombie` hearing/vision (`RespondToSound`, `shouldStopThumpingToRespondToSound`, `spotted`, `spottedNew`, `spottedOld`, `spottedFinish`, `updateVisionRadius`, `getVisionRadiusAdjusted`, `getObstacleMod`, `closeSneakBonusCoeff`, `getSneakSpotMod`, `getWeatherHearingMultiplier`, `pathToCharacter`, `makeInactive`, `ZombieIdleState.enter` sound reset, `ZombieTurnAlerted.exit` `pathToSound`), `ZombieGroupManager` + `ZombieGroup` (group creation, `freeGroups` recycling, leader spread-out, member rallying, `lineClearCollideCount`), and `GameTime.isZombieActivityPhase`/`isZombieInactivityPhase`/`isDay`/`isNight`/`isEndlessDay`/`isEndlessNight` + `IsoZombie` inactive constructor. Measured across 4 sections: `sound` (875 lines: priority, deaf/blind/crawler/hearing-lore, weather/fog/rain/wind, repeating/source-flag/stress), `spotted` (vision cone, sneak/aim/traits/light/fog/rain, both spottedNew and spottedOld, obstacles), `groups` (group formation, leader handoff, `freeGroups` recycling, `ZombieIdleState` spread-out and rallying), and `activephase` (63 `GameTime` phase cases across Sandbox `ActiveOnly` 1/2/3 and seasons + inactive zombie init & tick). NOT PORTED / UNKNOWN: multiplayer `ZombieGroupManager` client sync, `IsoZombie.spotted` vehicle/disguise/lighting-JNI live queries (probe sets `IsoGridSquare.Lighting` directly).
+
+E65m, what was completed after the merge (2026-12-22): `RespondToSound` with the way to the sound blocked (the heard position is off by `Math.random`, a stream of its own that the caller gives; the probe seeds the original's generator; 4 scenarios with a wall in between, `lore.hearing` 1/2/3, with and without rain). `addSound` reports what it starts elsewhere as `WorldSoundEffect`, in the original's order: the `OnWorldSound` event and the fish noise (both measured: 3 sources, 4 radii) and `n_worldSound` (read from the source, UNKNOWN by measurement: the call is native). Released sounds are reused (`freeSounds`), where the list grew for the whole session before. NOT PORTED: the receiver of the fish noise (`FishSchoolManager.addSoundNoise`); `ghost`, `isUseless`, `isFakeDead`, `isReused`, `isReanimatedForGrappleOnly`, `isNearSirenVehicle`, vehicles as obstacles and a target in one, the worn items' hearing and sight modifiers, the option `isZombieGroupSound` (assumed true), `getSoundAnimal`/`getSoundAttractAnimal`, `render`. Nothing in the running game calls this module yet: the client's zombies still use `iso_zombie_sound.rs`, and they do not run on Windows.
+
+## Chunk load, the rest of the host calls: setCache, updateBuildings, calculateZExtentsForChunkMap, VehiclesDB2.loadChunk (2026-12-08)
+
+`sh tools/oracle.sh zextents` -> `OK   zextents: 11 lines identical`; `sh tools/oracle.sh vehload` -> `OK   vehload: 60 lines identical` (Windows).
+
+- `IsoChunkMap.calculateZExtentsForChunkMap` and `getChunk` (`iso_chunk_map.rs`, new fields `max_height` / `min_height`): the
+  original over the scripted maps of `tests/zextents_cases.txt` (both read buffers, an array narrower and wider than the static
+  `chunkGridWidth`, width 0, a chunk with minLevel > maxLevel, the ArrayIndexOutOfBoundsException when the static width grew
+  past the array: the fields stay unchanged).
+- `IsoChunk.setCache` -> `IsoCell.setCacheChunk(IsoChunk)` and `IsoChunk.updateBuildings`: no effect in 42.21.0 (bytecode
+  `getstatic GameServer.server; ifeq; return; return` and `return`); the probe runs both originals and they return.
+- `VehiclesDB2.loadChunk(IsoChunk)` (`vehicles_db2::VehiclesDb2::load_chunk`): WorldStreamerThread.loadChunk, SQLStore.loadChunk's
+  query and row loop (serialise / class-id filter; a NULL blob ends the loop with NullPointerException, a 1-byte blob with
+  BufferUnderflowException, as the original's catch does) and vehicleLoaded's square `(int) (x - wx * 8)`. Measured over the save's
+  13 vehicles (12 chunks), chunk 0,0, a scratch db of edge rows, no connection, a null chunk.
+- NOT PORTED (the cut, in `vehicleLoaded`): from `chunk.getGridSquare(x, y, 0)` on: `new BaseVehicle(cell)`, setSquare/setCurrent,
+  `load` (the byte reader exists as `VehicleBuffer::load_vehicle`, proven by `chunksave`, but not in this path), the delete on a
+  load error, `sqlId`, `vehicle.chunk`, `softReset`, `chunk.vehicles.add`. The host wiring (ChunkHost) is the integrator's.
+- UNKNOWN: the Linux hashes of `zextents` and `vehload` (not run).
+
+### Chunk data on Continue: IsoChunk.LoadChunk on the World Streamer (slice chunkload, 2026-12-08)
+
+`iso_chunk_load.rs` ports `IsoChunk.LoadChunk` (no server buffer), `LoadOrCreate`, `LoadFromDisk`/`LoadFromDiskOrBuffer`
+(over the `chunksave` reader; the "black chunk" case is read twice and thrown, as the original does), `Blam` (levels
+0..maxLevel-1, as written), `LoadBrandNew` (2x2 block from `WorldGenUtils.getCornerOfGeneration`, filled through the
+`chunkobjects` `CellLoader.LoadCellBinaryChunk`; the three neighbours come from `getFromPool` with `assignLoadID` and go back
+to `IsoChunkMap.chunkStore` after `resetForStore`), `Basements.chunkOverlaps`, `Core.addZombieOnCellLoad` → `addZombies`.
+`ChunkChecksum.setChecksum` only fills a cache the network code reads: nothing kept. The MenuSession's World Streamer now
+runs it on every chunk job (`ChunkLoadHost::load_chunk_in`, which also hands over IsoChunkMap's statics) and
+`IsoChunk.loadInWorldStreamerThread`, with tables loaded once per Continue (tile definitions over the session's
+ScriptManager, the save's `WorldDictionary.bin` / `recorded_media.bin`), the meta grid of the load and the session's `Rand`.
+Measured: `cargo test --release -p zomboid-engine --test menu_session` (the save 2026-11-28_18-31-51: all 169 chunks of
+the 13x13 window hold every square and the object sprite names, in order, that an independent read of their
+`map/<wx>/<wy>.bin` gives, no chunk gap; the vehicle rows the session reads equal an independent `vehicles.db` query of
+the window). (Corrected: this said 167 of 169, the two others holding an `IsoCompost` the reader did not load; it does now.)
+UNKNOWN: the real game's `Rand` state when the first chunk loads (draws of room/building creation and brand-new tints are
+made in the original order, from the session's RandStandard); no oracle diff of the whole Continue's chunks.
+NOT PORTED (reported): `WorldGenChunk.generateChunks` (`doWorldgen`), `ZoneGenerator.genForaging` (`doForaging`),
+`IsoChunk.BackupBlam` (never writes into the save), the chunk save's own gaps
+(saved vehicles and a few object classes: the chunk is then logged, blammed and made brand new, as an exception would),
+`HasLightOnSprite` (no texture lookup when the session loads the tile definitions). An exception in the middle of a chunk
+file leaves the chunk empty before `Blam` (the original keeps the squares read so far).
+
+## Continue chunk data oracle: `chunkload` (2026-12-08)
+
+`sh tools/oracle.sh chunkload` (args as `cellload`: the save, 8036 11561, chunkGridWidth 19, cells 0 0 77 62) compares the
+chunk DATA a single-player Continue loads. Java (`tests/original_probe/ChunkLoadProbe.java`, server harness): the ORIGINAL
+`IsoChunk.LoadChunk(wx, wy, null)` then `loadInWorldStreamerThread`, in the World Streamer's order taken from
+`CellLoadProbe.run` (the original `CellLoader.LoadCellBinaryChunk` + `WorldStreamer.threadLoop`, run in the same JVM
+before the server boots), the window's `map/*.bin` copied into the scratch save, `Rand` = `java.util.Random(12345)`,
+`GameServer.server = false` around each call, the probe run before the game's own `OnServerStarted` Lua handlers.
+Output: the `chunksave` dump per chunk plus one `M` line per square (property flags and properties, hasTypes,
+collide/path/vision matrices). Rust (`pz-dump chunkload`, `src/bin/pz-dump-chunkload.rs`): the ported order
+(`load_cell_binary_chunk_cell` + `WorldStreamer::thread_loop`) with a `ChunkLoadHost` whose per-chunk load is
+`iso_chunk_load::load_chunk` (the same function the Continue session runs), then `loadInWorldStreamerThread`.
+
+Result (2026-12-08, Windows, save `2026-11-28_18-31-51`, after the integration of feat/cell-load): `OK chunkload: 164985
+lines identical` (361 chunks). (Corrected: a first run, with a stand-in for `load_chunk`, failed on three lines: the
+`Key.setKeyId(-1)` draw and two `IsoCompost` chunks; both are ported now, see "Item creation Rand draws" and the
+`IsoCompost` reader in `chunk_save.rs`, class id 23.)
+Fixed on the way: `IsoChunk.assignRoom` (ensureNotNull squares) now follows `IsoGridSquare.setRoomID` (links the room via
+`getRoomByID`, which may draw `Rand`, and unsets `exterior`); `load_in_world_streamer_thread` takes `&mut IsoMetaGrid` and a
+`Rand` closure. `pathfind`, `erosion`, `zombieai`, `cellload`, `cellload-edge` still OK after it.
+
+Server vs single player (the harness is a dedicated server): reads of `GameServer.server` / `GameClient.client` reached
+from `LoadChunk` and `loadInWorldStreamerThread` are listed in the probe's header. The ones that change printed state:
+`Food.load` (server: `lastAged` -1 becomes the world age; `save_dump` prints that as `W`, so a food with -1 would differ in
+SP mode; none in this window) and `IsoGridSquare.load` (`setIsSeen` only when neither; not printed). The probe flips
+`GameServer.server` to false, so its outputs are the single-player branches. `CustomTileProps.lua` (sprite flags such as
+`waterPiped`) runs on `OnServerStarted` and on SP `OnGameStart`, i.e. AFTER the first chunk load of a Continue; the probe
+therefore runs first. Still UNKNOWN: the real game's `Rand` state at that point; `lockedHouses` (the server preset's 6 is
+used; SP takes the save's sandbox); the world seed (worldgen of brand-new chunks uses the server's `DeadOxideOracle`).
+
+`chunkload-edge` (20 15990, width 13: 117 brand-new chunks) FAILs at the first line, as expected while
+`WorldGenChunk.generateChunks` is not ported: the original's `WorldGenChunk.generateChunks` sets
+`blendingDoneFull`/`attachmentsState` and plants trees (275 objects in Java, 0 in the port).
+
+## Item creation Rand draws in chunk loads (itemrand slice, 2026-12-08)
+
+`InventoryItemFactory.CreateItem(short)` (the start of every `InventoryItem.loadItem` and of a weapon's saved parts) draws
+`Rand`; the port now draws the same in chunk loads: `InventoryItemFactory::create_draws` (inventory_item_factory.rs),
+reached through `ItemFactory::load_create_item` / `create_item_drawing` (defaults draw nothing; the chunk loads'
+`RandItems` passes the load's `Rand`; vehicles, players and the inventory oracles keep the non-drawing default). Order as
+in `Item.InstanceItem` + `createItemInternal`: the class branch (padlock key id; clothing palette + `Clothing`'s 3 colour
+draws; `AlarmClock`/`AlarmClockClothing.randomizeAlarm`; `DeviceData.generatePresets` (one `Next(1000)` per in-range
+channel of Emergency/Radio, + Amateur when two-way, + Military when high tier) + `setRandomChannel`;
+`Moveable.ReadFromWorldSprite` flatpack colour (3 `Next(F,F)` for an `IsMoveAble` sprite-grid sprite without
+`CustomItem`); `MapDefinitions.pickRandom`), `FluidContainer.readFromScript` (`getInitialAmount` twice, random fluid
+pick), `OutfitRNG.setSeed(Rand.Next(MAX))`, `synchWithVisual`'s model index, then `item.id`, then a
+`Moveables.<sprite>` type's `ReadFromWorldSprite`. Inputs from the game: `set_flatpack_sprites`, `set_radio_channels`,
+`set_map_definitions` (0 = "Default", no draw, as on the oracle server).
+
+Thread: `Item.InstanceItem` runs `initialiseItem` (the script's Lua `OnCreate`, which draws) only on the game, loader or
+server main thread. The real game's chunk loads run on the "World Streamer" thread, so it never runs there; the
+`chunkload` and `chunksave` probes now load on a worker thread (`ChunkSaveProbe.onStreamerThread`). Before, they ran on
+the server main thread and the newspapers' OnCreate drew (264 vs 3 draws before the CombinationPadlock).
+`ChunkSaveProbe` now seeds `RandStandard` with `java.util.Random(0)` (as `pz-dump chunksave`), so its key ids are fixed.
+
+Measured (Windows, save 2026-11-28_18-31-51): `itemcreate` OK 5100 lines (every registry id, next() count and the drawn
+id / key id / model index / palette / alarm / radio presets / map id, plus the server's radio channel lists);
+`chunkload` OK 164985 lines; `chunksave` OK 122723 lines.
+NOT PORTED: `ItemConfigurator.ConfigureItemOnCreate` randomizers (no vanilla item has an `ItemConfig`; such a script is an
+`Err`); which preset a radio tunes to and which `MapDefinitions` id a map picks (the draws are made, the values not
+modelled); the Lua `OnCreate` (never on the streamer thread). NOT WIRED: the Continue session's (`world_init_host`) radio
+channel lists, so a radio item created by a real Continue's chunk load misses its preset draws there (UNKNOWN: the
+session's `ZomboidRadio` state); the map definitions count of a real SP game (client Lua `LootMaps.Init`, UNKNOWN).
+The oracle server's dynamic emergency channel takes a random frequency in 88000..108000 per start; every radio script's
+range holds that band, so the draw counts do not depend on it.
+
+## Format families measured (2026-12-08, Windows) — the site's "Reading the game's files"
+
+`sh tools/measure_formats.sh` runs, for each of the 16 format families of `tools/gen_progress.mjs`, the oracle cases
+(original Java vs the port, byte for byte) or real-file tests listed in the script, and writes `docs/formats_measure.json`
+(gen_progress reads it: the area is `measured: true`). A family counts only if all of its checks pass on that run.
+Result on Windows 11, the isolated profile's save `2026-11-28_18-31-51`: **16/16 families** (100%): 14/16 on the first run, then family 16 re-measured
+after the Windows path fix (`FAMILIES="16" sh tools/measure_formats.sh`, branch `mods-windows`) and family 9 after the MSVC STL
+port (`FAMILIES="9" sh tools/measure_formats.sh`, branch `models-windows`, all 16 of its cases OK); the other families keep the
+first run's result.
+
+| # | Family | Checks | Windows |
+|---:|---|---|---|
+| 1 | lotheader (with rooms) | `lotheaders` (1,037,796 lines) | OK |
+| 2 | lotpack | `lotpack` | OK |
+| 3 | texture packs (.pack) | `texturepacks` (NEW: `TexturePacksProbe`, port `zombie/file_system/texture_pack_device.rs`) | OK |
+| 4 | tile definitions | `tiledefs`, `tilenames` (NEW) | OK |
+| 5 | item scripts and blocks | `scriptparser`, `items` | OK |
+| 6 | translations | `translator` | OK |
+| 7 | map zones (objects.lua) | `zomboid-lua` test `objects_lua` (NEW), `mapzone` | OK |
+| 8 | save: players.db | `chunksave` | OK |
+| 9 | 3D models and animations | `txtmodels`, `xscene`, `animscene`, `xmodelscene`, `xmodels`, `animclips`, the five `fbx*`, the five `glb*` | OK (since 2026-12-08: the MSVC STL order of `jassimp64.dll` ported, see the Windows list above) |
+| 10 | FMOD sound banks | `fmodbanks`, `fmodstrings`, `fmodevents`, `fmodsamples` | OK |
+| 11 | fonts (.fnt) | `fonts` | OK (paths printed with `/`, see above) |
+| 12 | recipe and vehicle scripts | `recipes`, `vehicles` | OK |
+| 13 | other save files | `mapmeta`, `worlddictionary`, `sandbox`, `mapver`, `erosionini`, `gos`, `savemeta`, `visited`, `isoregion`, `animalzones`, `gametime` | OK |
+| 14 | cell header tail | `lotheaders`, `pz-dump lotbytes` | OK |
+| 15 | UI layout and UI textures | `xui`, `texturepacks` | OK |
+| 16 | mod loading | `mods` | OK (the mod side's paths built as Windows' `java.io.File` builds them, see above) |
+
+New this run:
+- `texturepacks`: every `media/texturepacks/*.pack` (24 packs, versions 0 and 1) through the original
+  `TexturePackDevice.initMetaData` (pages, sub-textures, `pngStart`), every page of the seven UI packs `GameWindow.init`
+  loads decoded as `FileTask_LoadPackImage` decodes it (`new ImageData(stream, true)`: pixels and the PNGDecoder mask), and
+  every `media/ui/**/*.png` (1,567 images in all): 67,459 lines identical. `texturepacks-all` decodes every page of every
+  pack: 68,062 lines identical. Ported for it: the mask (`ImageData.from_png_mask`) and the animated-PNG case (the three
+  APNGs of `media/ui/Progress` leave `data` null in the original, so `getData()` is a zeroed buffer; their frames: see "The loading
+  screen's walking man").
+- `tilenames`: 26,063 distinct tile names in the 4,065 Muldraugh headers, looked up in `IsoSpriteManager.namedMap` as
+  `IsoCell.PlaceLot` does: 25,927 found, 136 missing in the original too; 26,064 lines identical.
+- `pz-dump lotbytes .. "Muldraugh, KY"`: the port's LotHeader reader consumes 31,749,022 of 31,749,022 bytes, all 4,065
+  files to the last byte (test `lotheaders_read_to_the_last_byte`).
+- `objects_lua`: the real Lua 5.1 (mlua) runs `media/maps/Muldraugh, KY/objects.lua`; all 37,389 entries, 256,920
+  top-level fields, equal the `zomboid_content::zones` value tree key by key.
+Not measured: the families on Linux this time (the 2026-11-27 Linux run is listed above), mods' own files, and code
+paths the installed files never reach.
+
+## Menus, interface, settings: a measurement and `Core.loadOptions` (ui-area slice, 2026-12-09, Windows)
+
+The site's area `ui` had `score: 0.2`, an author estimate. It is now measured by `sh tools/measure_ui.sh`
+(results in `docs/ui_measure.json`, read by `tools/gen_progress.mjs`): a fixed list of 32 items of the original's
+interface (states, screens, panels, settings files and the UI plumbing under them), each with the oracle cases that
+prove it and the original code it stands for (`media/lua` files, `decompiled` classes, or single methods counted by
+`tools/ui_code_lines.mjs`). An item is proven only if it has oracle cases and every one is identical on the run; the
+score is the lines of original code of the proven items over the lines of all items (~127.6k lines; the world map
+alone is ~30k). A proven item means its cases are identical in the scenarios they run, not every branch covered.
+Result of this run (Windows, commit adeb0f9 + docs): 12 of 32 items proven, 18,936 of 127,492 lines = 14.9%
+(items 1-4, 6-9, 12, 17-19; item 5 Bink fails on Windows, the other 19 have no oracle case).
+
+New oracle `options` (`OptionsProbe` runs the original `new Core()` + `Core.loadOptions` on seven hand-written
+`options.ini` files in `tests/options_cases/`: typical, a version-1 file with old save folders (`upgradeOptionValue`,
+`handleNewSaveFolderFormat`), a broken file (`ConfigFile.read` false), multi-line controller GUIDs with a bad version,
+an empty file, BOM + CRLF, and the two options with change callbacks): 2,293 lines identical (Windows). It compares the
+return value, the "LightingFPS" stdout lines, the statics written (Core.width/height, PerformanceSettings,
+MovingObjectUpdateScheduler, TextManager.currentCodeFont, JoypadManager.activeControllerGuids), every option value, the
+rewritten `options.ini` byte for byte and the Saves folder listing. Port: `zombie/core/core_options.rs`
+(`CoreOptions::load_options`, `LoadState`). NOT PORTED: `initOptionsINI` (the missing-file path: it touches GLFW and
+copies the mods folder). The option change callbacks that run Lua events were not observed: UNKNOWN.
+
+Windows baseline of the cases the items use: OK tislogo, gamestates, msstate, msmain, msstartup, msrender, menudraw,
+menuinput, loadingqueue, gameloading, ingame, saveinfo, choosegameinfo, mods, fonts, translator, xui, texturepacks,
+options; `luagame` OK on the measurement run. FAIL:
+- `luagame` on an earlier run the same day, by 1 ulp (NewGameScreen `previewHeight` and a few more): the JVM picks a `PZMath.clamp` overload by
+  `getMethods` order, which differs from run to run; the port calls the double one (measured on Linux), that Windows run
+  picked the float one. So item 4 is proven only on runs where the JVM picks the double overload: flaky. The call lives in `exposed_boot.rs` (main session's slice): not changed here.
+- `bink`: pz-dump fails on Windows, as noted earlier (UNKNOWN on Windows).
+
+New case `menuscreens` (`MenuScreensProbe`, script `tests/menuscreens_script.txt`: clicks and keys on the real main
+menu, dumps the draw list of marked frames). The original was measured: Options opens with 1,339 sprites and closes on
+Escape; Mods (375 sprites) does not close on Escape, only on its Back button; the button at y 381 is TUTORIAL, SOLO is
+at 433. Status 2026-12-10: the port passes it (`sh tools/oracle.sh menuscreens`: 2025 lines identical, Windows; the
+script clicks SOLO, Escape back to the main menu, then MODS; OPTIONS stays out until `getPerformance()` exists). What
+made it pass, each found as the Lua error that stopped a handler (the event's pcall swallows it):
+- the Escape that closes New Game (frames 17-19): `ToggleEscapeMenu` needs `Core.isKey` (with `invalidBindingShiftCtrl`,
+  GameKeyboard.isKeyDownRaw and Mouse.isButtonDownUICheck, whose right button `isRightDelay` stays NOT PORTED), the
+  global `getCell` (null: this branch makes no IsoCell) and `UIManager.isModalVisible` (UIElement.isModalVisible);
+- `UITextBox2.render` of a frameless box not doing text entry: text, placeholder, stencil of the inset rectangle.
+  Still NOT PORTED there (an error if reached): keepCursorVisible and the cursor/selection of a focused box, the clear
+  button, the highlight lines, `consoleHasFocus`;
+- the Mods screen (frames 20-25): the globals `getMouseX`/`getMouseY` (Mouse.getXA/getYA), `UIManager.getUI` (a copy
+  of `UI`: the menu Lua only walks it), `Core.getOptionModsEnabled`/`setOptionModsEnabled`,
+  `Core.isModsPopupDone`/`setModsPopupDone`, `MapGroups.checkMapConflicts` (its engine port existed, the Lua binding
+  did not) and `UIElement.DrawTextureScaledAspect`.
+Goldens: `menuscreens.windows.sha256` is new; `msmain`, `msrender`, `tislogo` were refreshed (their outputs hold no
+repo path); `msstartup`, `luagame` and `ingame` print the repo path, so their goldens hold for the main checkout only and
+were left alone here. `tools/oracle.sh` (game_case): a scratch folder Windows keeps delete-pending (seen 2026-12-10 on
+`pz-oracle-msstartup/version_blocked/version.txt` after two overlapping `measure_ui.sh` runs) no longer fails the case:
+it runs in a fresh sibling `pz-oracle-<name>.<n>` and does not refresh the golden. UI area (`sh tools/measure_ui.sh`,
+clean run): 12 of 32 items, 14.3% of the code, with item 3 down only by that folder; `msstartup` passed afterwards
+(123 lines), so 13 of 32, about 15.0%, on the next run. Item 15 (credits) is checked by `menuscreens`.
+The list below is what it needed before (kept for the history; the stencil items were ported earlier):
+- `getPerformance()` exposed to Lua (PerformanceSettings in `exposed_table.rs`, main session's slice): MainOptions
+  calls it while building.
+- `zombie.core.opengl.GLState` (StencilMask/Test/Func/Op, ColorMask, AlphaFunc/Test) as queued TextureDraws, and
+  `SpriteRenderer.glClear`: needed by `UIElement.setStencilRect`, `clearStencilRect`, `repaintStencilRect` (scrolling
+  panels of NewGameScreen and the mods list). The port's TextureDraw has only GlDraw, GlEnable, GlDisable,
+  GlBlendFuncSeparate.
+- `UITextBox2.render` (text boxes of the options and new-game screens): NOT PORTED.
+Joypads with no controller connected (the case the menus run headless): `JoypadButton.isDown` false, axes 0,
+`JoypadAxis2d.isApplied` false, slot index outside -1..15 throws the JDK's ArrayIndexOutOfBoundsException text
+(`exposed_client.rs`); `Keyboard.initKeyNames` exposed. `menudraw` and `menuinput` stay identical with these.
+
+Menu screens, second pass (2026-12-10, branch `feat/ui-area`). `sh tools/oracle.sh menuscreens`: 45225 lines identical
+(Windows); new case `menuload`: 3720 lines identical; `msmain`, `menuinput`, `saveinfo` stay identical. The script now:
+- OPTIONS: the seven tabs and back (PerformanceSettings exposed, class 185: lock FPS, lighting FPS, fog, view cone;
+  `setWaterQuality`/`setPuddlesQuality` stay NOT PORTED, they touch IsoWater/IsoPuddles); the key bindings tab, a binding's
+  button and a key press (GameKeyboard class 186, `Keyboard.isKeyDown`). Headless, `glfwGetKey` with no window is a
+  NullPointerException, so `isKeyDown` gives Lua nil (MethodCaller logs it) and ISDuplicateKeybindDialog cannot open
+  there: the duplicate-binding dialog is UNKNOWN until measured with a window.
+- SOLO: the five mode panels, NEXT on Challenges (the list), the first challenge, NEXT: `doChallenge`, then (one spawn
+  region) CharacterCreationProfession: a profession, a good and a bad trait with ADD, RESET, BACK. Ported for it:
+  `doChallenge`, Core `getGameMode`/`isChallenge`/`getChallengeID`, WorldGenParams (class 187), the definitions'
+  `getTexture` (Texture.trygetTexture), `UIElement.DrawTextRight`, `ArrayList.remove(Object)`.
+  `WorldGenUtils.generateSeed` is a PLACEHOLDER seed: the original's `new Random()` seeds from nanoTime (no oracle can
+  compare it); the value only reaches MapSpawnSelect's hidden text box and WorldGenParams.
+- MODS: nag panel, help, mod load order (AUTO, BACK), map order (disabled: no map mods), filter combo, enabled tickbox,
+  favourites, BACK (acceptChanges: `checkMissingMods`/`checkMissingMaps` for empty lists, `saveModsFile` with
+  ActiveModsFile.write, ScriptParser prettyPrintElements). With active mods both checks stay NOT PORTED (ChooseGameInfo
+  and the mutable file system are not held by the Lua state). The mod list itself is empty in the probe (the game folder's
+  `mods/examplemod` is not listed there): selecting a mod and ModMoreInfo are UNKNOWN.
+- LOAD (`menuload`, `tests/menuload_script.txt`): a save seeded in the scratch cache (`file`/`mtime` lines, read by both
+  drivers; UTC), the load screen (`getTextureFromSaveDir`, `getMapInfo` without active mods), DELETE then NO, CONFIG,
+  BACK. PLAY (loading the game) is left out.
+Blocked, left for later:
+- The spawn region list is covered by the new-game flow below. The interactive map still needs UIWorldMapV3,
+  WorldMapRenderer, ImagePyramid and the map data. Sandbox options and challenges with several regions are outside
+  the menuscreens fixture.
+- The avatar screen (CharacterCreationMain, NEXT on the profession screen) has a desktop body preview. See the
+  preview's measured scope and remaining outfit initialization below.
+- In-game panels and multiplayer screens are not part of this branch: they come in a later one.
+Measure map (`tools/measure_ui.sh`): items 10 (options) and 11 (key bindings) and 31 (mods) are checked by
+`menuscreens`, item 30 (load game) by `menuload`; 13 (new game) and 14 (character creation) are partial and unmapped.
+
+## Wall cutaway, slice 1: `FBORenderCutaways` and the cutaway part of `IsoCell` (cutaway slice, 2026-12-10, Windows)
+
+Ported (`zombie/iso/fbo_render_chunk/fbo_render_cutaways.rs`, `fbo_render_levels.rs`): `checkPlayerRoom`, `checkExteriorWalls`,
+`checkSlopedSurfaces`, `checkOccludedRooms`, `checkOrphanStructures`, both `doCutawayVisitSquares`, `IsCutawaySquare`,
+`isCutawayDueToPeeking` (garage door chain), `cutawayVisit`, `hasAnyCutawayWalls`, `invalidateChunk`, `IsCollapsibleBuildingSquare`,
+`CalculatePointsOfInterest`, `CalculateBuildingsToCollapse`, `checkHiddenBuildingLevels`, the getters (`getCollapsedBuildings`,
+`isBuildingCollapsed`, `CanBuildingSquareOccludePlayer`, `getFirstMultiLevelObject`, `isForceRenderSquare`,
+`shouldHideElevatedFloor`, `shouldRenderBuildingSquare`, `isRoofRoomSquare`), `ChunkLevelsData` (`recreateLevel*`,
+`clearPlayerCutawayFlags(2)`, `isAdjacentToRoom`, `hasRoomBelow`, `invalidateAll`, `removeFromWorld`), `OrphanStructures`,
+`CutawayWall`, `SlopedSurface`; `IsoCell.SetCutawayRoomsForPlayer`, `GetBuildingsInFrontOfCharacter`,
+`GetSquaresAroundPlayerSquare`; `IsoGridOcclusionData` (floors projected on a square); the `IsoGridSquare` player cutaway flags
+and their 750 ms lock; the part of `FBORenderLevels` the cutaway touches (on-screen, dirty flags).
+Entry point: `FboRenderCutaways::run_frame(&mut Env, &[chunk handles])`, the sequence of `FBORenderCell.renderTilesInternal`.
+
+Measured: `sh tools/oracle.sh cutaway` (`CutawayProbe`, `ClockAgent`, `tests/cutaway_walk.txt`): the ORIGINAL classes inside the
+booted oracle server over the `chunkload` window (19x19 chunks of the Continue save), per chunk level the exterior/all walls
+(with occluded room ids), sloped surfaces, orphan structure bits, `adjacentChunkLoadedCounter` and the four edge flags; then 13
+frames of a player walking around and through the two-storey house at 8034,11554 (streets on three sides, three ground-floor rooms,
+the roof level, 100 ms re-frames inside the 750 ms lock): per frame the eight booleans of the renderer, points of interest,
+buildings to collapse, cutaway room ids, every square with a cutaway flag (target, shown, lock time, flag at two clocks), the
+walls in range (exterior, all with occluded-squares masks, sloped, orphan), and the render levels' dirty flags. 2752 lines
+identical.
+Conditions: tileScale 2, zoom 1.0, `fboRenderChunk` on, one player, not aiming, no joypad, offscreen 1920x1080 centred on the
+player, `playerWindowPeekingRoomId` -1, fixed clock (`System.currentTimeMillis` inside `FBORenderCutaways` replaced by the
+probe's value), visibility all false.
+Not covered by the oracle (ported from the same Java, UNKNOWN until measured): aiming (the mouse point of interest, the second
+point of interest of `shouldCutaway*`), peeking through a window (`playerWindowPeekingRoomId != -1`, `isCutawayDueToPeeking`),
+garage doors, sloped surfaces in range (the window has none the walk reaches), visible squares (`isCouldSee`/`isCanSee`) and
+several players.
+PLACEHOLDERS: square visibility is the caller's `Visibility` (the native lighting is not ported); the renderer's "square has light
+info" test in `prepareChunksForUpdating` is taken as true; `IsoGridOcclusionData` is recomputed per call (the original caches it
+until `SquareChanged`), and its building set keeps discovery order where the original's `THashSet` iterates by identity hash (the
+probe's walk keeps one building in front of the player, so the order cannot matter there).
+Not ported: `LineDrawer` debug drawing, `ChunkLevelData.debugRender`, the object pools, everything else of `FBORenderCell`.
+
+## World rendering: the wall cutaway mask choice (2026-12-10, Windows 11)
+
+Ported literally (`zombie/iso/iso_grid_square_cutaway.rs`, a module of IsoGridSquare methods): the choice that
+`IsoGridSquare.DoCutawayShader` and `DoCutawayShaderSprite` make before they draw, as pure functions that return what the
+original would have handed to `SpriteRenderer.setCutawayTexture` (`do_cutaway_shader` -> `CutawayPass`: texture of
+wallcutaways.png / windowframe_cutaways.png / _2 / _3, source rectangle, depth preset, `WallShaderTexRender`, the outline flag, the
+`DoCutawayShaderAttached` arguments), plus `hasCutawayCapableWallNorth/West` and `calculateCutawayOutlineAlpha`. The five
+per-square cutaway flags (self, N, S, W, E) are plain inputs. Kept as in the original: the one `tex2` shared by the N and W
+pass of an NW call (a W pass without a window frame of its own keeps the N pass's frame texture), the SE pass's attached call
+with 66x226, the dead branches of `DoCutawayShaderSprite`, and its unguarded `Integer.parseInt` (a `location_community_medical*` or
+`walls_exterior_roofs*` name that does not end in an int returns `Err(NumberFormatException ...)`, as does `Core.tileScale == 0`
+(ArithmeticException)).
+
+- Measured: `sh tools/oracle.sh cutawaymask` -> `OK   cutawaymask: 195580 lines identical`. The probe (`CutawayMaskProbe.java`) runs the ORIGINAL `DoCutawayShader`,
+  `DoCutawayShaderSprite`, the private `hasCutawayCapableWallNorth/West` and `calculateCutawayOutlineAlpha` from the jar, with the
+  real tile definitions loaded (IsoWorld.init's sequence) and real `IsoGridSquare` objects whose neighbours are set with
+  `setAdjacentSquare`. Only the bytes of those two methods are rewritten (java.lang.classfile): the GL layer
+  (`SpriteRenderer.setCutawayTexture/2`, `setExtraWallShaderParams`, `TileDepthMapManager.getTextureForPreset`,
+  `renderWallTileOnly`, `DoCutawayShaderAttached`, `IndieGL.bindShader`) logs its arguments, `Texture.getSharedTexture` answers stub
+  textures (a good id, id -1, or null), and `PerformanceSettings.fboRenderChunk`, `FBORenderCell.lowestCutawayObjectN/W`,
+  `renderWindowFrameOutline` and `Core.tileScale` are inputs. The Rust printer (`pz-dump-cutawaymask.rs`) prints the same lines.
+  Covered: every value of the five flags {0..3}^5 x all 32 neighbour-capability combinations for the NW and SE calls of the
+  shader and for the NW (plain and WallSE sprite) and SE calls of the sprite version; every real (GarageDoor, CutawayHint,
+  WindowShape) combination of the vanilla tile definitions with every door/window boolean per direction, fboRenderChunk off, on
+  with the lowest-object gate true and false, with and without `renderWindowFrameOutline`; synthetic hints and shapes (0, 20, 21,
+  22, -1, "abc", " 7 ", "", ...) added to the alias map; all 16 combinations of loaded textures for N, W, NW, SE, S; the real sprites
+  named in the offset table and synthetic names (NumberFormatException cases) for the sprite version; texture sizes, offsets and
+  both `Core.tileScale`; the capability tests over every pair of real sprite kinds (and IsoDoor/IsoThumpable garage door
+  variants) and null; `calculateCutawayOutlineAlpha` for a window on the asked edge, on the other edge and none.
+- Not covered by `cutawaymask` (ported from the Java text only): the upstream gates `is_cutaway_nw/n/w` and `circle_stencil_*`
+  (`DoWallLighting*`, `calculateWallAlphaAndCircleStencilEdge/Corner`).
+- Not ported: the GL drawing itself, the vertex lighting colours (`getVertLight`, `WallShaper.col`), the blacked-out building fade
+  (`FBORenderCell.isBlackedOutBuildingSquare`), `DoCutawayShaderAttached`'s body, the debug-option gates, the `IsoWindow`
+  render-info lookup behind `calculateCutawayOutlineAlpha` (the caller passes the window's `targetAlpha`), and the choice of the
+  five flags (`FBORenderCell`, another slice).
+
+Also fixed on the way: `IsoGridSquare::get_garage_door` ignored an `IsoThumpable` garage door (`IsoDoor.getGarageDoorIndex` takes either class); the E section of the case found it.
+
+## Process note: parallel slices (2026-12-10)
+
+Oracle cases now live one per file (`tools/oracle.d/<NNNN>-<case>.sh`, `crates/zomboid-engine/src/bin/pz-dump/cases/<case>.rs`),
+so branches that add cases no longer edit the same lines; save-based probes extend `tests/original_probe/SaveProbeBase.java`.
+After the split the full `oracle.sh` gave the same OK set and the same golden hashes as before (feat/infra-split report).
+`exposed_table.rs` does NOT regenerate byte-identically from `tools/gen_lua_expose.py` (it was spliced from macOS, Linux and
+Windows measurements, and the macOS one no longer exists): extend it through `tools/lua_expose_classes.d/`. The supervised
+flow (Haiku maps, Sonnet ports, the oracle gates the review, slices by Java package) is described in `CLAUDE.md`, "Parallel work".
+
+## World rendering: the wall cutaway drawn by the client, slice 3 (2026-12-10, Windows 11)
+
+What the Rust client now draws: the walls that the original cuts down to a stub so the player shows. Per frame for player 0
+(`zomboid-scene::cutaway_view::CutawayView`, called from `Gfx::draw_player_sample` before the chunks are drawn) the engine's
+`FboRenderCutaways::run_frame` runs over a private copy of the scene's chunks around the player (radius 4 chunks, 2 on screen,
+`fbo_render_chunk` fixed true, client frame clock), the squares with a cutaway flag are collected, and each wall object of such a
+square is run through `do_cutaway_shader` (the dispatch of `FBORenderCell.renderMinusFloor_DoorOrWall`: WallSE / NW / W / N,
+circle-stencil gates) to get its passes (mask texture, rectangle, depth preset, `WallShaderTexRender`, attached rectangle). In
+`world_depth.rs` (both the resident-page path and the atlas path) the wall's quad is replaced by one quad per pass, clipped as
+`GenericSpriteRenderState.render` clips it (sprite rect ∩ cutaway rect ∩ the 128x256 depth tile, LeftOnly x <= 63, RightOnly x >=
+63), and `world_fbo.wgsl` (`cut_mask`) applies CircleStencil.frag (non-outline mode: discard where mask.r == 0, rgb *= m.r, a *= m.a,
++0.75 m.b, a = max(a, m.b m.a, m.g m.a), rgb -= m.g) or CutawayAttached.frag for the object's attached sprites (mode bit 256), reading
+`media/wallcutaways.png` / `windowframe_cutaways{,_2,_3}.png` uploaded once as a 4-layer texture. Depth keeps the wall's own preset
+logic; seams are not drawn for cut walls (the original does not for CircleStencil walls). Only chunks whose cut walls changed are
+rebuilt (resident-page mode rebuilds just those chunks' tiles from the already resident pages, no re-staging).
+`ZOMBOID_NO_CUTAWAY=1` keeps the walls whole (before-shot).
+
+- Measured: the squares flagged for player 0 at 8032.5 11551.5 z0 (frame `nw_behind`) equal, square for square and flag for flag, the
+  engine's oracle-proven `pz-dump cutaway` output (`cargo test -p zomboid-scene --test cutaway_view`, the expected list is copied from
+  that output).
+- Measured against the original (2026-12-10 17:50, Windows 11, supervisor): the original 42.21 loaded the save `2026-11-28_18-31-51`
+  with Continue in the isolated profile (log: `World seed: DENQfGylOSqCkdbr`, WorldDictionary read from `profile/Saves/Sandbox/2026-11-28_18-31-51`),
+  window 1280x720, default zoom, night, player at the save's 8036.52 11561.73 z0, survival guide and info panel closed:
+  `screenshots/cutaway/game_save_original.png`. The Rust windowed client on the same save, same window size:
+  `screenshots/cutaway/janela_rust_recorte.png`. `zomboid-ctl imgdiff .. game_save_original.png janela_rust_recorte.png 330 60 850 500`
+  gives mean luma diff 33.18 with the best shift at 0,0: same camera, same zoom, same house. By eye: in both the kitchen's two
+  camera-facing walls are cut down to the stub, the player stands visible on the red-brown tile floor, and the long east siding
+  wall of the next room stays up. Differences: (1) the port still draws the DOORS of the cut walls (the front door of the kitchen
+  and the door right of the fridge) where the original cuts them away with them: the door masks (`bHasDoorN/W`, rect y 904) are
+  not reached because the placeholder visibility passes no door/window flags; (2) everything the original leaves dark (unseen,
+  unlit squares, roofs of the next house drawn at night) is lit in the port: lighting/visibility are not ported. The diff value is
+  dominated by (2).
+- Corrected 2026-12-10: the first "original reference" (`screenshots/cutaway/game_ref_original.png`, a copy of
+  `screenshots/cutaway_game_load.png`) is NOT of this save. The launch passed `-cachedir=C:\Program Files (x86)\...` unquoted, the
+  game cut it at the space and used `C:\Program` as its cache dir, found no save there and started a NEW GAME (log:
+  `isNewGame = true`, `World seed: ZwxYQwysZOAxPElg`), a different house. The port's interior is the save's:
+  `cargo test -p zomboid-scene --test save_player_objects` checks that the client scene loads, square for square, the sprite names
+  the ORIGINAL `IsoChunk.LoadChunk` reads (`chunkload` oracle output: kitchen floor `floors_interior_tilesandwood_01_32`, fridge
+  `appliances_refrigeration_01_8`, walls `walls_interior_house_04_5`...), confirmed by the correct reference above.
+- PLACEHOLDER: `isCouldSee/isCanSee` (native lighting thread, not ported). With the player inside a room the squares of that room
+  and the room-less squares within 6 tiles on the player's level count as seen, no line of sight; outdoors nothing is seen (the oracle's
+  answer). Consequences: doors and windows never get a mask rectangle of their own (bHasDoor/bHasWindow false), rooms behind an open
+  door do not cut, fences are cut only within 6 tiles indoors. The outline pass (`renderWindowFrameOutline`, window-frame alpha)
+  is not drawn. Vertex lighting colours of cut walls (`getVertLight`, `WallShaper.col`) are not ported. The forward vector is the
+  character's heading (`cos/sin` of the model angle). `IsoThumpable` windows are not considered when choosing the window-frame
+  mask. On-screen chunks are the 5x5 around the player, not the exact camera frustum. The view is rebuilt when the player changes
+  chunk or a chunk in the window changes revision (81 chunks x levels cloned: a stutter on chunk change, UNKNOWN cost).
+
+## Character appearance preview (2026-12-10, Windows)
+
+The installed Lua still owns the profession and appearance screens. The desktop host consumes a `UI3DModel`
+draw at the original widget's position in the menu's sprite list. It renders the descriptor's body mesh and skin
+from the local installation in a fixed idle pose, then caches unchanged preview images. The direction buttons use
+the existing `IsoDirections` rotations. The desktop preview loads base skin names only when enabled. The headless
+Lua probe keeps its original uninitialized ModelManager conditions.
+
+Verified:
+- The real-Lua MenuSession test `profession_next_queues_avatar_and_skin_picker_updates_it` clicks NEXT from the
+  profession screen at 1280×720 and observes a queued model. It invokes the installed skin picker and turn-right
+  callbacks and checks that the next frames queue a different skin and direction.
+- The WGPU test `headless_menu_human_skin_changes_are_visible` renders both installed `MaleBody01` and
+  `MaleBody05` at 256×420. Each produces visible pixels and the two pixel buffers differ. The test also renders
+  visible pixels from the installed `FemaleBody01` mesh and texture at the same viewport size.
+- Existing `menuscreens` fixture: 45,225 lines byte-identical at 1280×720 with the new Rust code.
+- `menucharacter` diagnostic follows SOLO → Challenges → profession → appearance. On the final 1280×720 frame,
+  Java logged a null model in AnimatedModel.updateInternal and queued 31 draws; Rust queued 431. The diagnostic
+  remains opt-in and has no matching golden hash.
+
+The first slice stopped at `ResourceLocation.of` while applying the initial outfit. See the follow-up below for
+the outfit, hair and beard support measured after that change. Camera (2026-12-19): the preview no longer fits the
+mesh into the client's isometric projection; it uses `AnimatedModel.UIModelCamera.Begin` literally
+(`character_renderer.rs::ui_camera_rows`: ortho of `sizeV = (isometric ? 22 : 25) - zoom` scaled by sqrt(2048) with
+x mirrored, `rotate(PI/6, X) * rotate(angle + PI/4, Y)` when isometric else `rotate(angle, Y)`, then the offset
+`(xOffset, yOffset or -0.45/-0.5, 0)` of UI3DModel.Drawer.init), with the angle AnimationPlayer.getRenderedAngle gives
+after `SetForceDir` (`getDirection(x, y) + PI/2`). The appearance screen (`setIsometric(false)`, `setZoom(-3)`) now
+shows the whole character from the front, filling the panel; `setFacePreview` (zoom 14, yOffset -0.85) frames the
+head. Not compared with a screenshot of the real screen: the lighting (one diffuse term + ambient), the idle
+animation's frame and the pixels remain UNKNOWN.
+The spawn flow is outside these tests.
+
+### Hair, beard and clothing controls (2026-12-10, Windows)
+
+The installed Lua assembles the initial outfit through `ResourceLocation.of`, the body location registry,
+`instanceItem`, and `SurvivorDesc`'s worn slots. Item choices and mesh/texture metadata come from the installed
+scripts and ClothingItem assets. The menu passes chosen hair and beard meshes, color, worn clothing tint and
+texture selections to the desktop preview. It uses the existing skinned equipment and body-layer compositor,
+including texture-only garments, and caches by the visible appearance. Body skin initialization is still
+desktop-only; the Java headless menu probe has no initialized AnimatedModel instance.
+
+Verified:
+- `profession_next_queues_avatar_and_appearance_controls_update_it` clicks NEXT at 1280×720, checks the
+  initial outfit, then invokes the installed appearance callbacks for body, skin, rotation, haircut, beard,
+  hair color, and garment removal. The next queued model reflects the changes.
+- The three headless menu GPU tests include the real MenuSession's initial clothed overlay and pixel differences
+  for hair, beard, garment and garment texture choice. The independent asset test uses a 300×460 avatar target.
+- `menuscreens`, rerun with the rebased Rust build against the original Java dump, remains byte-identical
+  (45,225 lines). The split `menucharacter` diagnostic agrees through frame 29; frames 30 and 31 have 31 draws
+  in headless Java and 721 in Rust. Full appearance-screen parity remains UNKNOWN.
+
+The start screen subset uses installed vanilla outfit assets. Worn items (2026-12-19): `SurvivorDesc.setWornItem`
+now runs `WornItems.setItem` literally over the descriptor's list (`exposed_boot.rs::menu_worn_set_item`, group
+"Human"): the item at the same location goes unless the location is multi-item, every item at a location exclusive
+with it goes (`BodyLocations.lua`'s `setExclusive`: a skirt takes trousers and shorts off), the same item worn
+elsewhere is removed, and the new one is inserted before the first item whose location comes later in the group.
+Before, only the same location was replaced, so a random outfit could show shorts over a long skirt. Test:
+`menu_session::a_long_skirt_takes_the_trousers_off_the_descriptor` (the installed Lua and items). Body stubble
+overlays, hat-specific hair variations and decal controls have not been verified end to end.
+
+### Spawn region and new-game avatar (2026-12-10, Windows)
+
+The installed MapSpawnSelect lists regions from the installed maps and their spawnpoints Lua files.
+The installed CharacterCreationProfession.initWorld callback selects a square from that region,
+using the chosen profession with the original unemployed fallback. The desktop client streams around
+that square and builds the local player with the selected descriptor, traits and resolved appearance.
+New save directories are made under the menu cache. The existing saved-player path still reads
+players.db when opening a saved character.
+
+UNKNOWN: Java parity for the full route, initial-room relocation, save/reload of a newly created
+character, and custom maps. The spawn screen lays out its map panel like the original (see below).
+Clothing uses the installed visual layers.
+
+### New player UI and initial state (2026-12-12, Windows)
+
+The desktop client enables the existing live HUD for a newly selected character. I toggles the Lua inventory,
+Escape closes it, Up/Down select rendered rows and Left/Right switch between the player and loot pages.
+H toggles health and M toggles the minimap. The new-game trace uses a separate cache. It does not export a save.
+UNKNOWN: live HUD pixel parity and controller input (no oracle).
+
+Spawn screen map. The original `MapSpawnSelect` never loads a `thumb.png`: it fills `mapPanel` (a UIWorldMapV3) with
+`MapUtils.initDirectoryMapData` (worldmap-forest.xml, worldmap.xml, `endDirectoryData`, `addImages`: pyramid.zip and
+forest.pyramid.zip) or `addImagePyramid(info.spawnSelectImagePyramid)` (Muldraugh), and `hasSomethingToDisplay()`
+(`getDataCount() + getImagesCount() > 0`) decides the layout. Ported (`world_map/ui_world_map.rs`,
+`lua/exposed_world_map.rs`, from `WorldMap.addData/addImages/addImagePyramid/clearData/clearImages/endDirectoryData`):
+the lists of data files and pyramids with the original's existence checks and de-duplication, so the real Lua lays the
+panel out for Muldraugh and the other regions. Trace result: `--new-game-trace` passes the spawn screen check
+(`hasSomethingToDisplay`, width > 0, an image) and ends at a controllable player at Rosewood.
+
+Spawn screen map drawn from the image pyramid (2026-12-19, 42.23, branch feat/worldmap-pyramid). Ported:
+`zombie.worldMap.ImagePyramid` (`world_map/image_pyramid.rs`: pyramid.txt, the zip's tiles, the request numbers,
+the loading queue, `calculateRequiredTiles` and the lower-resolution fallback), `WorldMapImages` and its cache
+(`world_map_images.rs`), the view half of `WorldMapRenderer` (`world_map_renderer.rs`: `calcMatrices`, the camera ray,
+`uiToWorld`/`worldToUI`, `zoomAt`, `centerOn`, `moveView`, `setZoom`, `resetView`, `transitionTo`, `updateView`) and of
+its `Drawer` (`calcVisiblePyramidTiles` through `rasterize.rs`, `renderImagePyramid`, `paintAreasOutsideBounds`,
+`renderWorldBounds`, the drop shadow), JOML's `Matrix4f` (`org/joml/matrix4f.rs`) and the UIWorldMapV3 Lua API that
+MapSpawnSelect calls (`setBoundsInSquares`, `getImagePyramidWidthInSquares`, `resetView`, `centerOn`, `zoomAt`,
+`setZoom`, `transitionTo`, `uiToWorldX/Y`, `worldToUIX/Y`...). `UIWorldMap.render` (`exposed_ui.rs::world_map_render`)
+issues the original's order: stencil, background colour, `updateView`, the pyramid tiles, the areas outside the bounds,
+the world bounds, then the element's children. The CPU reference rasterizer (`ui_raster.rs`) and the GPU path
+(`ui_gpu.rs`) gained untextured quads with four corners and four colours (the drop shadow's triangles, rotated
+lines) and `@zip@/<zip>!/<entry>` texture paths. The old ISImage thumbnail PLACEHOLDER is gone.
+Measured: `sh tools/oracle.sh worldmapview` (WorldMapViewProbe runs the original WorldMapRenderer and ImagePyramid
+headless over Muldraugh's spawnSelectImagePyramid.zip: the matrices, uiToWorld/worldToUI round trips, zoomAt,
+transitionTo, resetView, the visible tiles per zoom and the required/lower-res tiles) is byte-identical (580 lines,
+Windows). One fact found on the way: `getZoom`'s `adj` is a double from `Math.log`/`Math.pow`, which HotSpot's
+intrinsics round differently from the ported fdlibm in the last bit (see `fdlibm`); both sides print it as the float
+`getZoom` uses.
+Seen, not measured against the real game: `zomboid-client .. --menu --shot` (CPU and `--gpu`, 1280 x 720, Apocalypse,
+NEXT) shows Muldraugh's pyramid at the region's zoom, and a double click (`resetView`) the whole Knox Country map with
+its border and shadow (`screenshots/spawnmap_cpu.png`, `spawnmap_gpu.png`, `spawnmap_reset_gpu.png` of the worktree).
+Not ported: the vector map data (`worldmap.xml` via `WorldMapData`, used by maps without a spawn pyramid: those show
+only the background), the isometric view's slerp, the symbols and the mouse-over highlight of spawn regions drawn by
+`WorldMapRenderer` (MapSpawnSelect draws its own markers in Lua). Pyramid tiles stay in the GPU texture cache (no
+eviction yet). Pixel parity with a screenshot of the real spawn screen: UNKNOWN.
+
+XP of a new character. Measured: `sh tools/oracle.sh playerstart` (PlayerStartProbe in the original headless server:
+`SurvivorDesc.setProfessionSkills` then `IsoGameCharacter.applyTraits`) prints for Unemployed, Carpenter with Handy,
+Weak and Cook, and Doctor with Fit and Strong every perk's level, XP and descriptor boost; the Rust port
+(`LocalPlayer::initialize_starting_perks`) is byte-identical (18 lines). `LevelPerk` events, nutrition
+(`applyWeightFromTraits`) and the granted recipes are not dispatched: UNKNOWN.
+
+Starting items. Measured: the same case runs the original Lua `SpawnItems.OnNewGame` through the OnNewGame event
+(single-player, ordinary map, fixed `Rand` and `RandLua` seeds) for 800 characters (Doctor with Speed Demon and Cook
+on open ground, Park Ranger with Hiker and Hunter inside a building whose key id the probe pins) and compares each
+inventory: type, name, item id, `lockedBy`, key id and the key ring contents, plus the next draw of both generators.
+Ported literally into `inventory/runtime/spawn_items.rs`: the ID card or passport (`ZombRand(100) < 1`), the Speed
+Demon ticket, badge and pager, `nameAfterDescriptor`, the special key ring (`GenerateSpecialKeyRing` with both tables),
+`createKeyRing` (name, 40% chance of a `Base.Key1` with the building's key) and `ItemCodeOnCreate.onCreateIDCard*`
+(run inside the factory before the item id is drawn). Last run: 4196 identical lines, including passports, tickets
+and special key rings. Items whose OnCreate is another function still return `not ported`.
+`sh tools/oracle.sh playerinventory` (66 lines) covers the inventory operations. The desktop client calls
+`on_new_game` with the sim `rng` (the original's `Rand` is not seeded the same way, so the sequence is UNKNOWN).
+PLACEHOLDER/UNKNOWN: `SandboxVars.StarterKit`, the Darkwallow Lake, Bunker and Ranch grants, a DogTag already in the
+inventory, the multiplayer `SpawnItems` option, known-trait order of the menu versus `getKnownTraits`, inventory
+copies of outfit layers.
+
+The `newgamesave` oracle on Windows now prints `OK   newgamesave: 33 lines identical` for a synthetic
+`Clothing.saveWithSize` item with a sprite, nonzero dirt, blood, wetness and last-update fields, one cotton patch,
+and an `ItemVisual` with base texture 2. The loaded-inventory writer accepts this clothing subtype. The menu's
+actual clothing, other starting items, and full character blob remain UNKNOWN by oracle. Patch keys that collide in the Java HashMap's iteration buckets are rejected by the writer because the
+loaded view does not retain their insertion order.
+
+`RUSTC_WRAPPER="" sh tools/oracle.sh newgamesave` prints `OK   newgamesave: 35 lines identical`
+(2026-12-13, Windows). The new line constructs a fresh local `IsoPlayer` in Rust with the same descriptor,
+visual and position as the original's freshly constructed player and compares its complete 2,917-byte
+`IsoPlayer.save` blob. This measures the constructor defaults before the menu's spawn, starting perks and
+inventory callbacks; it does not measure the actual menu character.
+
+`RUSTC_WRAPPER="" sh tools/oracle.sh newgamesave` now prints `OK   newgamesave: 34 lines identical` (2026-12-13,
+Windows). The added line compares the complete `DictionaryData.saveToByteBuffer` result after
+`parseInfoLoadList` assigns IDs to a synthetic five-item `HashMap` with two modules, one modded item and one
+obsolete item. The real item-script list, entities and erosion names are measured below; XUI registrations remain UNKNOWN.
+
+`RUSTC_WRAPPER="" sh tools/oracle.sh dictionaryscripts` prints `OK   dictionaryscripts: 4 lines identical`
+(2026-12-13, Windows): the installed vanilla `ScriptManager.Load` fills the original item load list with 5,092
+items, and the Rust `ScriptManager` plus `DictionaryData.parseInfoLoadList` writes the same 110,054-byte
+`WorldDictionary.bin` subset, byte for byte. The 219-entity registration extends it to 114,674 bytes,
+and the separate 46-name erosion registration writes the same 860 bytes. Their combined dictionary is
+115,385 bytes, also byte-identical.
+
+The whole `WorldDictionary.init` for a new world is now in the same case (2026-12-13, Windows):
+`RUSTC_WRAPPER="" sh tools/oracle.sh dictionaryscripts` prints `OK   dictionaryscripts: 7 lines identical`. The probe
+runs the ORIGINAL `WorldDictionary.init` over the installed scripts and prints its `WorldDictionary.bin` in hex
+(121,521 bytes) and the length and sha256 of `WorldDictionaryReadable.lua` (953,513 bytes) and of
+`WorldDictionaryLog.lua`; the Rust `init_new_game` writes the same three files, byte for byte. The 6,136 bytes the
+partial dictionary lacked are the two script registers: `SpriteConfigs` (211 entity scripts with a `SpriteConfig`
+component) and `SpriteOverlayConfigs` (7), each entry a sha256-based `VersionHash` (`getVersion` of the config:
+owner name, validity, faces, layers, rows, tiles; overlay styles in HashMap order) in the HashMap order of the
+register's load list. Measured empty in the original's own init: the `Generic` string register (XuiManager layouts
+and FluidFilterScript names) and `ContextMenuConfigs` (no script calls `registerScript` for them); the Rust side
+registers nothing there, which is PLACEHOLDER only for the case that XuiScript or FluidFilterScript get ported and
+start to register. The log's two wall-clock times (the `-- Time:` comment and the info record's `timeStamp`) are
+replaced by `T` on both sides before hashing, so the log is compared exactly apart from the clock; Rust takes the
+time as a parameter (the client passes the local time) and appends, as the original's `FileWriter(f, true)` does.
+Only a fresh dictionary is covered (a loaded one also logs reinstated, obsolete, removed and changed entries).
+The client's new-game save now calls this full init.
+
+Controllable new-game player (2026-12-13, Windows, client trace rather than an original-game oracle): `zomboid-client .. --new-game-trace --cachedir <dir>`
+drives the installed menus headless (Solo, first preset, Rosewood, Unemployed + Slow Reader, a female character, Play,
+loading click-through) and hands the menu's `WorldStart` to `--player-trace`. Measured: square 8078.5 11547.5 z1 (a
+Rosewood spawnpoints.lua point), Kate Trace, female, FemaleBody01, 5 clothing layers, 35 bones; idle → walk 1.70 tiles
+west → run into a wall (`collided=true`) → turn 45° → idle, needs moodles updated. A new game's save folder now receives `map_ver.bin`, `WorldDictionary.bin` (121,521 bytes with the full init below; 115,385 when this note was written),
+`map_meta.bin`, `map_t.bin`, `id_manager_data.bin`, a `players.db` local row, and generated map chunks. The
+new-game trace in a fresh scratch cachedir wrote 81 chunks, moved Kate Trace to (8075.245605, 11546.319336, 1),
+and reopened that directory through `--save`; Continue read 81 saved chunks and recovered Kate Trace, female,
+`base:unemployed`, one trait, skin `FemaleBody01` and hair `kate_hair_longbraid02` at those exact coordinates.
+The second fresh scratch trace produced the same position and 81 saved chunks; Continue reported `clothing=0, worn=0`
+although the menu preview had five clothing layers. This is a client round trip, not an oracle of the complete
+original save.
+The scratch output measured `map_ver.bin` 330 bytes (the menu's full map list), `WorldDictionary.bin` 115,385,
+`map_meta.bin` 3,154,286 after the exit rewrite (3,135,880 initially), `map_t.bin` 163,
+`id_manager_data.bin` 41, `players.db` 16,384, and 81 chunk files.
+The initial row contains the selected descriptor, human visual and Slow Reader trait; the exit writer updates the
+row's saved position, ported stats, body damage, traits, XP, nutrition and fitness, then rewrites the meta grid.
+UNKNOWN by original-file oracle: the menu-selected player's full blob, the actual map metadata
+and time bytes, and the exit update. PLACEHOLDER/NOT PORTED: starting inventory and worn clothing (see the newgamedress entries), climate
+state, item/world mutations after entry, and other original new-save files. Continued clothing appearance was
+measured as missing (zero layers). The `--persist-worldgen` path writes generated chunks, but no claim is made for
+the original's full save/exit sequence.
+The original's route was not measured for comparison (UNKNOWN: same square for the same seed, initial-room relocation).
+
+### Visibility half of Lighting64.dll: ported (`lightingvis` oracle)
+
+- Code: `crates/zomboid-engine/src/zombie/iso/lighting_native.rs` (the DLL's own square copy and the vision pass) and `lighting_jni.rs` (the per-square feed of `LightingJNI.updateChunk`). Case: `pz-dump lightingvis`, probe `tests/original_probe/LightingVisProbe.java` (the ORIGINAL `LightingJNI` + `Lighting64.dll` headless: `stateBeginUpdate`, `playerSet`, `updateChunk`, `stateEndUpdate`, then `DoLightingUpdateNew`; no GL needed, the DLL imports only KERNEL32).
+- MEASURED: the Rust `Q` lines (`vis` byte: bit0 seen, bit1 canSee, bit2 couldSee; squares within 12 tiles of the player, z 0..3) are byte-identical to the original DLL's for every position of `tests/cutaway_walk.txt` (14913 lines, chunk window of the `chunkload`/`cutaway` cases, save 2026-11-28_18-31-51). Conditions: player look from the walk file, perception distance 3.5, fatigue 0, cone (144-180)/180, light update 0, one visibility pass per position.
+- Functions read from the disassembly: update pass 0x180009c30 (z ascending; per level rows 0..H/2-1 then H-1 down to H/2; LOS cache of 200x200x32 bytes cleared when the player's floor position changes), per square 0x1800041a0, lineClearCached 0x18000de50, testVisionAdjacent 0x1800060e0, diagonal 0x1800046b0, object TestVision 0x180003310, squareSet 0x180015b50.
+- Rule (0x1800041a0): `dot` of the unit look vector and the unit vector player->square centre; dot = -1 for the player's own square and for squares closer than `(1-fatigue)*perceptionDistance`; LOS blocked = result 3 of lineClearCached. `dot > cone`: couldSee = not blocked, canSee = 0, seen stays; `dot <= cone`: not blocked sets seen, canSee and couldSee, blocked clears canSee/couldSee and keeps seen. Seen persists between updates of the same square (the published byte is kept; it starts from the saved `vis` bit of the chunk for a square never processed).
+- UNKNOWN / PLACEHOLDER: door curtains (`HasCurtains` on doors) are not fed (no curtain); the three passes of the original probe are collapsed into one `update` (the result was identical for this walk); the dirty/publish double buffering and the visible-room set are kept only as far as the flags need; the player inputs of `CutawayView` are the live ones only when `set_vision` is called (see below). `LightingJNI.ForcedVis` (canSee for the squares in front of the player) is applied in `LightingVisibility`, ported from the Java text only.
+- Plugged into the cutaway: `zomboid-scene` `CutawayView` now uses `LightingVisibility` instead of the room-radius `ApproxVisible`; the engine cutaway oracles (`cutaway`, `cutawaymask`) keep `NothingVisible` (the headless server has no lighting).
+- Player inputs (`LightingJNI.updatePlayer`: PROVEN, oracle `lightingvis`, `OK lightingvis: 17706 lines identical`): `lighting_jni::update_player` ports `calculateVisionCone` (stateful `visionConeLerp` 0.033 / `lumaInvertedLerp` 0.1 per call, `getLumaInverted` from the cached light of the player's square and the square in front), `getEffectiveFatigue` (`max(0, fatigue-0.6)*2.5`), `getDetectionRange` (Deaf 2.0 else 3.5, KeenHearing +3, HardOfHearing -1, hearing multiplier, minus fatigue, minus intoxication*0.01), the look vector (vehicle: reverse, rotated by PI) and the `playerSet` flags. Ten player states (`tests/lighting_vis_players.txt`: day, dusk, night, night vision, EagleEyed, tired, exhausted+drunk, panic+deaf, keen+hard of hearing, short sighted indoors) print `S` lines (what the DLL receives) and the `Q` squares around the player, byte-identical to the original. `CutawayView::set_vision` feeds the live character; without it the probe constants (3.5 / 0 / 144 degrees) remain.
+- PLACEHOLDER in the live feed (client): the cached light of the player's square and of the square ahead (`lightInfo[]`) is the climate's day light for both (the per-square light is not ported, so `getLumaInverted` sees the same value there); worn vision/hearing modifiers are 1.0 (clothing not wired); no vehicle; the look angle is the model's heading (not `getLookAngleRadians` with twist/aim); `isInARoom` is whether the square has a room (the world region `isPlayerRoom` is not modelled). The DLL stores `ghost` (+0x27) and `shortSighted` (+0x28) but no read of them was found in the decoded vision/colour functions: UNKNOWN whether they matter.
+- Colour half, measured only (no port yet; probe `tests/original_probe/LightingColorProbe.java`, scenarios `tests/lighting_color_scenarios.txt`, no oracle case registered because the Rust side does not exist): the 43-int `getSquareLighting` array of the squares around the player after 3 frames of the original feed. Facts: the render settings given to `stateEndFrame` (rmod/gmod/bmod, ambient, night, view distance, sky light) did NOT change the array in 6 scenarios (day/dusk/night, room/street): the ambient is applied by the shader, not by the library. Without lights `colour` and the 8 corner colours stay 0 / -16777216 (alpha only) and `lightLevel` 0. `darkMulti` (x100000) takes the values 0, 50000, 66666, 75000 and 100000 (fractions k/(k+1) of a count) and `targetDarkMulti` 0 or 100000: it is a function of the visibility/occlusion pass, not of the clock. One `addLight` (radius 8, colour 1.0/0.9/0.7, 5 tiles from the player) gives colours such as 5862015 (= 0x59.. B<<16|G<<8|R) and a light count of 1 on the lit squares. The first frame after a position change still shows vis 0 / darkMulti 50000 (the pass has not published yet).
+- Not ported (next slices): per-square colours and `darkMulti` (0x180003970 colour, 0x180004010 corner colours, 0x180007c40/7a70/9600 light propagation, 0x180008650 exterior/room flood), the Java light feed (`addLight`/`addRoomLight`/`addTempLight`/`updateTorch`) and the client darkness rendering. Tooling note: Ghidra headless could not start in this session (OSGi cache lock denied in `%APPDATA%\ghidra`), so the colour functions have to be read from the gdb/objdump disassembly dump.
+
+### Colour half of Lighting64.dll: ported (`lightingcolor` oracle)
+
+- Code: `crates/zomboid-engine/src/zombie/iso/lighting_colour.rs` (the pass of `0x180009c30` after the vision loops: `0x180008650` sky and light floods, then per square `0x180003970`, `0x180004010`, `0x1800090d0`, `0x180009370`, `0x180009950`), the colour inputs of `LightingJNI.updateChunk` in `lighting_jni::feed_colour_inputs` (8 vision-unblocked bits, canGoUp/Down, open air, light transmission of curtains, closed doors 0.15 and barricades) and the vision `target` in `lighting_native`. Case: `pz-dump lightingcolor`, probe `tests/original_probe/LightingColorProbe.java`, scenarios `tests/lighting_color_scenarios.txt` (10: day/dusk/night rooms and street, a lamp, two coloured lamps, three with a nonzero sky light).
+- MEASURED: `getSquareLighting` after three frames (flags, colour, darkMulti, target, light level, 8 corner colours, the light list) of the squares around the player, byte-identical to the original (`tools/oracle.sh lightingcolor`). The published bank is the second pass (pass 0 has no lights; `stateEndUpdate` of frame 1 registers them); the probe reuses one output array, so the ints past the lights of a square keep the previous square's values (the case emulates that).
+- MEASURED: darkMulti = (own target + the targets of brighter, seen W/N/E/S neighbours) / count; the globals rmod/gmod/bmod do not enter `3970`; light entries carry the colour unattenuated and the per-square colour uses `1 - dist/radius`.
+- The player of the probe matches with day light strength 0 and light info 0 for the squares under and in front of the player (inferred from the match, not measured on its own).
+- Room lights (`0x180001cf0`, called by `0x18000eda0` before the point lights; feat/room-lights, 2026-12-12): MEASURED by the same oracle with eight new scenarios (`R x y z w h active` = `LightingJNI.addRoomLight`: on at night, on by day, off, seen from the street, three overlapping rects, with a lamp, with a nonzero sky, on the roof level): 3962 lines byte-identical. The DLL writes, on every square of the rectangle that lies in the window (the rectangle widened by 7 must touch it), ONE entry at distance 0 with id = the room light's id, radius 7, the constant colour 0x01D1D8E5 (bytes r=0xE5 g=0xD8 b=0xD1, flag 1) and the position of THAT square (not the light's); each such square then seeds the flood like a point light, so the light leaks through doors and windows by the usual transmission filters. Found by the oracle, not by the decompile: the flood seeds are scanned y-major (the chunk's square array is `y + x * 8` and `0x180008650` walks the index `u` as `(u >> 3) + (u & 7) * 8`), which decides the ties between equal distances (the old x-major order matched only because the probe had one seed per light).
+- Torches (`0x180007c40`): ported on 2026-12-25, not yet compared; see "The light of vehicles and flashlights".
+- NOT PORTED / UNKNOWN: `addTempLight` (life counter; `colour_pass` has no temp lights), the per-square room-light mask of `0x180002140` (a byte array the colour and vision passes never read), the partially dirty paths and the bank swap (only the fully dirty pass is modelled), door curtains (not in the engine), the order of the unordered sky seed set (assumed irrelevant: one sky colour).
+
+### Room lights and placed lamps in the client (feat/room-lights, 2026-12-12, Windows)
+
+- Code: `zombie/iso/lighting_lights.rs` (`LightingJNI.checkLights`, ported from the Java text: ONLY the library half it feeds is proven, by `lightingcolor`), `cutaway_view::set_light_power`, `lighting::ClimateLight.power` / `power_grid_exists` (`IsoWorld.isHydroPowerOn`: world age in days since begin <= ElecShutModifier, TimeSinceApo and ElecShut read from the save's `map_sand.bin`).
+- Room lights: a room gets `IsoRoomLight`s (one per rect, `IsoRoom.createLights`) when a loaded square of it has a light switch (`hasLightSwitches`: a loaded `IsoLightSwitch` that lights the room, or a `MetaObject` of type 7); active = `RoomDef.lightsActive` (from `map_meta.bin`) and the grid power. Without the grid a room needs a switch with a generator's electricity (2026-12-24, NOT RUN).
+- Lamps: `IsoLightSwitch` objects with a `lightR` sprite (radius 8 from a save, 10 from the map loader, `LightRadius` overrides; `canSwitchLight`, the `streetlight` night rule) and plain objects with `lightR/G/B` (active when the grid exists and the square is in a building, or street light at night: approximation of `isObjectPowered`). Converted as `checkLights` does (`min(radius, 20)`, `clamp(rgb * 2)`).
+- MEASURED against the original at night (`screenshots/cutaway/game_save_original.png`, save `2026-11-28_18-31-51`, copy of the save, player 8036.52 11561.73 z0, 1280x720, `--real-player --time-of-day 23`, `DEADOXIDE_GPU_PAGE_MIB=4096`): the kitchen is lit by its room light as in the original (`screenshots/lighting/rooms_t23.png`). Region 330 60 850 500: mean luma original 70.48 (70.40 earlier measure), previous night shot 28.42, now 61.21; `zomboid-ctl imgdiff` mean|luma diff| 14.89 at shift 0,0 (day `--time-of-day 12`, `rooms_t12.png`: luma 67.42, diff 11.46). The outdoors at 23:00 is darker than the original's (grass mean rgb 41/33/23 against 63/56/31): the original's clock was not recorded, so the gap is not attributed.
+- PLACEHOLDER / UNKNOWN: `addTempLight`, `isFascia`, fire/fireplace/television/thumpable light sources, the order of the cell's room-light and lamppost lists (decides ties only), no oracle for the world feed itself (the original needs a live cell), the red/blue order of `sky_bytes` still UNVERIFIED (the outdoor shots give R > B in both images, which a grass tile cannot separate).
+
+## Drawing the ported light in the desktop client (feat/lighting-shader, 2026-12-12, Windows)
+
+What changed: the client draws per-vertex light colours in the chunk FBO raster, as the original does, instead of a global tint.
+
+- Engine: `zombie/core/opengl/render_settings.rs` ports `RenderSettings.PlayerRenderSettings.updateRenderSettings` (shipped branch: weather shader present, `isExterior` forced) and `GameTime.getSkyLightLevel`, the `sky` argument of `colour_pass`. Unit tests with hand-computed values (5). No oracle: the Java needs a live `ClimateManager`/`IsoPlayer`.
+- Scene: `cutaway_view` now feeds `feed_colour_inputs` with that sky, runs `colour_pass` (no global lights) and publishes a per-square `SquareLight` map (`LightMap`, keyed by real level) the way `JNILighting.updateFBORenderChunk` reads the 43 ints of `getSquareLighting`; chunks whose squares changed are reported (`take_light_changed`) so only those are rebuilt.
+- Client `lighting.rs`: `tile_colours` gives the four corner colours of a tile. Floors: `FBORenderCell.renderFloor` -> `FloorShaperDeDiamond` (`getVertLight(0..3)` rotated, `lerpABGR`), attached floor sprites `FloorShaperAttachedSprites` (direct corners). Walls: `IsoGridSquare.DoWallLightingN/W` (`vl0/1/4/5`, `vl0/3/4/7`, the 1.045/0.955 edge factor, `WallShaperWhole`). Everything else: one flat `lightInfo` colour (`IsoObject.prepareToRender`, `colorToABGR` truncation). `world_fbo.wgsl` multiplies `texture * vertex colour`; the chunk composite keeps only the screen pass `screen.frag` `screenWorld` (desaturation by `DesaturationVal`, `desaturate(.,0.1)`, `contrast(.,1.2)`). `--no-light` keeps the old unlit path (its global proxy tint included) so old screenshots stay reproducible.
+- Measured (the four oracles stay byte-identical, run after the change on Windows): `lightingcolor` 2165 lines, `lightingvis` 17706, `cutaway` 2752, `cutawaymask` 195580; `cargo test --release -p zomboid-scene` (all pass); `lighting` client tests (6) and `render_settings` (5).
+- Measured against the original (night, `screenshots/cutaway/game_save_original.png`, save `2026-11-28_18-31-51`, player 8036.52 11561.73 z0, 1280x720): the Rust shot with `--real-player --save <scratch copy>` and the same camera (`screenshots/lighting/rust_save_*.png`; `DEADOXIDE_GPU_PAGE_MIB=4096` is needed for the resident pages of this cell). `zomboid-ctl imgdiff .. game_save_original.png <shot> 330 60 850 500` (region without the HUD), mean luma of that region in brackets: original (70.40); before, `--no-light --time-of-day 12`: 31.16 (84.76); lit, `--time-of-day 12`: 15.76 (60.13); lit, `--time-of-day 23`: 41.69 (28.42). The original was captured at night, but its kitchen is lit by the room light (an electric light, not ported), so the unlit-by-lamp port is darker than the original at 23:00 and the day shot is closer in luma. Do not read the 15.76 as day matching night: by eye, the unseen squares go black and the seen ones follow the sky/vision as in the original, and the room light is the missing piece.
+- PLACEHOLDER / UNKNOWN (not drawn or approximated): no global lights at all (lamps, torches, room lights/`IsoLightSource`, vehicle lights, `addTempLight`, lightning, flares: `colour_pass` receives an empty list); `unlit`, `customColor`, `tintMod`, `forceAmbient` of `IsoObject` are not applied; the NW wall is one approximate quad (the original draws two half quads); wall attached/overlay sprites and door leaves are lit by their depth kind (wall or flat), not by their own shaper; water floors use the DeDiamond shaper (`FloorShaperDiamond` not separated); the blacked-out building fade; the screen shader grain (`0.0003`) is omitted; characters, zombies and the HUD do not go through the screen pass or any lighting; the non-FBO direct draw path stays unlit; `NightDarkness` defaults to 3 in the windowed client (the shot reads it from `map_sand.bin`); night vision, last stand, lightning/flare terms of `RenderSettings` are not read; `ambient`/`desaturation` of `RenderSettings` come from the live `ClimateManager` and are not diffed against the original.
+- UNVERIFIED: `lighting_colour::sky_bytes` reads byte 0 of the sky int as the red channel while `getSkyLightLevel` packs blue in byte 0; the `lightingcolor` oracle passes with it (its three sky scenarios), so it is kept, but at dusk a red/blue swap is possible. Not measured separately.
+- Build note for this host: the `proc-macro2` build script probe fails here (rustc temp dirs under the probe cannot be removed: os error 145); building with `RUSTC_STAGE=1` skips the probe and is harmless to the result.
+
+## Vision memory and the view-cone shadow (feat/vision-memory, 2026-12-13, Windows)
+
+What the original does (read from `decompiled/` and the DLL oracles; the original game was NOT launched):
+
+- Seen memory: `Lighting64.dll` 0x1800041a0 keeps bit 0 of the square's flag byte (`seen = was_seen || in view`), so what was seen stays seen whatever the player looks at; the target dark is 1.0 for a seen square and 0 for a never-seen one (`darkMulti` then averages with seen neighbours: k/(k+1) fractions, the soft border). A seen square that is not in view is NOT dimmed by the library (MEASURED: lightingcolor flags 1 / 5 have dark = target = 1.0 for every ambient value). The byte is saved: `IsoGridSquare.save` writes `vis` (bit per local player, only when not client/server), `load` feeds it back through `setIsSeen`, and `LightingJNI.updateChunk` hands it to the library. `WorldMapVisited` is a separate map-UI memory, not this one.
+- Cone edge and the shadow behind it: `FBORenderCell.renderTilesInternal` calls `VisibilityPolygon2.renderMain` (default `Visibility.UseNew`): shadow triangles (outside the cone, and 70 tiles behind every wall run and solid square in view) rendered into a depth target, then one black quad of alpha `0.022 * viewConeOpacity` (option default 3 = 0.066) blended where it passes the world depth test (`visibilityBlur.frag`). There is no other darkening of seen-but-not-visible squares in the Java or the shaders (UNKNOWN only in that the original window was not run for a screenshot).
+
+What the Rust port did wrong: `CutawayView::update` rebuilt the library state from scratch whenever the player's square or look changed (flags lost, so only the current cone was ever "seen"), and drew no polygon shadow.
+
+Now: `CutawayView` keeps one `LightingState` per window and only re-runs the pass on a look/position change; a session-wide seen set also survives window rebuilds; `Scene::remember_seen` writes bit 0 into the chunks' `SquareSave.vis` (resident and parked chunks, only squares that have a save record), so the byte is what `save_to_buffer`/the native export writes when a chunk is saved and what `feed_square` reads when it comes back. The client does not write a chunk just because a square was seen (the original does not mark it modified either; UNKNOWN whether the original saves an otherwise unchanged chunk). Geometry port: `zombie/vispoly/visibility_polygon2.rs` (`ChunkLevelData.recreate`, `calculateVisibilityPolygonNew`, `addViewShadow`, `addLineShadow`, `addSquareShadow`); client `vision_shadow.rs/.wgsl` draws it after the translucent floors.
+
+- PROVEN: oracle `lightingmemory` (`tools/oracle.d/1740-lightingmemory.sh`, `tests/vision_memory_walk.txt`, nine poses with turn-aways, DLL state carried over, flags + darkMulti + target + 8 corner colours): `OK lightingmemory: 1844 lines identical`; `lightingvis` 17706, `lightingcolor` 3962, `cutaway` 2752, `cutawaymask` 195580 still identical.
+- Unit-tested only (independent values, NOT oracle-proven): the polygon geometry, the persistence of the flags (`lighting_native` tests), the depth/projection helpers. UNKNOWN: the shadow's pixels against the original.
+- PLACEHOLDER: shadow polygons use a full-resolution depth target (original: half resolution), are drawn after the translucent floors (original: inside the translucent loop of the player's level), the window is the chunk map (19x19 at 1920x1080 and up) since 2026-12-26, the vehicle reverse look flip and `isDirty` zoom term are not modelled, the saved `vis` byte is not flushed unless the chunk is exported for another reason.
+
+## The character's model lights (ModelInstance.updateLights, main, 2026-12-19, Windows)
+
+What the original does (read from `decompiled-42.23/`; the original game was NOT launched): `ModelInstance.PlayerData.updateLights` (once per frame per player and model) takes the four lower vertex colours of the character's square, interpolated at (x%1, y%1) (mixed with the square above when z frac > 0.2), as the target ambient, and steps the current ambient towards it by (target - cur) / (10 * multiplier). It fades five frame lights (signum / (60 * multiplier)) chosen from the square's `ResultLight`s: a room light (flag 1) moves to the character one level up, at 0.7 times its colour, while the room still has it (`IsoRoom.findRoomLightByID`). A torch (flag 2) is skipped when its id is the player's own (pi*4+1..pi*4+4). The player's own flashlight goes in slot 2 when at most three lights reach the square. Lights 3 and 4 are ambient * 1.7 / 4 at +-2 tiles, radius 5000, when the square is outside or in a room. `Shader.startCharacter` hands them to `basicEffect.frag` through `setLight` (direction in model space, colour * clamp(1 - dist/rad)) and `setAmbient(ambient * 0.45)`. The fragment shader sums the five diffuse terms plus the ambient, each channel capped at 1. The UI previews (`AnimatedModel.DoRender`, UI3DModel) never get `setAmbient`/`setLights`, so they use a white ambient, `outside` true, and lights 3/4 at the origin +-2.
+
+- PROVEN: oracle `modellights` (`tools/oracle.d/1790-modellights.sh`, probe `tests/original_probe/ModelLightsProbe.java` running the original `ModelInstance.PlayerData.updateLights` by reflection, `tests/model_lights_scenarios.txt`, 12 scenarios: street by day at multipliers 1/2/0.5, room lamp, room light kept then removed, other players' torches and the player's own, the flashlight, five lights, stairs mixes with the square above, roof): `OK modellights: 306 lines identical` (ambient and the five effect lights per frame). Code: `zombie/core/skinnedmodel/model/model_instance.rs`.
+- Unit-tested only (hand-computed values, NOT oracle-proven: these values go to the GPU): `zombie/core/skinnedmodel/shader/shader.rs` (`Shader.setLight`, `character_lights` = `startCharacter`'s light part, `ui_model_lights` = `AnimatedModel.DoRender` without lights).
+- Client: the local player and every zombie drawn that frame run `updateLights` once per drawn frame (`main.rs` `update_model_lights`, one `PlayerData` per zombie, as player 0's view; a zombie that leaves the view starts again from `bNeverDone`) from the cutaway's `LightMap`. `SquareLight` now also decodes `lightsCount` and the first four lights of the 43 ints; the fifth light's colour is not in them. `IsoRoom.roomLights` ids come from the light feed (`LightFeed.room_of`), and outside/room from `Scene::square_outside_room`. `character.wgsl` follows `basicEffect.frag`'s lighting. The creation-screen avatar uses `ui_model_lights`.
+- The other lighting oracles stay byte-identical after the change (Windows, 2026-12-19): `lightingcolor` 3962 lines, `lightingvis` 17706, `lightingmemory` 1844, `cutaway` 2752, `cutawaymask` 195580; `cargo test --release -p zomboid-client` (85) and `-p zomboid-scene --lib` (81) pass, the menu avatar tests with `--include-ignored` (3) pass.
+- Shots (not compared with the original): `screenshots/lighting/model_lights_t23.png`, `model_lights_t12.png` (save `2026-11-28_18-31-51` scratch copy, `--real-player`, 1280x720).
+- UNKNOWN: the character's pixels against the original (never measured), in game and in the creation screen (the old approximation, 0.45 + 0.55 * diffuse from the camera, was not measured either).
+- Torch strength: `IsoPlayer.getTorchStrength` / `getActiveLightItem` (`PlayerInventory::torch_strength`), `InventoryItem.canEmitLight` / `isEmittingLight` and the item's `lightStrength` (`Item.InstanceItem`). Unit test: `torch_strength_needs_an_active_light_in_hand` (a torch like 42.23's `Base.Torch`, `LightStrength = 2.0`). In a game started from the menu it is the light the session's Lua put in the hands or on the body and turned on (`MenuSession::active_light_items`, 2026-12-25, not run). Without a session it is still 0: `validate_hand_item` does not let the client equip a torch (only `Base.BlowTorch` among drainables).
+- After the zombie and torch changes (Windows, 2026-12-19): `itemcreate` 5101 lines, `items` 5093, `playerinventory` 66, `inventory` 15519, `invbytes` 11232 and `modellights` 306 stay byte-identical; engine lib tests 348, client 85, scene 81 pass.
+- Shader inputs other than the lights: `HueChange` is 0 for characters in the original too (`ModelInstance.hue` is set only for world items; clothing hue goes through `ModelInstanceTextureCreator`). `TintColour` is baked into the texture by the client (`tint_texture`; same product, 8-bit rounding).
+- PLACEHOLDER:
+  - the multiplier is 0.8 * min(60 * frame seconds, 5): `FPSTracking.frameStep`'s instant FPS, with `GameTime.multiplier`, bias and perObject at 1;
+  - the `AttachedItems` loop of `getActiveLightItem` (a torch on the belt) runs only in a game started from the menu;
+  - `Alpha` (`IsoGameCharacter.getAlpha(playerIndex)`, the fade of characters out of view) is 1;
+  - `DebugOptions nolighting` is not read;
+  - worn clothes with a tint, hue, masks or a texture composition are still refused by `EquipmentLoader::load_worn` (`ModelInstanceTextureCreator` not ported).
+
+## The loading screen's walking man (feat/loading-anim, 2026-12-13, Windows)
+
+What the original does (read from `decompiled/`; the original game was NOT launched): `GameLoadingState.renderProgressIndicator` asks
+`AnimatedTextures.getTexture("media/ui/Progress/MaleWalk2.png")` (`MaleSprint06.png` when `SandboxOptions.lore.speed` is 1, `MaleDoor.png` while converting a
+world), draws it 196 px wide above the text at alpha 0.66, fading out in 200 ms after the click. The file is an APNG: `ImageData(InputStream, boolean)` decodes
+every frame with `PNGDecoder.decodeFrame` into a full 256x256 composited frame (the composite so far copied, the frame's rectangle decoded over it, an OVER blend
+with float math when `blendOp` is 1, then the dispose op: none copies the frame into the composite, background clears its rectangle, previous leaves it).
+`AnimatedTexture.render` draws frame `frameNumber` and then picks the next one from `System.currentTimeMillis()`.
+
+Ported: `zombie/core/textures/animated_texture.rs` (AnimatedTexture, AnimatedTextureID, AnimatedTextureIDFrame, AnimatedTextures), the APNG frames in
+`image_data.rs` (`ImageData.frames`, `ApngFrame`), the host in `zombie/lua/loading_host.rs` (`animated_texture`, `render_animated_texture` through
+`SpriteRenderer.renderi`, `zombie_speed` from the session's `SandboxOptions` `ZombieLore.Speed`, default 2 before the instance exists), and the window client's
+`menu.rs` (`upload_animated`: the frames' pixels into the rasterizer's `ImageCache` after each session frame, as the TextureIDs' `glTexImage2D` does).
+The wall clock is a value the caller passes (`now_ms`), the session's clock in the client.
+
+PROVEN: oracle `animatedtexture` (`tools/oracle.d/1750-animatedtexture.sh`, `AnimatedTextureProbe` + `AnimatedTextureAgent`). The original `ImageData` decode and the
+original `AnimatedTexture.render` over a fixed sequence of 45 render times (gaps 0 to 2500 ms, frame wrap-around) for `MaleWalk2.png`, `MaleSprint06.png`, `MaleDoor.png`
+and three synthetic APNGs (5x3 RGBA, four frames with every dispose op and both blend ops; delay 3/100, delay 0 and a zero denominator): width, height, frame count,
+each frame's fcTL fields and the CRC32 of its whole RGBA buffer, then the texture each render draws and `frameNumber` after it. NOT covered by the oracle: the GL
+upload (`TextureID`, needs the render thread: the probe's `AnimatedTextureAgent` replaces the GL draw of `Texture.render` by a log line and `System.currentTimeMillis`
+inside `AnimatedTexture` by the probe's clock, the probe builds the frames' `Texture` objects without GL), the asset loader's threads, the pixels the window shows.
+
+PLACEHOLDER / UNKNOWN: (1) the original loads the APNG on a file-system thread, so `isReady()` is false for the first frames of the loading screen and the man appears a
+moment later; the port decodes the file at the first call (frames ready at once). UNKNOWN how long the original waits. (2) The error texture the original draws when
+the asset is not ready or a frame is missing is not drawn. (3) A zero `duration` (numerator times frames times 1000/denominator under 1) loops for ever in the original;
+the port keeps the time as it is. (4) The pixels on screen are bilinear over the frame's own 256x256 texture through `ui_raster`; compared with the game's screenshot of the
+loading screen: UNKNOWN (no pixel comparison made). (5) The loading screen still freezes 1 to 4 s on some main-thread preload stages of the window client (DesktopPlayer,
+Lua inventory, mirror scene, combat); not touched here, the man stops while they run.
+
+
+New character's clothing and starting items in the save (2026-12-13, Windows): `IsoGameCharacter.Dressup` is ported on the live item arena
+(`inventory/runtime/dress_up.rs`: `WornItems.setFromItemVisuals` = `CreateItem` + `ItemVisual.copyFrom` + `synchWithVisual`, then
+`addItemsToItemContainer` = condition minus 3 per hole + `AddItem`), and `IsoPlayer.save` can write a live inventory (`player_inventory_blob`,
+`IsoPlayer::save_with`): `ItemContainer.save` bytes, each worn item's saved index, both hands' saved and container indexes.
+`RUSTC_WRAPPER="" sh tools/oracle.sh newgamedress` printed `OK   newgamedress: 200 lines identical` (2026-12-13): the ORIGINAL (`NewGameDressProbe`, a booted
+server) dresses 40 descriptors (the menu's default outfit: belt, T-shirt, trousers, socks, trainers; a cap every 4th, reading glasses every 5th; both
+genders; unemployed and doctor) through `IsoGameCharacter.Dressup`, runs `OnNewGame` (SpawnItems.lua), and saves the container; the port dresses the same
+visuals (the probe writes them to its scratch folder) and runs `SpawnItems.OnNewGame` on the same seeded generator: container bytes, worn indexes, hand
+indexes and the next draws equal. Not covered by that case: the rest of the `IsoPlayer.save` blob around the inventory for the real menu character
+(UNKNOWN), starting items beyond SpawnItems.OnNewGame (StarterKit bag, map-specific grants: PLACEHOLDER), a bag or non-Clothing worn item (`Err`).
+Client: the new character's outfit lives in its own arena (`DesktopPlayer.new_outfit`) because the live equipment cannot wear general clothing yet
+(PLACEHOLDER; it would draw twice with the avatar). `new_game_save::write_player` joins the outfit's groups and the live inventory's (types must be
+disjoint, else `Err`; the worn slots of the live equipment together with outfit slots are an `Err` too) and now also runs right after the player is made,
+so the file holds the starting items from the start. `zomboid-client .. --new-game-trace`: `NEW GAME ... clothing=5`, then after Continue
+`CONTINUE ... clothing=5 worn=5` (before this change `clothing=0 worn=0`). Not done: the rest of `WorldDictionary.init` (sprite and context-menu script registers, readable and log
+files; 115,385 of the original's 121,521 bytes) remains UNKNOWN/NOT PORTED.
+
+## In-game UI pieces (branch feat/ingame-ui, 2026-12-14)
+
+The imitations of the original's in-game UI are being replaced by the original's own code. State:
+
+- **Mouse cursor**: `zombie.input.Mouse.initCustomCursor` / `renderCursorTexture` ported in `crates/zomboid-client/src/cursor.rs`.
+  `media/ui/cursor_white.png` is the window's cursor (winit `CustomCursor`, hotspot 1,1, as `Cursor`'s `flipImages`
+  hotspot), so the OS arrow is gone; `lockCursorToWindow` hides the OS cursor, confines it (`Display.updateMouseCursor`
+  GLFW modes) and draws the same image in software. UNKNOWN / not proven: the image's orientation and colours against the
+  original (a native cursor has no oracle); `blankCursor` is loaded by the original and never used.
+- **Clock**: `zombie.ui.Clock` ported literally (`zombie/ui/clock.rs`: render, renderDisplay, digits, date, temperature).
+  `sh tools/oracle.sh clock` (probe `ClockDrawProbe`): `OK clock: 283 lines identical`, run 2026-12-14 00:06-00:10, before
+  the game updated to 42.23 (golden `tests/golden/engine/clock.windows.sha256` is that 42.21 hash). It covers nine clock
+  states: sizes 1/2, 12/24 h, digital and analogue, alarm set/ringing, with and without `clockPlayer` temperature.
+  Not covered: `Clock.resize`'s search for the worn watch (the host does it: `hud_bridge::ingame_status`, worn
+  AlarmClock/AlarmClockClothing in the player's equipment), `onMouseDown`, `ClimateManager` (PLACEHOLDER: the outdoor
+  `getTemperature()`, not `getAirTemperatureForCharacter`'s room and vehicle branches). The clock appears only with a
+  worn watch (the old always-on widget was wrong). Drawn on the GPU UI path (`ui_gpu.rs`, transparent layer) on the
+  `--menu` path, and by `clock_overlay.rs` on the direct `--save` path (default clock options there: PLACEHOLDER).
+- **Pause menu**: the imitation (`draw_pause_menu`, `pause_menu_layout`, its hit-testing, and the invented SAVE button) is
+  deleted. ESC and the mouse now reach the original `MainScreen.lua` (`ToggleEscapeMenu`, `ISUIHandler.setVisibleAllUI`)
+  through the menu session in the world phase (`session_ui::SessionInput`). Ported for it from 42.21:
+  `UIManager.setVisibleAllUI`, `LuaManager.setGameSpeed`, `GameTime.isGamePaused` and the state of
+  `SpeedControls.SetCurrentGameSpeed` (speed, speed before pause, music state PauseMenu/InGame; the buttons are not
+  ported: the HUD's speed strip stays PLACEHOLDER). Only on the `--menu`/Continue path: the direct `--save` path has no
+  menu session, so ESC does nothing there. Not run against the original yet (no oracle for this flow).
+- **Left rail** (`ISEquippedItem.lua`): NOT done. `draw_left_rail` and its hit-testing in `zomboid-ui` are still the
+  imitation. Needs the Lua UI runtime of the inventory (`getPlayerInventory`, `getPlayerLoot`, `getPlayerInfoPanel`) plus
+  `IsoGameCharacter.getSafety`, `getMoveableMode`, `getOptionSidebarSize` and others ported.
+- Tests changed because they encoded the imitation: `zomboid-ui` `lib.rs` `hud_renders_watch_moodles_hotbar_and_left_rail`
+  (no longer expects the clock text "09:30"/"09/07"/"22.4°C"), the pause-menu block of the HUD click test (RESUME/OPTIONS/
+  SAVE/QUIT TO DESKTOP, the hidden "QUIT" marker, `pause_menu_layout` hit-tests) is removed, and the options test opens the
+  options screen directly instead of through the pause menu.
+- 42.21 vs 42.23 (diff of the decompiled Java): `Clock`, `Mouse`, `SpeedControls` (except a Tutorial check) identical;
+  `UIElement`, `UIManager` differ only in code the port does not use (`LastStand` checks, `addFirst`); `GameTime`,
+  `Core` changed elsewhere (not in the methods used).
+
+## randomizedWorld: the story objects and the zone story pick (feat/randomized-world, 2026-12-19, Windows)
+
+`zombie.randomizedWorld` (146 story classes: RandomizedWorldBase, 34 RB, 9 RBTS table stories, 32 RDS, 23 RVS, 41 RZS, their five bases, the ranch
+base; about 16k lines) in `crates/zomboid-engine/src/zombie/randomized_world/`. Before this the client logged about 130
+`not ported: new randomizedWorld.*` lines at world start (IsoWorld.init making every story) and the old `stories.rs` was a
+regex-extracted table with its own invented `eligible_stories` filter (removed: no caller, no oracle).
+
+Oracle: `sh tools/oracle.sh randomizedworld` → `OK   randomizedworld: 2241 lines identical` (and `OK   worldinit: 9222 lines
+identical` after the IsoWorldInit change). Inside the booted original server (`server_case`), `RandomizedWorldProbe` prints the
+classes the server's own IsoWorld.init put in its three lists; every instance field (reflection, RandomizedWorldBase down to the
+class) of fresh objects of those classes, of RBBasic and its 31 dead survivor stories, and of RandomizedWorldBase; the statics;
+`getMinZoneWidth/Height` of the 23 vehicle stories; for 22 `time` scenarios (nights 0-364, times of day across 7:00, TimeSinceApo
+1/2/4/13, four sandbox settings of MaximumLooted / DaysUntilMaximumLooted / MaximumRatIndex / DaysUntilMaximumRatIndex)
+`isTimeValid(false)` and `getChance()` of all 128 objects, `getCurrentRatIndex`, `getCurrentLootedChance()`; three
+`initAllRBMapChance` runs (its static total is never reset, the port keeps that); and 37 zones through
+`RandomizedZoneStoryBase.isValidForStory` (seeded `Rand`, a cell with no chunk, `GameServer.server` false): always-do stories
+(Baseball, Duke, JackieJaye, MusicFest, MusicFestStage, FrankHemingway, KirstyKormick, SirTwiggy), weighted picks with one
+candidate (Sexy Time, Hog Wild), the candidate sets and totals of many-candidate zones (Forest, Beach, Lake at 2x2 to 40x40, with a
+40-day world), the hourLastSeen / haveConstruction / force gates, the seven ZoneStoryChance values, a second call on a picked zone
+(checkCanSpawnStory with no chunk loaded), negative coordinates, the draw count after each call.
+
+Ported (each fn's doc names its Java member):
+- `constructors.rs`, generated by `tools/gen_randomized_world.py` from the decompiled Java: one fn per class running `new X()`
+  in order (parent part, field initializers in declaration order, constructor body). The four bases' fields are typed
+  (`story.rs`); a subclass's own fields (item lists, `deadSurvivorsStory`, the table stories' `rooms`...) are explicit
+  `JavaValue`s. RVSUtilityVehicle's `params` (a nested `Params` holder) is only its class name: PLACEHOLDER, its fields are
+  not modelled.
+- `registry.rs`: IsoWorld's randomizedBuildingList / randomizedVehicleStoryList / randomizedZoneList / rbBasic /
+  randomizedWorldBase and the static totals and maps; `getRandomizedZoneStoryByName`, `getRandomizedVehicleStoryByName`,
+  `initAllRBMapChance`, the shared weighted `getRandomStory`. `IsoWorldInit::init` fills it (`world_init.rs`) and the
+  session host (`world_init_host.rs`) no longer reports the constructors or `RBBasic.getUniqueRDSSpawned` as not ported.
+- `story.rs`: `isTimeValid`, `getChance` (the Rat Infested / Trashed weights), `isAlwaysDo`, `getMinZoneWidth/Height`.
+  `SandboxOptions::get_current_rat_index` / `get_current_looted_chance` (null square).
+- `zone_story.rs`: `isValidForStory`, `initAllRZSMapChance`, `isValid` (water squares, zone types, size), `doRandomStory`,
+  `checkCanSpawnStory`, over a `ZoneStoryWorld` (squares, loaded chunks, world age, ZoneStoryChance). `Zone` got
+  `picked_x/y_for_zone_story` and `picked_rz_story` (an index into the zone list).
+
+PLACEHOLDER, measured: the chance maps (`rbMap`, `rzsMap`, `rvsMap`, RBBasic's `rdsMap`) are `HashMap`s keyed by story
+objects that do not override `hashCode`, and `getRandomStory` walks their key order: the identity-hash order of the JVM. A
+plain JVM putting the six Lake stories in a HashMap gave `RZSRockerParty,RZSBBQParty,RZSSexyTime,RZSVanCamp,RZSFishingTrip,
+RZSBeachParty` four runs out of four (stable for an identical run, not the insertion order); in the game it depends on every
+identity hash the thread asked for before, which the port cannot reproduce. The port walks insertion (list) order: same
+weights, totals and number of draws, but with several candidates the story a given draw lands on, and the spot drawn for it,
+can differ from a given Java run. The oracle prints `picked=?` there on both sides.
+
+UNKNOWN (not covered by the oracle): `isValid` with a water square in the zone, and `isValidForStory` spawning a picked story
+when its chunks are loaded (the probe's cell has no chunk; spawning would run an unported `randomizeZoneStory`).
+
+Story selection, ported later on the same branch (`building_story.rs`, `vehicle_story.rs`, `chunk_hooks.rs`; oracle
+`sh tools/oracle.sh storyselect` → `OK   storyselect: 2176 lines identical`, Windows, 2026-12-19). `StorySelectProbe` runs
+inside the booted original server (`server_case`, `GameServer.server` true) with a java agent (`StoryTraceAgent`, ClassFile
+API) that turns the four story bodies into no-ops and records which ran. The chance maps are swapped for LinkedHashMaps so
+the pick is exact. The world is fake: Unsafe-made ServerMap cells and IsoChunks with no square, the scenario's isNewChunk
+and water flag, dummy players, StashSystem and SpawnPoints lists. Over `tests/story_select_scenarios.txt`:
+- every RB / RBBasic / RDS `isValid(def, false|true)` (63 stories) and the debugLine it leaves, on 43 real BuildingDefs of
+  Muldraugh (the meta grid as IsoMetaGrid.Create builds it), with and without a stash building and a spawn building;
+- `RandomizedBuildingBase.ChunkLoaded` on 18 buildings: no player on a server, new / old / partly streamed chunks,
+  SurvivorHouseChance 1/2/3/6/7, a 30-day world, the trace of the bodies it calls, `seen`, the draw count, rbMap;
+- `RBBasic.addRandomDeadSurvivorStory` / `initRDSMap` (10 calls: totals, maps, the unique stories, MaximumRatIndex 0, a 60-day world);
+- `IsoChunk.canAddRandomCarCrash` and `RandomizedVehicleStoryBase.doRandomStory` on 27 Nav / TownZone zones (rectangles
+  across and along the chunk, polylines, water, hourLastSeen, haveConstruction, VehicleStoryChance 1/2/3/6/7, a 30-day
+  world): result, the spawn data (story, float bits of x, y, direction, AABB), totals, maps, draws, every story's
+  `isValid` and its debugLine / horizontalZone / zoneWidth.
+
+Measured: `IsoChunk.canAddRandomCarCrash` is false on all 27 zones. That is the game's arithmetic, not a gap in the
+scenarios: it needs an overlap of at least 10 x 5 tiles between the zone and the chunk, and a 42.x chunk is 8 x 8 tiles.
+Only the Lua debug command calls it (`LuaManager.java:10201`). `AddVehicles` calls `addRandomCarCrash` directly for every
+zone of the meta chunk (`IsoChunk.java:1814`).
+
+UNKNOWN (the probe's chunks have no square): the square-dependent branches of `isValid`. These are the RB/RDS checks on
+zombie types, on rural squares and on squares existing (RBDorm, `isRural` true), and the vehicle `isValid` floor scan
+(FootstepMaterial and sprite names around the chunk centre). With a null floor the original throws an NPE; the port
+skips the story instead. The port's `getCurrentLootedChance` drops the square argument. `ChunkLoaded`'s DebugLog line
+"too large" is ported but not printed.
+
+NOT PORTED, and what blocks it (Rust state of each dependency at 2026-12-19):
+- UPDATE 2026-12-20: the selection now has a caller for the chunks of a new game (`iso/do_load_gridsquare.rs`, next
+  section). `chunk_hooks.rs` has the three tails of doLoadGridsquare: randomizeBuildingsEtc → ChunkLoaded,
+  AddZombieZoneStory → isValidForStory, AddVehicles' gate → addRandomCarCrash.
+- UPDATE 2026-12-26 (houses): `RBBasic.randomizeBuilding`, what nearly every building of a new part of the map gets, is
+  `lua/vehicles/basic_building.rs`, with the nine table stories (`table_stories.rs`), from the Java text: inside doors left
+  open, windows and curtains moved, food in the oven, things on counters, sinks, beds, desks and tables. It runs in the
+  session when the building's chunks are here (`ReadyStory.building`). Proof: `tests/vehicle_stories.rs` runs it twenty times
+  in each house near a save's player and counts doors, items and ovens; the text of RBBasic was compared by a second reader.
+  There is NO oracle against the original and none was looked at in a window. Known differences: the containers have their
+  loot before the story (after it in the original), a bag comes to the ground some frames later. NOT PORTED: `alarmed = false` when a window is moved, the plank stash, `randomizeFirearmAsLoot`,
+  `getOnCooked`, `unsealIfNotFull`. The other building stories (`RB*`): see "places" below.
+- UPDATE 2026-12-26 (dead survivors): the story one building in four ends with is drawn after RBBasic is picked
+  (`ChunkStories.rds`), and its body is `lua/vehicles/dead_survivor_stories.rs`: 32 of the 33 classes `RDS*`, from the Java text.
+  The building is then explored and without an alarm (`desktop_vehicles.rs`). What a corpse carries goes in its container
+  (`CorpseDrop.carried`). Proof: `tests/vehicle_stories.rs` runs each in the houses near a save's player and counts what it
+  leaves; NO oracle against the original, none looked at in a window. RDSResourceGarage came later (`fixed_stories.rs`, see the end of this file). NOT PORTED:
+  what the head of the file lists (blood, zombies that eat, the weapon in the
+  corpse's hand, the loot of a band's garage and of a profession's corpse). DEVIATION: RDSBanditRaid in a building of 50 rooms
+  never ends in the original (its two loops share a counter); here it stops after the rounds it means to do.
+- UPDATE 2026-12-26 (places): `lua/vehicles/place_stories.rs` has the body of 32 classes `RB*` (three burnt houses; with
+  `boarded_stories.rs` the police and the gun store sieges and Jackie Jaye's studio, with `trashed_stories.rs` RBTrashed and
+  RBSafehouse, with `swat_stories.rs` RBSWATStation; cafe, office, hair salon, pizza,
+  crepes, Spiffo's, clinic, barn, bar, dorm, school, bank robbery, strip club, looted house, looted shop, RBOther and the seven
+  people with a name), from the Java text. Proof: `tests/vehicle_stories.rs` runs them in the houses near a save's player with
+  the living room and the kitchen renamed, and counts what each leaves; NO oracle, none looked at in a
+  window. RBKateAndBaldspot came later (`fixed_stories.rs`, see the end of this file). NOT PORTED: what the heads of
+  the three files list (the loot lists `SafehouseLoot*`, the sleeping bag of Jackie Jaye, names and skins, clothes' dirt).
+- A door can be taken off its square (`IsoGridSquare.RemoveTileObject`), for the stories and for the Lua.
+- UPDATE 2026-12-26 (zone stories): the bodies of the 41 zone stories (camps, parties, dumps, the animals that got away)
+  are `zone_story_bodies.rs`, from the Java text, run in the session by `lua/vehicles/zone_story_host.rs` when the chunks
+  around their spot are here; their sprites then get the functions of MapObjects (`map_load.rs`, `new_and_load_square`), so a
+  camp fire is a real one. Proof: `tests/vehicle_stories.rs` runs each three times in a session and counts what it leaves;
+  there is NO oracle against the original and none was looked at in a window. NOT PORTED: `removeBlood`, the condition of the clothes in RZSMurderScene, and an object of a door on
+  several squares is not cleaned away. The same holds for the corpse of RZSRangerSmith. Known differences: a bag gets its
+  loot some frames later and the roll does not see what the story put in it (it can end over its capacity); with zombies
+  switched off RZSMurderScene and RZSHogWild draw other random numbers; RZSHogWild always leaves its skeleton.
+- UPDATE 2026-12-26: the vehicle stories run in a new map chunk. `IsoChunk.updateVehicleStory` is
+  `ChunkStories.update_vehicle_stories` (asked when a chunk comes, not at every update of it); `randomizeVehicleStory` with the
+  bodies of all 23 stories is `vehicle_story_bodies.rs`, run by `lua/vehicles/story_host.rs` in the session, with
+  `lua/animals/story.rs` and, for the zombies and corpses, `zomboid-client/src/desktop_story_people.rs`. Proof: oracle
+  `storylayout` (the layout of every story, 40 seeds each) and `tests/vehicle_stories.rs` (every story in a session, on a flat
+  street). What the bodies then do with each element follows the Java text and has no oracle. NOT PORTED: blood on the
+  ground, giblets, the bandages of a zombie, the texture of a skeleton, a corpse that plays dead getting up, the
+  `trySpawnBuildingKey`. An outfit a zombie's sex does not have gives a random one (naked
+  in the original). The notes below are from before, and still hold for the building and survivor stories.
+- What every story does (`randomizeBuilding`, `randomizeDeadSurvivor`, `randomizeZoneStory`, `randomizeVehicleStory` and the
+  RandomizedWorldBase helpers): zombies (`VirtualZombieManager.createRealZombieAlways`, only a note at
+  `population_spawn.rs:231`), corpses (`createCorpse` / `IsoDeadBody` from a zombie: only the saved fields exist,
+  `iso/objects/iso_dead_body.rs`), vehicles (`addVehicle` / `spawnCarOnNearestNav` / `BaseVehicle` creation and keys:
+  `vehicles/base_vehicle.rs` loads saved vehicles only), items on the ground and in containers (`InventoryItemFactory.CreateItem`,
+  `ItemPickerJava`: `inventory/item_picker_roll.rs` fills containers, `addItemOnGround` is absent), tile objects (`addTileObject`
+  with `IsoObject` placement and `RecalcProperties`), blood (`addBloodSplat`, `addTrailOfBlood`), barricades, burning
+  (`RBBurnt*`), the clutter lists (static, filled by Lua through `getXClutter()`; the Lua side is not hooked) and the stash system.
+  Mapped on 2026-12-19 (139 bodies: 43 randomizeBuilding, 32 randomizeDeadSurvivor, 41 randomizeZoneStory, 23 vehicle
+  spawners). None can run on what the Rust world has today. Even the shortest bodies (RBCafe / RBOffice →
+  `RBBasic.doCafeStuff/doOfficeStuff`, RBTrashed → `trashHouse`, RDSRatInfested / RDSRatWar → `ratRoom`, RDSResourceGarage
+  → `IsoRoom.spawnRandomWorkstation`) walk the building's squares and fill or empty their containers. Map-made
+  objects have containers and `IsoGridSquare.AddWorldInventoryItem` exists since 2026-12-20 (next section);
+  `ItemSpawner.spawnItem` is absent. In order of how many bodies wait on them: items on the ground or in containers
+  (about 80 %), zombies (`VirtualZombieManager.createRealZombieAlways`; `IsoZombie::new` at `characters/iso_zombie.rs:619`
+  exists, the outfit dressing does not) and corpses (`createRandomDeadBody`; `IsoDeadBody` has only its saved fields,
+  `iso/objects/iso_dead_body.rs:12`), vehicles (`BaseVehicle` creation; `vehicles/base_vehicle.rs:105` only loads), then
+  tile objects (`IsoObject.getNew` from a sprite name; `IsoGridSquare.AddTileObject` exists at `iso/server_map.rs:92`),
+  fires (IsoFireplace / IsoBarbecue / IsoFireManager), animals (IsoAnimal), blood (`IsoChunk.addBloodSplat`) and
+  `cleanAreaForStory`. Pieces that exist and a body port would reuse: `create_item` (`inventory/runtime/world.rs:343`),
+  `fill_container_type` (`inventory/item_picker_roll.rs:494`), `attach_weapon_part` (`inventory/runtime/world.rs:865`),
+  `add_barricade` (`characters/iso_zombie_thump.rs:184`), `get_aabb` / `get_spawn_point` (`vehicle_story.rs`).
+  `RandomizedVehicleStoryBase.callVehicleStorySpawner` (`++angleRadians`, a float `+= PI/2`: check `javap -c`) and
+  `IsoChunk.AddCorpses` (`-= 1.5F` printed as `--`) are not ported. The CLAUDE.md float trap applies when they are.
+- `randomizedRanch` (`RandomizedRanchBase.checkRanchStory`, `RanchZoneDefinitions`): constructors only. `checkRanchStory`
+  needs `DesignationZoneAnimal` (the animal zones: `getAllDZones`, absent) and `Zone.isFullyStreamed`, and
+  `randomizeRanch` creates `IsoAnimal`s (an enum variant in `iso/catalog.rs` only). `RanchZoneDefinitions.loadDefinitions` /
+  `getRandomDef` (a Lua table and `Rand`) and `doRandomRanch`'s AnimalRanchChance switch could be ported alone. There is
+  nothing to hook them to until the animal zones exist.
+
+## Containers of the map, their loot and items on the ground (feat/chunk-containers, 2026-12-20, Windows)
+
+Oracles (original classes in the booted dedicated server against `pz-dump`, chunks of Muldraugh for the first two):
+
+| Case | What it runs | Result |
+|---|---|---|
+| `chunkcontainers` (1830) | `IsoObject.createContainersFromSpriteProperties`, the IsoBarbecue / IsoFireplace constructors | `OK   chunkcontainers: 648 lines identical` |
+| `chunkloot` (1840) | `LoadGridsquarePerformanceWorkaround.LoadGridsquare` → `ItemPickerJava` on 256 real chunks | `OK   chunkloot: 2650 lines identical` |
+| `worlditem` (1850) | `IsoGridSquare.AddWorldInventoryItem`, the 22 calls of `tests/world_item_cases.txt` | `OK   worlditem: 22 lines identical` |
+| `loot` (existing) | the loot rolls, again after the changes | `OK   loot: 340291 lines identical` |
+
+`iso/do_load_gridsquare.rs` runs the story selection and then the loot, in the order of `IsoChunk.doLoadGridsquare`. Each half
+has its oracle (`storyselect`, `chunkloot`). UNKNOWN, not compared: what `StoryView` answers from real squares, and the
+`Rand` draws of the whole method in one go.
+
+New worlds (`--persist-worldgen`, what "New game" runs with): `zomboid-scene/src/new_chunk_loot.rs` fills a chunk made by
+the session once its eight neighbours are loaded, on the World Streamer's thread when there is one. The containers are kept
+as the bytes of `ItemContainer.save`. `cargo test --release -p zomboid-scene --test persist_worldgen` (3 passed): a door
+opened in a new world is open after a reload; nine chunks got 24 containers with 65 items and the same bytes after a reload
+(tables 3.4 s, rolls 67 ms); the same through the worker, which since 2026-12-21 also makes the first window ("Entering the game"). These tests compare the port with itself, not with the original.
+
+Doors of map-generated objects: they were refused under `--persist-worldgen` because nothing wrote a chunk again after its
+first save. Now the chunks the session made accept changes and are written again when they leave the map and at exit
+(`IsoChunk::rewrite_chunk`). UPDATE 2026-12-24: so do the chunks read from a save (see "The chunks of a continued game").
+
+The desktop client's side (the inventory UI showing these containers, saving at exit) compiles and its tests pass on the
+merged code (86), with `--new-game-trace` and `--continue-trace`. No check looks into a container or opens a door in the
+window: UNKNOWN.
+
+NOT PORTED:
+- Story bodies. The picked stories are only listed (`ChunkStories::not_run`).
+- The rest of doLoadGridsquare: vehicles, ranch animals, grass regrowth, survivors, corpses and blood, the objects'
+  `addToWorld`, the map object hooks, `StashSystem.doBuildingStash`, indoor zombies, Lua events.
+  `ChunkLoadHost::do_load_gridsquare` in `lua/world_init_host.rs` still says so.
+- Container and tile overlay sprites (`updateOverlaySprite`).
+- Items the live runtime cannot make are left out of the containers, with a list in `NewChunkLoot::skipped`: items with fluid
+  components (bottles, also `Base.Rake`), radios and other classes. A player finds fewer items than in the original.
+- What `OnCreate` writes on an item (names, mod data; the draws are made), car keys and key names, fish sizes, weapon
+  attachments on the live item, the dirt and blood of clothing, the channels of radio presets, stash maps.
+- A freezer stays unexplored and empty (the game fills it from the Lua UI).
+- `AddWorldInventoryItem` for corpses, generators, animals and fluid items: refused.
+- Corrected 2026-12-24: chunks an earlier session saved unfilled at the edge are now filled (see "The loot at the edge of the map").
+
+## Differences seen against the original's screens (main, 2026-12-20, Windows)
+
+From the user's screenshots of both games. `rustversion` (through `mlua`) had a build script this machine would not run
+("Acesso negado"); the client no longer depends on `zomboid-lua`, whose Lua state was empty in play. Gone with it: the
+diagnostic options `--lua-script`, `--fishing-data` and `--rng-seed`; the crate keeps its fishing code and tests.
+
+- Random button of the customization screen: `SurvivorDesc.getExtras`, `HumanVisual.clear`
+  (`the_random_button_makes_other_characters`). The list `getExtras` gives is a copy (PLACEHOLDER).
+- Language option: `Language.name()` was shadowed by the enums' `name`; `Translator.setLanguage` ported. APPLY changes the
+  translator and options.ini (`the_options_screen_changes_the_language`). In the main menu `Core.DelayResetLua` now makes a
+  fresh session and triggers OnResetLua; not seen in the window yet. In a game it is still only stored.
+- Version text: "integrity=pending" only until a report is published; the client's session takes the report as clean
+  (PLACEHOLDER: nothing is verified).
+- Roofs: the levels above the player were cut at the player's level. `CutawayFrame::hidden` now lists the squares
+  `shouldRenderBuildingSquare` rejects, and `hidden_objects` the fascias and raised floors; the client draws every level
+  but those (client). Ported for it: `IsoObject.isFascia`, `getFasciaAttachedSquare`, `shouldHideFascia` (no oracle case).
+  `roofs_are_drawn_from_the_street_and_left_out_inside_the_house`.
+- UI over the world: the GPU layer never wrote its alpha, so it was added to the world: the pause menu's half black rectangle
+  and the windows' backgrounds had no effect. The layer now keeps its coverage (client).
+- Inventory, loot window and hotbar: the items were loaded; the drawing stopped at the first method not ported. All of them
+  draw without an error (`inventory_windows_draw_and_the_pause_menu_dims_the_world`). A new character's weight is 1.105; the
+  original's window showed 1.11. PLACEHOLDER answers: fluid containers (null), colour and fluid masks of an icon, recipe stars,
+  ticks of read magazines, maps and media, poison known through Herbalist or Cooking, item mod data (a copy). The session still
+  shows the inventory as it was loaded: what the world's own inventory changes later is not copied to it.
+- Memory, measured with the build of 12:25: the world alone (`--continue-trace`) peaks at 2239 MB of private memory, the menu
+  alone at 997 MB; the user saw 4.4 GB in game. What filled them and what was reduced: "Memory of the client", 2026-12-21.
+- `luagame`: the Java side differed by 1 ulp in 9 values of BootstrapConnectPopup; the port's output still has the golden hash.
+
+### Side-by-side captures of one save (reported by another session, 2026-12-20, Windows)
+
+Reported, not re-checked here: 42.23.0, 1920x1080, PTBR, default zoom, Sandbox save 2026-11-28_18-31-51, Continue. The port was the
+12:25 build of 2c2aa24, so without the changes above. Not covered: walking, the street, a new game, 2560x1440.
+
+- Addressed above, not yet seen in the window: the neighbour's missing roof, the undimmed pause menu, the empty inventory
+  window, "integrity=pending". The white strip at the house's roof edge may be the fascias (hypothesis).
+- Open: doors and the window near the player are opaque (translucent in the original); pictures and the TV on a cut wall are
+  drawn; a black object near the feet, about (928,597), cause UNKNOWN; street light falls in blocks; no power lines; no
+  TV speech over the world; a click at (560,10) does not expand the inventory window; the hotbar frame is at x 960, 193 px wide
+  (849 and 221 in the original); the survival guide lacks topics and its video and has a transparent background; the
+  character sheet lacks name, profession and portrait; "Semente:" is empty in the pause menu.
+- The pause menu's logo fades in in the original too: not a difference.
+- Memory: working set 3669 MB (5679 private) against the original's 5127 MB with ZGC. Inconclusive.
+
+Second report of the same session (same build; walking in the street and a new game), not re-checked here:
+
+- ESC > "Sair" ends the whole process with no dialog (the original confirms, then returns to the main menu); after walking and
+  leaving, players.db still held the old position (8036.5,11577.5; the original wrote 8028.77,11577.13).
+- Addressed above, not yet seen in the window: upper floors and roofs from the street, the washed-out UI over light ground,
+  the Random button.
+- Open: power lines and pole tops; the shadow under the character; the edge of the darkness in blocks; the video of the mode
+  screen; the town photo of the spawn screen; the save name in UTC instead of local time; clothing names in English; more than
+  10 s without answering after "click to start"; a new character's hotbar with 1 slot (3 in the original);
+  `getClimateManager` not ported (OnCreatePlayer).
+- Walking speed about 5% lower in one measurement with 0.5 s captures: not enough to call it a difference.
+- Correction: "Semente:" is empty only in the loaded save, not in a new game.
+
+Causes found by reading the code (nothing changed yet, not run):
+
+- "SAIR" in a game calls `Core.quit` (MainScreen.lua, internal EXIT). In the original it sets `Core.exiting`, and
+  IngameState saves the players and the world, triggers OnPostSave and goes on to the next state. The port's `Core.quit` is a
+  PLACEHOLDER that asks the window to close. That Lua branch has no dialog; the one it has is for QUIT_TO_DESKTOP, the option
+  below it. The reported dialog on "Sair" is therefore unexplained.
+- After "Continue" the player is never written: `App::persist_new_game` returns at once unless the game is a new one, so
+  position and everything else in players.db stay as they were loaded. Only changed chunks are saved (`App::exiting`).
+
+Done after that (2026-12-20):
+
+- QUIT in a game: `Core.exiting`, the scene saves, OnPostSave, then a fresh menu session in the same window (`Flow::reboot`).
+  Run on a copy of a port save: the menu was back after about 5 s; private memory went from 5.4 GB to 2.1 GB.
+- A continued game saves its player on exit (`write_continued_player`): position, stats, body, traits, experience, nutrition
+  and fitness. The saved row opened again at the new position. The inventory keeps the bytes it was loaded with, so what was
+  taken or dropped is NOT saved; neither is the world's time. Saves of another version and dead players are refused.
+- `a_loaded_player_saves_back_to_the_same_bytes`: two rows 42.23 wrote (copied to `profile/Saves253`) come back with the same
+  bytes, except for the order of the experience map (`HashMap<Perk, Float>`; `Perk` has no hashCode).
+- Seen in captures of the window at 2560x1440: inventory 1.11 / 12, "Ground 0 / 50", 3 hotbar slots, dark window backgrounds,
+  roofs from the street, the version text. The pause menu itself was not captured.
+
+### Memory of the client (2026-12-21, Windows, branch feat/memory)
+
+Original build d892b3f against this branch: a copy of Sandbox save 2026-12-20_15-51-26, 2560x1440, Continue, `--hold-keys D` (the
+player stops at a wall after 8 tiles), `--mute`, RX 9070 XT (Vulkan). Two runs of each, in opposite orders; MB, the higher of the two.
+
+| Moment | working set before | after | private before | after |
+|---|---|---|---|---|
+| loading, peak | 3320 | 1486 | 4787 | 2591 |
+| in game, peak | 3609 | 1285 | 5414 | 2773 |
+| in game, steady | 3578 | 1250 | 5378 | 2753 |
+| menu after QUIT | 1682 | 548 | 2053 | 639 |
+
+"game loading took" 19 s before, 14 s after. Mean session frame 32.6 ms before, 32.0 ms after; an earlier run of the day gave 13.7 and
+13.9 ms, cause of the difference UNKNOWN (both builds alike). Slowest logged frame: 55.1 and 38.1 ms before, 52.5 and 50.3 ms after.
+
+- What filled it: finished Lua states were never freed (cycles of `Rc`), and each world and Lua state had its own scripts, map headers,
+  sprites, file map and texture index. Now they are freed (`LuaManager::release`) or shared when equal. Compiled Lua chunks are shared too.
+- The atlas keeps one bit of alpha per pixel once its pixels are on the GPU; decoded pages 64 MB in game; a Lua table has no hash index
+  up to 8 entries; depth sheets keep two channels; only the Vulkan driver is loaded when it serves the window.
+- The original (read, not measured) has one Lua environment (`LuaManager.env`), one `IsoWorld` and one GL context, and drops the pixels
+  once uploaded (`TextureID.generateHwId`). The port still has two Lua states and three worlds in game; the world draws on the
+  menu's GPU device (corrected: an earlier note here said two devices).
+- About 1.2 GB of the private memory goes only with that device: taken to be video memory, not proven.
+- The original's memory: next section (2026-12-26). UNKNOWN: long walks, vehicles, zombies, integrated GPUs, Linux; the DX12/OpenGL fallback was not run.
+- Checks: 47 oracle cases identical; `luagame` differed once in 9 values of BootstrapConnectPopup on the Java side (the port's output
+  did not change) and was identical when repeated.
+
+### The original's 19x19 map in less memory (2026-12-26, Windows, branch feat/perf)
+
+435f0b36 (9x9 chunks) against this branch (19x19, as `IsoChunkMap.CalcChunkWidth` from 1920x1080 up) and the original 42.23
+(`-Xmx3072m`, its own `java.exe`): a copy of the save Apocalypse 2026-12-26_08-47-16, 2560x1440, muted, walking D, S, A, W for 8 s
+each; Ryzen 7 5700X, 16 GB, RX 9070 XT, 60 frames a second. Two runs of each, MB. "RAM" is the private working set, the
+number the Task Manager shows; "private" also counts the video card's memory mapped into the process.
+
+| | port before | port now | original |
+|---|---|---|---|
+| map loaded | 9x9 | 19x19 | 19x19 |
+| RAM in the first menu | 554 | 432 / 451 | 690 / 621 |
+| RAM while loading, peak | 1906 / 1908 | 1473 / 1456 | 2359 / 2523 |
+| RAM in game, 3 s | 1731 / 1732 | 1571 / 1515 | 2379 / 2620 |
+| RAM in game, 20 s | 1766 / 1773 | 1600 / 1564 | 2345 / 2565 |
+| RAM in game, peak | 1807 / 1799 | 1623 / 1602 | 2517 / 2651 |
+| RAM back in the menu | 704 / 764 | 616 / 604 | UNKNOWN |
+| working set in game, peak | 1871 / 1863 | 1715 / 1667 | 5152 / 5775 |
+| private in game, peak | 3539 / 3562 | 3943 / 3871 | 8862 / 8915 |
+| load, from Continue to the first frame | 23.2 / 17.6 s | 22.9 / 20.9 s | 21 / 23.6 s |
+| time between frames: mean | 16.67 / 16.67 ms | 16.75 / 16.81 ms | UNKNOWN |
+| time between frames: p99, slowest | 27.6, 31 / 27.9, 31 ms | 29.6, 49 / 31.2, 63 ms | UNKNOWN |
+| CPU of a frame: mean | 7.8 / 7.3 ms | 11.9 / 11.9 ms | UNKNOWN |
+
+- The map has 4.5 times the chunks, so a frame costs about 4 ms more CPU; it still fits in 60 frames a second. Radius 9 with nothing else
+  changed was not kept as a row.
+- Walking 4 minutes (the build before the last fix below): 1528, 1576, 1565, 1590 and 1557 MB at 3 s, 1, 2, 3 and 4 minutes. The last build in 97 s: 1537, 1580, 1616.
+- Largest zoom out: 1485-1508 MB, 17.0 ms between frames, no grey cut at the edge (`screenshots/arvore_original_e_port.png`).
+  The port's profile allows 200% and the original's 250% (option `zoomLevels2x`); with the same option both show the same area.
+- What was saved: the squares of a chunk are shared (`Arc`) by the World Streamer's scene, the window's and the cutaway's; packs are read piece by
+  piece (`Tiles2x.pack` alone has 271 MB); a script item keeps only the fields that differ from their default (40 MB); the loot tables take the scripts
+  already loaded and the menu session keeps none; the UI's images are given back once on the GPU; decoded pages while loading 128 MB, not 256; the
+  process uses the Windows segment heap (`windows.manifest`).
+- What still holds it: the 361 chunks and their light, the Lua state, the scripts, the driver's share of the video memory. (An earlier note said
+  "two Lua states": a game started from the menu opens no `LuaInventory`, so it has one.)
+- Written on 2026-12-26 in `feat/perf2`, compiled only, NOT RUN and NOT MEASURED: a square's light keeps only the lights that reach it (it held room
+  for four: 208 bytes a square); the string constants of the scripts are one object per text, as the original's `intern()` (`LexState.newstring`,
+  so `rawequal` of equal constants is true as there), and a file's functions share its name; a small Lua table takes room for 2 entries, not 4, and
+  grows by half; a loaded chunk gives back the unused room of its object lists; a chunk's sprites are one list per level, not one per square;
+  `PropertyContainer` is a sorted list. To run: `luavm`, `luacompile`, `luagame`, `lightingcolor`, `lightingvis`, `cellload`, the tests of engine,
+  scene and client, then the memory table above again.
+- Stalls of the larger map while walking, removed: a new light and cutaway window for each published chunk (far ones now share one, at most
+  250 ms later), a whole row of chunks fed to the light and drawn in one frame (now 12 and 32 a frame), and 250-300 ms at every hot save, which started a
+  Lua machine to read `BodyLocations.lua` again (`player_db::human_body_locations`; 30 of 30 stalls fell on a hot save).
+- Hot saves are more frequent with 19x19 (30 in 4 minutes); in the port they run on the window's thread, in the original mostly on the World Streamer's.
+- Since `feat/perf2` (2026-12-26, compiled only, NOT RUN and NOT MEASURED) the window's thread only takes the state of a hot save; the files are read
+  and written by one thread in the order asked (`iso/chunk_save_worker.rs`): `players.db`, `map_meta.bin`, `map_animals.bin`, `map_t.bin`,
+  `map_symbols.bin`, `map_visited.bin`, `entity_data.bin`. A player that could not be written leaves the rest of that hot save out, as before. A new
+  hot save waits for the one being written; every other save, load or exit waits for it too (`chunk_save_worker::finish`). `map_meta.bin` is written
+  once, not twice, and the session reads only the cells that changed since the last hot save (the first one after a whole save reads all; what the
+  session's Lua wrote on a building of an unchanged cell now stays in the session's grid until that cell changes or the next whole save).
+  To run: the tests of engine and client, `newgamesave`, `saveplayer`, `mapmeta`, `visited`; a walk with the frame times; and a save, exit and
+  Continue where the player, the clock and the visited map are the ones left.
+- `ON_SCREEN_RADIUS` of the cutaway stays 5x5 chunks. The light at the edge of view depends on the window's width, in the original's
+  DLL too: `lightingvis` with width 9 is identical to the DLL at that width and differs from width 19 at the squares 8040/8041,11549.
+- Checks: 47 oracle cases, `saveplayer` and `newgamesave` identical; tests of engine, content, scene and client pass but the two path-dependent goldens
+  (`luagame`, `msstartup`) in a worktree, whose cases are identical when run.
+- UNKNOWN: with many zombies, in a vehicle, integrated or slower video cards, Linux, the original's frame time; `--shot` was not compared before and after.
+
+### Frame time of the client (2026-12-21, Windows, branch feat/memory)
+
+e897ad4 against the change below, both release builds with LTO; same save, conditions and machine as the section above, 165 Hz with
+vsync. Two runs of each, order before, after, after, before. First 300 frames in game (the player walks 8 tiles, then stands at a wall):
+
+| | before | after |
+|---|---|---|
+| session frame (the game's Lua and UI), mean | 11.64 and 13.59 ms | 2.95 and 2.88 ms |
+| time between frames, mean (from the log's clock) | 18.3 and 21.0 ms | 7.2 and 7.1 ms |
+
+Memory and load time did not change (working set in game 1290/1275 and 1334/1258 MB at the peak, load 14-15 s).
+
+- Largest cause: `getCapacityWeight`, called by the inventory window each frame, looked each item's script up by walking all scripts and
+  building each one's name; 60% of the session frame. `ScriptManager.getItem` is now a map, as in the original.
+- The Lua VM: instructions that only touch registers, constants and plain table entries run in one loop (`exec_plain`) with the same
+  results; clearing and copying the stack, key hashes and metatable names no longer allocate or repeat work.
+- The squares above the player for the wall cutaway are listed once per window of chunks, not each frame.
+- UNKNOWN: why earlier runs of one build gave 14 ms on one occasion and 32 ms on others; frame times outside these 300 frames,
+  with zombies, on slower machines, and the original's on this save.
+- Open: the menu decodes its background video on the main thread (11-16 ms per frame), the original one frame ahead on another.
+- Spikes while walking: next section (the "11-14 ms" first written here came from a walk that ended at a wall and was too low).
+- Checks: 19 oracle cases identical (Lua VM, menus, `luagame`, cutaway, items, new game);
+  `--shot` of a house with its roof hidden and of its lit room byte-identical (standing still; moving frames were not compared).
+
+### Spikes while walking (2026-12-21, Windows, branch feat/memory)
+
+11cb9c2 against the change below, LTO builds, same save and machine, 165 Hz with vsync. CPU time of the world's part of the moving frames
+of the first 14 tiles, without the first 40 frames in game. West: two runs each, order before, after, after, before. South: one each.
+
+| | west before | west after | south before | south after |
+|---|---|---|---|---|
+| median | 6.5 / 5.8 ms | 6.5 / 7.0 ms | 5.7 ms | 3.3 ms |
+| mean | 9.8 / 9.6 ms | 6.6 / 7.1 ms | 8.4 ms | 3.8 ms |
+| p95 | 31.7 / 29.2 ms | 9.6 / 11.5 ms | 30.9 ms | 8.3 ms |
+| worst | 57.5 / 52.7 ms | 14.8 / 14.0 ms | 53.0 ms | 13.0 ms |
+| frames over 16.7 ms | 27 / 22 of 191 | 0 / 0 of 198 | 18 of 230 | 0 of 240 |
+
+- Each published chunk remade the 9x9 window: 81 chunks copied, their walls and light squares recomputed. Now only the chunks whose
+  revision or set of neighbours changed (`cutaway_view.rs`: `prepare`, `ChunkSource`).
+- Publishing, making the window and handing the light its squares fall on successive frames in the live game: the cutaway and the light
+  can follow a new chunk one frame later. `--shot` and the tests, without the lighting thread, do it all in one frame.
+- `PageId` compared and hashed the pack's path; scans of every atlas name per publication are gone
+  (`placement_names`, `staged_names`); a cutaway or light refresh no longer resolves the placements again.
+- The replaced room and building tables are freed on another thread (8-10 ms).
+- Checks: during a walk, reused chunks, walls and light squares equal to recomputed ones at every change; the test
+  `a_window_reached_by_walking_equals_one_made_from_nothing`; `--shot` full and lit room byte-identical. No engine file changed.
+- Open: a frame that publishes a chunk still misses one or two 165 Hz refreshes.
+- UNKNOWN: with zombies, in a vehicle, on slower machines, and the original's own spikes on this save.
+
+### Entering the game (2026-12-21, Windows, branch feat/memory)
+
+8a4286d against the change below, LTO builds, muted, 2560x1440, order before, after, after, before. "Blocked" is one window event
+handler, during which the window answers nothing; Windows calls a window not responding after about 5 s.
+
+| | new game before | new game after | Continue before | Continue after |
+|---|---|---|---|---|
+| click to the first world frame | 19.8 / 19.4 s | 98 / 77 ms | 163 / 154 ms | 93 / 92 ms |
+| longest block after the click | 19.8 / 19.4 s | none over 0.2 s | none over 0.2 s | none over 0.2 s |
+| longest block while loading | 2.3 / 1.3 s | 1.4 / 1.4 s | 2.6 / 2.5 s | 1.8 / 1.7 s |
+| program start to the world | 47.2 / 42.8 s | 32.0 / 31.5 s | 18.2 / 18.0 s | 17.4 / 17.5 s |
+| first world frame, CPU | 111 / 111 ms | 19 / 19 ms | 68 / 66 ms | 14 / 14 ms |
+
+The runs click by themselves as soon as the screen allows it.
+
+- A new game was loaded twice on the window's thread after the click. Now its first save is written and the World Streamer's worker makes,
+  fills and writes the first window under the loading screen (`prefetch_world`, `spawn_world_streamer`). The original also saves before
+  "click to start" (`GameLoadingState.run`). So closing the window at that screen leaves the new save.
+- The containers of a new world are full in its first snapshot (they came some seconds after the entry).
+- The loading screen's long stages are split, the player's animation set is read on another thread, the HUD is made before the click.
+- The render warmup draws with the game's light until the chunk textures settle. The first frame in game was drawn without light or vision.
+- The first movement clips are imported on another thread. The session UI's texture is shared with the world, not read back.
+- Checks: animclips, animscene, bonepose, maskedpose, adjustedpose, humanpose, animsets, gameloading, ingame, luaboot identical;
+  the 370 clips imported ahead equal those imported on request; `--shot` full and lit room byte-identical; walking times unchanged.
+- UNKNOWN: slower machines, where the 1.8 s blocks grow; the original's own times.
+
+### Leaving to the menu (2026-12-21, Windows, branch feat/memory)
+
+The original's `IngameState.exit` fades to black, then resets and re-inits Lua (`LuaManager.init`) before the main screen; the port boots
+a fresh menu session the same way. That boot (`MenuSession::boot_with_display`) ran in one window event: 3.6 s, so the window
+answered nothing for 4.1-4.8 s with the last game frame frozen on screen. Now `MenuBoot` runs the same calls in the same order in six
+parts (startup, LuaManager.init, initShared, the shared Lua, the client Lua, the rest), one per event-loop turn, after the old world
+and the old session are dropped on their own turns; the scene presents a black frame after saving. Non-LTO builds, muted, one run each:
+
+| | Continue before | Continue after | new game after |
+|---|---|---|---|
+| longest block while leaving | 4.1 s | 0.86 s | 0.86 s (the save alone 0.73 s) |
+| quit to menu shown | 4.2 s | 4.2 s | 4.6 s |
+| on screen meanwhile | the last game frame | black | black |
+
+- Checks: client, scene and engine tests pass but the two path-dependent goldens (`luagame`, `msstartup`); `tests/menu_session.rs`
+  boots through the parts. No oracle case boots the menu session.
+- Open: the fade itself (`ScreenFader`) is not drawn; the total time is unchanged (the parts take as long as before).
+- UNKNOWN: slower machines; the original's own exit time.
+
+### The six blockers of the side-by-side report (2026-12-21, Windows, branch fix/playable)
+
+Found by playing the same steps in the original and the port. Each cause is read in the code; the results are seen in the real
+client at 1280x720 (EN, muted), one or two runs each. No oracle case covers the drawing or the loot window.
+
+| Report | Cause | Now |
+|---|---|---|
+| Continue: black world | a save leaves out empty squares and the load did not make them again | the load makes them (`load_in_world_streamer_thread`); world, house and character drawn |
+| new character has no items | the UI's player was never given the inventory the world scene saves | `SavedWorldFollow` reads `players.db` back once written: 7 items, 1.11/12 |
+| loot window only shows the floor | the UI's chunks were read once, and calls it makes were missing (`canUnplug`, `isOutside`, `getClimateMoon`...) | the 3x3 chunks around the player are read again when their file changes: drawer and shelves listed |
+| doors and furniture as black shadows | every object was drawn opaque | `object_alpha.rs`: `FBORenderCell.calculateObjectTargetAlpha` |
+| windows do not open on hover, one stuck open | mouse and pin state of the session | open on hover, collapse again |
+| hotbar with 1 slot or none | made from an undressed player | 3 slots in a new game and on Continue |
+
+- The method lists of `exposed_table.rs` were still those of 42.21; now 42.23's as measured by `luaexpose`. The global function list is not refreshed.
+- A crash fixed on the way: walking could stop the client (`world_depth.rs`, index out of bounds) when the cutaway hid a roof piece.
+- PLACEHOLDER: the opacity jumps to its target (no fade); barricades do not take the alpha of what they bar; client global objects
+  (campfires, traps...) hold no objects; `fillContainer` and `triggerMusicIntensityEvent` do nothing in the session.
+- Trees in front of the character: done on 2026-12-26 (next section). Open: the inventory preload error;
+  `ErosionMain.getInstance` and `IsoSpriteManager.instance` at OnGameStart; a `BufferUnderflowException` logged once when a save the port wrote is loaded.
+- UNKNOWN: moving items in the windows, food, doors and options in this build; the opacities against a picture of the original at the same position.
+- Checks: luagame, msstartup, newgamesave, cutaway, cutawaymask, gameloading, ingame, luaboot, luaclient, menudraw, menuinput, chunkload and
+  loadingqueue identical to the original; engine, scene and client tests pass but the two path-dependent goldens (`luagame`, `msstartup`) in a worktree.
+
+### Trees in front of the character (2026-12-26, Windows, branch feat/perf)
+
+`FBORenderCell.isTranslucentTree`, `IsoTree.render` (`fadeAlpha`, `renderFlag`) and `FBORenderTrees`: a tree on a square with x and y
+not smaller than the player's (any tree while aiming or driving) whose sprite touches the mask `media/mask_transparency_player.png`
+fades by 0.045 a step (0.09 in a vehicle) to 0.05 and comes back when it no longer does. Inside the mask it is drawn at that opacity
+with the outline of `vboRenderer_Tree.frag`, outside whole. Code: `world_fbo.rs` (`fade_trees`), `world_fbo.wgsl` (`faded_tree`), `world_cutaway.rs` (the masks).
+
+- Seen: the original and the port on copies of one save, 2560 wide, at zoom 250%: the tree over the character dissolves into the same specks and the
+  character shows (`screenshots/arvore_original_e_port.png`). One position; the pixels were not compared one by one.
+- Unit test: `trees_in_front_of_the_player_fade_and_come_back`. The shader is parsed and validated by `the_world_shader_is_valid`.
+- Giant trees (`JUMBOXL`, `JUMBOXXL`; branch feat/perf2, WRITTEN FROM THE JAVA, NOT RUN: it only compiles): `IsoTree.render`'s `transparent`
+  (aiming with the tree or four squares around it in sight, the player in a room or within 9 squares of one, the cones in front of a vehicle)
+  puts the trunk and the treetop of `IsoTreeJumbo` in place of the whole tree, and the treetop goes by `cutawayAlpha`. Code: `iso_tree_jumbo.rs`,
+  `world_fbo.rs` (`TreeAlpha`, `is_cut_tree`), `world_depth.rs` (`TreeCut`), `main.rs` (`tree_cut`).
+- A tree new on the screen fades in from 0, as `cutawayAlpha` of a new `IsoTree` is 0 (one reused by `isoTreeCache` starts at 1); the first frame
+  of the window draws them as they end up, for `--shot`.
+- UNKNOWN: how it looks beside the original; the video memory of the cut sprites, which are now asked for with every giant tree on the map.
+- NOT PORTED: the stump a felled giant tree leaves (`toppleTree`), a room the player built (`isInARoom`), the nearest sampling of whole trees,
+  the depth trees write.
+- UNKNOWN: the mask at the cursor while aiming and the faster step in a vehicle were not looked at in either game.
+
+### Which Java functions the game's Lua calls (2026-12-22, Windows, game 42.23)
+
+Measured by `node tools/measure_lua_api.mjs` (result in `docs/lua_api_measure.json`; `--missing N` lists the most used ones not
+written, `--in <path>` restricts it to some files): the exposed list of the original (`luaexpose`, 42.23) against `pz-dump luaapi`,
+for the calls written in the 1242 Lua files outside the debug UIs.
+
+| | called by the Lua | written in the port |
+|---|---|---|
+| global functions | 500 | 121 |
+| static methods and constructors | 396 | 126 |
+| instance method names | 3753 | 1058 on some class, 626 on every class that has the name |
+| all | 4649 | 1305 (28%), or 873 (19%) counting only the complete names |
+
+- Limits: read from the text, so the class of the receiver is not known; names the Lua also defines are left out; written does not mean
+  compared with the original nor that every overload is there.
+
+### The site's percentages measured again (2026-12-22, Windows, game 42.23, commit 6c5d140)
+
+`sh tools/measure_ui.sh` and `sh tools/measure_formats.sh` ran again on 42.23 (they were of 42.21). Formats: 16 of 16 families.
+Interface: 18 of the 32 items, 22.9% of the original's lines.
+
+- Rerun: `luagame` failed in the first pass (the 1-ulp `PZMath.clamp` overload the JVM picks, noted above) and was identical, 58,520,067
+  bytes, when run again; item 4 counts by that second run.
+- Kept from 2026-12-08: the `objects_lua` test of family 7 (its build script is refused with "access denied" on this PC, cause UNKNOWN).
+- The Lua area's score is now `docs/lua_api_measure.json`: at the change, 778 of the 4649 Java functions the Lua calls are written for every class
+  that has the name (16.7%). It was 20% times the files that execute. The total goes from 41.4% to 40.8% by this change of ruler alone.
+
+### Items and containers from Lua (2026-12-22, Windows, game 42.23)
+
+`sh tools/oracle.sh luaitems` → `OK   luaitems: 3449 lines identical`: the original and the port load the same saved player and run
+the same `tests/luaitems_script.lua` (searches by type and tag, counts, uses, weights and room, a bag moved in and out, removals,
+hands, 44 getters of every carried item plus those of its class, a few setters, worn items). `sh tools/oracle.sh luasupers`: the superclasses and interfaces of every exposed class, which the global `instanceof` now
+follows (before, it answered true for the object's own class only).
+
+- One item is one Lua value wherever it moves (`lua/item_place.rs`); `lua/container_items.rs`, `container_search.rs`,
+  `item_uses.rs`, `item_state.rs` and `item_wear.rs` hold the ItemContainer, uses, item state and worn item methods.
+- **The changes live only in the Lua session: nothing is written back to the save yet**, and the simulated player does not follow.
+- NOT PORTED: `AddItem(String)` on a saved player, `AddItems(type, count)`, `FindAndReturn` and `getNumberOfItem` with lists,
+  `contains(item, doInv)`, a washer that is running, vehicles, taking out an item that is worn or in a hand (refused; the original
+  allows it), the hand models of `setPrimaryHandItem`; taking off a garment the inventory
+  has no room for (the original drops it, here it stays); wearing an item from outside the inventory (refused); fertilized eggs.
+- PLACEHOLDER: `updateAge` ages no food in the session (the script calls it since `instanceof` answers for superclasses).
+- Not covered by the comparison: item classes the saved player does not carry, containers of the map, multiplayer.
+
+### Timed actions from Lua: eat, smoke, wear, take off, equip (2026-12-22, Windows, game 42.23)
+
+`sh tools/oracle.sh luaitems` → `OK   luaitems: 7797 lines identical`: the same script now also runs the game's own `ISEatFoodAction`,
+`ISWearClothing`, `ISUnequipAction` and `ISEquipWeaponAction` from `new` to `complete` on both sides, and compares after each
+one 12 character stats, the nutrition, what food does to the body, the animation variables and the whole inventory. Foods covered: raw,
+cooked, burnt and rotten steak, egg, lemon grass, millipede (poison), two berries (one poisonous), cigarette with a lighter,
+orange, apple; whole, half, the rest with a utensil, and an action stopped half way.
+
+- `lua/timed_action.rs`: LuaTimedActionNew with BaseAction, the character's action queue, animation variables, attached items and
+  the emitter of a client without sound (`-nosound`, on both sides of the comparison). `lua/eat.rs`: `Eat`, `JustAteFood` and
+  `RecipeCodeOnEat`.
+- The loop that runs the action (`IsoGameCharacter.update`, in `IsoWorld.update`) and what walking stops are not in the comparison:
+  `tests/menu_session.rs` checks that an action ends in the game's loop.
+- The simulated player gets the stats, the nutrition and the food's effects on the body back as differences (`PlayerChanges`). Checked in
+  the game window by the comparison below.
+- Both games side by side (2026-12-22, one save prepared by the original, the same ten menu actions, one run of each): see the
+  transfers section below for the result after its fixes. First run, before them: every action ended about 2.7 times too early, smoking
+  and eating from the bag failed, calories and carbohydrates did not move with time.
+- NOT PORTED: finishing a food that leaves an item behind (`replaceOnUse`: refused, nothing is eaten), sounds, the progress bar over the
+  character, the model and its animation, `triggerCough`'s voice and noise, `RecipeCodeOnEat` of drainables, a weapon's light part,
+  `Clothing.setUsedDelta`, `reduceInfectionPower` on the simulated player, aiming's interruption.
+- In the comparison `hasOpenFlame` is stubbed (the saved player stands in no world).
+
+### Moving items between the player's containers, action speed and calories over time (2026-12-22, Windows, game 42.23)
+
+`sh tools/oracle.sh luaitems` → `OK   luaitems: 8421 lines identical`: the script now also runs `ISInventoryTransferAction` from `new` to
+`complete`: a bat too big for the bag, a pencil in and out, food in and out, a worn belt, a bag into itself, the same place, an item that
+is not there; with the durations, the 12 stats, the hands, the worn items and both containers after each one.
+
+- `lua/transfer.rs`: the Java functions that action calls. An item in a hand or worn that leaves the inventory stays referenced by the
+  character, as in the original (`AwayItems` in `lua/item_place.rs`).
+- `FPSTracking.frameStep` (`exposed_game_time.rs::frame_step`) drives the session's `GameTime` in the game loop; the main menu's own loop
+  does not call it. `Nutrition.update` runs for the simulated player (NOT PORTED there: the damage of a weight below 35).
+- Both games side by side, the same save and ten menu actions, one run of each. The inventory, hands, hat, back, animation names, hunger,
+  unhappiness and stress are the same on all ten lines; thirst differs by at most 0.001. The port's actions measure 0.3 s shorter
+  each (orange 5.0 s against 5.3 s, cap 1.2 against 1.5, smoke 9.8 against 10.1): a constant, cause UNKNOWN. Calories and carbohydrates
+  fall at a near rate and end 0.8 and 0.2 apart (992.9 against 992.1, 51.4 against 51.2) after about 34 s of actions.
+- Still different in the picture: no avatar in the Info panel, a roof missing at the right edge. The port loads no mods. The run logged
+  2 distinct Lua errors, both in OnGameStart (`IsoSpriteManager`, `ErosionMain`): written on 2026-12-22, see the next section; the
+  same run then logs none.
+- NOT PORTED: containers of the map, the floor, vehicles and dead bodies; a bag's blood level; `CharacterActionAnims` for them. The constants
+  that 42.23 added to the exposed classes are missing in `exposed_table.rs` (68 names, mostly constants).
+
+### Tile sprites and erosion for Lua (2026-12-22)
+
+`sh tools/oracle.sh luasprites` -> `OK   luasprites: 7592 lines identical`: the same Lua script on the same save in the original and in a
+client session. It covers `IsoSpriteManager` (getSprite, AddSprite), `IsoSprite` and `PropertyContainer` reads and changes, `IsoPropertyType`,
+`CustomTileProps.lua`'s own loops, `ErosionMain`, `ErosionConfig` and `ErosionSeason` (every getter, on six dates). In the window: 0 Lua errors
+at OnGameStart, the action table unchanged.
+
+- Found by it and fixed for the session and the world scene: `media/tileGeometry.txt` replaces the `Surface` and `ItemHeight` of the tiles it
+  names (`TileGeometryManager.loadedTileDefinitions`; a long table is 28 high, not 30), so an object on such furniture was drawn too high.
+  No picture compared yet. The mods' own `tileGeometry.txt`, its geometries and `CurtainOffset` are NOT PORTED there.
+- Not in the case: `fixtures_windows_01` (each IsoWindow of a loaded map changes its sprite; the probe has no map) and the translated text of
+  a season (the two sides run in different languages; both equal their own `getText`).
+- NOT PORTED: `ErosionMain.mainTimer` (the season stays that of the loaded day), `LoadGridsquare`, `ChunkLoaded`, `getWinterStartDay`,
+  `getNamedMap`, `getOrAddSpriteCache`, `PropertyContainer.has(array)`. The world scene has its own copy of the sprites: what Lua changes in a
+  sprite does not reach it.
+
+### Doors, curtains, facing and walking for Lua (2026-12-22, Windows, game 42.23)
+
+`sh tools/oracle.sh luadoors` -> `OK   luadoors: 371 lines identical to the captured answer`: `tests/luadoors_script.lua` around a saved
+player: the edges, room and distance of each square within 7, every door, window, curtain and light switch, where the character stands and
+faces for it, and each door opened, closed, locked and tried. No probe runs the original here: its answer was captured in its own window and only
+the sha256 is kept, so the case needs the same save (`PZ_DOORS_SAVE`) and skips without it.
+
+- `lua/exposed_doors.rs`. The session changes its own squares and sends a `WorldRequest` to the world scene (`Scene::set_object`), which draws
+  the door, collides with it and refuses to move it in front of a vehicle.
+- Both games side by side, the same save, eight steps run by the game's own actions (`ISWalkToTimedAction`, `ISOpenCloseDoor`, `ISLockDoor`,
+  `ISOpenCloseCurtain`): walk to a door, open, close, lock, unlock, walk to a second door through the first, open and close it, and a curtain
+  twice. One run of each: the same door, lock and curtain states, squares and directions on all lines.
+- A walk opens the closed door in its way and leaves it open (`checkDoorHoppableWindow`). A door the scene opens itself (that, the E key)
+  comes back to the scripts' world (`MenuSession::follow_doors`).
+- PLACEHOLDER: walking. The original asks `PolygonalMap2`; here the world scene walks its own square path, at most 12 squares away,
+  and takes a locked door for a wall, where the original walks up to it and stops.
+- NOT PORTED: opening a door of several squares (double, garage: found, not moved), vehicles in the session's own answer, zones
+  without power, switching a light, a door's own curtain, opening a window, the shake and the note of a blocked door, the doors of
+  IsoThumpable, the states `isDoingActionThatCanBeCancelled` asks. The game's right-click menu of the world is not ported either:
+  the port still opens doors with its own menu and the E key, so these actions are reached only from scripts.
+
+## Options that act on the world window: zoom, camera, frame rate, keys (2026-12-22)
+
+Until now `core_option_*` read an object that was not the scripts' `Core`, so every option the window asked for came back
+false or 0 (24 h clock, clock size and format, Celsius, cursor lock included). It now reads the scripts' `Core`.
+
+| Case | Original | Lines |
+|---|---|---|
+| `zoom` | `MultiTextureFBO2`: levels, wheel, automatic zoom | 594 identical |
+| `playercamera` | `PlayerCamera` on foot: offset, pan by key and while aiming, screen to world and back | 1008 identical |
+| `characterinput` | `CharacterInputComponent.updateToggleButtons`, `IsoPlayer.UpdateInputState`: aim, run, sprint held, toggled, double tap | 1600 identical |
+
+- **Live, both games on the same save** (one run each, 1280 wide window, standing on the street). Zoom, 13 steps (levels
+  25-250 %, limits, off and on, automatic, 30/45/60 fps): the same, but for 1 pixel of `isoToScreen` in 4 lines
+  (`fixJigglyModels*` is NOT PORTED). Keys, 22 states ("Forward" moved to another key; run, sprint and aim as toggles;
+  the zoom keys): the same.
+- A toggled run or sprint ends as soon as the player has no move direction, as in the original.
+- `IsoPlayer.isAiming` never told the scripts that the player aims; it does now.
+- Without a menu session (`--save` runs) the window uses the game's default keys, with the arrows too.
+- NOT PORTED: the driving pan, the controller, the automatic zoom's zombie rule, `isAllowRun`/`isAllowSprint` in the
+  input state, BumpFallType there. Still fixed keys: inventory, map, health and vehicle shortcuts of the window.
+- UNKNOWN: the pan and the double tap live, vsync live (the port ran with Fifo), a display larger than the start size.
+
+## Character window (2026-12-22)
+
+The Info, Skills, Health, Protection and Temperature tabs run the game's own Lua over ported getters
+(`exposed_body.rs`: IsoGameCharacter.XP, BodyPart, BodyDamage, Thermoregulator and its nodes, getBodyPartClothingDefense).
+
+- Measured: `sh tools/oracle.sh luabody`, 903 lines identical to the original on a player with a different wound on each
+  body part, six garments (one with patches and a hole, one broken), XP, multipliers and boosts, and random temperatures.
+- Measured live, one run of each game on the same save at 1280x720 (`target/compare/shots`, by eye): the window has the
+  same size on every tab, and Skills, Health and Protection look the same.
+- CORRECTED: a save whose player had an open cut, scratch, bite or bullet wound did not load (`BodyDamage.load`'s setters
+  draw from `Rand`; they answered "not ported", and the session went on without a player). They now draw as the original.
+  The bleeding time of a saved bullet wound is random after a load in the original too, so it is not compared.
+- A failed Lua call of the interface is now printed once on stderr; before it was silent without ZRS_LUA_ERRORS.
+- The Info tab's 3D figure (`UI3DModel.setCharacter`) has the player's skin, hair, beard and worn clothes, drawn by the
+  character creation's preview renderer; same looks and place as the original's by eye, on a player in underwear only.
+  It shows the blood, dirt and holes of the save, the wounds and bandages of now (`BodyDamage::wound_models`, after
+  `IsoGameCharacter.Bandages.update`), and runs `player-avatar/idle` at `optionUiRenderFps`. NOT PORTED in it: held and
+  attached items, the random `Ext` gestures, blood and dirt gained after the load, and the bandage and wound models as
+  items of the inventory (the original keeps them there; here they are only worn by the figure).
+- NOT PORTED: `LevelPerk`; the treatment menu of the Health tab (its actions also need the items' FluidContainer);
+  `UIElement.DrawTexture` with four corners; the radio and halo texts.
+- The world window runs the Thermoregulator and `UpdateTemperatureState` each tick (`PlayerController::set_air`): the air
+  from the live ClimateManager at the player's square, the clothes from what the session's player wears
+  (`updateClothing`, `PlayerChanges::clothing`). The numbers of the update are the oracle `body`'s, whose sample does not
+  attack: the `WeaponType` targets of `updateMetabolicRate` are read from the source, not compared.
+- NOT PORTED in the world window: the rest of `BodyDamage.Update` but its wound part. Wetness and colds stay as saved.
+
+## Mouse wheel, items on the ground and game modes for Lua (2026-12-22)
+
+- The wheel goes to the element under the mouse that takes it (`UIManager.update`'s `onConsumeMouseWheel` order), else to
+  the camera's zoom (`Core.doZoomScroll`). Test: `inventory_windows_draw_and_the_pause_menu_dims_the_world`.
+- `AddWorldInventoryItem`, `transmitRemoveItemFromSquare` and `removeWorldObject` move an item between the inventory and
+  the ground through the game's own `ISTransferAction`; the world scene draws and saves the same change. NOT PORTED:
+  corpses, animals, radios and items with entity components (fluid containers); such an item goes back to the
+  player's inventory, with an error. An item whose class has no writer yet (food, weapons, ...) keeps the bytes it was
+  loaded from, and is written only while its class's own state is unchanged (`InventoryItem::save_changed`).
+- `IsoWorld.getGameMode` and `Core.getGameMode` answer the GameMode object, so Lua's comparisons with `GameMode.X` hold.
+- `IsoGridSquare.isFree` counts no moving objects: the session keeps none.
+- `isRecipeActuallyKnown(String)`, `InventoryItem.getDisplayName` and `setName`: without them an unidentified berry or
+  mushroom in the inventory stopped `OnCreatePlayer`, and the inventory and character windows never appeared.
+  Their CraftRecipe forms: see "The crafting window".
+
+## The tooltip and the icon of an item (2026-12-22)
+
+`ObjectTooltip` with its layout, `InventoryItem.DoTooltip` and its overrides (`object_tooltip.rs`, `item_tooltip.rs`), and
+`UIElement.DrawItemIcon` with the colour and fluid masks.
+
+- Measured: `sh tools/oracle.sh itemtooltip`, 22350 lines identical to the original: one item of every script type but 20 (animals,
+  corpses and what `AddItem` refuses) and a list of changed ones (worn, broken, cooked, wet, bloody, mixed fluids, weapon parts, media,
+  maps...), saved and loaded again. Compared: the size measured and drawn and every queued quad (as a count and a hash; whole for
+  three items), in the small font for all and in the medium and large ones for the changed items, with and without a character, with
+  the save's skills and with every skill at 7, and two icon sizes. English texts, normal sandbox of one save.
+- Kept from the original: `PZMath.ceil` of a whole number gives the next one; a moveable whose tile is not `IsMoveAble` weighs 1.0
+  whatever its script says (an anvil too); after a load a moveable without a `CustomItem` takes its tile's name and type.
+- CORRECTED: an item's name now says blunt, dull, dirty or bloody from the loaded look, and a mix of fluids is named as in
+  `FluidContainer.getUiName`; the weight counts weapon parts and a meal's extra ingredients; a fluid's saved colour was read 128 off.
+- Vineflower leaves out `height = h` in `UIElement.DrawTextureIconMask`: the bytecode draws the mask's lower part that high.
+- NOT PORTED: the favourite recipe row (`isFavouriteRecipeInput`), `Food.setTainted` (the flag is not saved, so a loaded item is never tainted), the poison skull of the inventory list on bleach and tainted water (`getFluidContainer`), a fertilized egg's row, spent rounds, an attached
+  part's own battery (shown as new), a towel dried by hand, the fluid container of an item lying on the ground, the too-dark-to-read
+  row, and what a tooltip writes to an item's `modData`. A flatpack's colour is the saved one (the original draws a new one at each load).
+
+## Loading steps a new game printed as "not ported" (2026-12-22)
+
+- Measured: `sh tools/oracle.sh loadingsteps`, 2753 lines identical to the original classes: `VehiclesDB2.init` over a
+  missing save folder and six synthetic `vehicles.db` (`tests/loading_steps_dbs.sql`: wrong chunks, NULL, text and infinite
+  positions, an older table, a missing column or table, a WAL file), each opened twice; `LosUtil.init`; the fields of
+  `new TutorialManager()`; `Core.initFBOs` with a forced safe mode and `supportsFBO`'s 8 states; `IsoWater`, `IsoPuddles` (every
+  quality) and `SkyBox` as constructed; the textures `BaseVehicle.LoadVehicleTextures` asks for and gives each skin of the
+  241 vehicle scripts.
+- Connected, no oracle of their own: `GameTime` and `ClimateManager` are made new by the loading state (the climate draws from
+  the session's `Rand`), then `GameTime.load` fills those same objects; `new IsoWorld()` resets the session's world;
+  `ScriptManager.LoadedAfterLua` (vanilla scripts hold nothing it acts on); `WorldDictionary.setIsNewGame`;
+  `suppressLuaCallbacks`; `OnPreDistributionMerge`, `OnDistributionMerge`, `OnPostDistributionMerge`, `OnLoadedMapZones` and
+  `OnLoadedTileDefinitions` now run the game's Lua handlers.
+- CORRECTED: `forageSystem.init`, the one vanilla handler of `OnLoadedMapZones`, stopped here at `getSplitCSVList`; it now runs
+  to its end ("Foraging definitions" below).
+- CORRECTED: after a load, Lua's `getGameTime()` kept a new game's clock; it now has the save's (`map_t.bin`). `luabody` did not
+  see it, as its probe left that file out too; the probe now loads it (`hours 2.04550` on both sides, was 2.0).
+- No effect in single player, checked in the Java: `NetChecksum.comparer.beginCompare` (`LuaManager.finishChecksum` returns before it),
+  `BodyDamageSync.instance = null` (its `update` works only under `GameServer.server`), `SoundManager.purge` (empty body).
+- `VehiclesDB2.init` writes the save's `vehicles.db` as the original does. Difference: the added `inMeta` column is committed
+  at once, by the original with its next write.
+- NOT PORTED, the message now names only this: the GL programs of `Core.initShaders`, `SkyBoxShader`, `PuddlesShader` and
+  `WaterShader`; the per-frame `SkyBox`, water and puddles parameters.
+- UNKNOWN: which shader name each quality takes (read from the Java, the probe drops the GL queue), `Core.initFBOs` with a
+  real GL context, and how sky, water and puddles look next to the original.
+- NOT PORTED: `OnClimateManagerInit` is not fired in Lua (ClimateColorInfo and WeatherPeriod are not exposed); its one vanilla
+  handler, ClimateMain.lua's, is replayed from the player's file, a mod's handler is not run.
+- `OnNewGame` and `OnLoadMapZones` were left out here; both now run (sections below).
+- Checks: loadingsteps, gameloading, gamestates, luaboot, worldinit, vehicles, vehload, gametime, climate, newgamesave, luagame, luaitems,
+  luabody, luasprites, luadoors and msstartup identical; engine tests pass but the path-dependent golden `msstartup` in a worktree. The new-game
+  test asserts that none of these steps is still reported.
+
+### Foraging definitions (2026-12-22, Windows)
+
+- In the world window the search mode's manager is made for the player (`CharacterTrait.get`). The search window
+  opened from it draws too (see "The rules of a new game" below).
+- `Foraging/forageSystem.lua`'s `init` runs to its end when a game loads; `menu_session`'s new-game test asserts no Lua error on
+  the way and a filled loot table.
+- Measured: `sh tools/oracle.sh forageinit`, 160635 lines identical to the original game's Java and Lua on one save, both
+  generators on the same seeds: `skillDefs`, `catDefs`, `zoneDefs`, `itemDefs` and `lootTable` in `pairs` order, the time values,
+  the meta grid's bounds, then for each foraged type its script's getters, `instanceItem`'s full type and texture, and after each
+  item the next numbers of RandStandard and RandLua (so the draws of every one of these items, OnCreate included).
+- Ported for it: `StringSandboxOption.getSplitCSVList`; `HashSet.contains/size/isEmpty`; `Item.getObsolete/getIcon/
+  getIconsForTexture/getActualWeight` and the foraging fields; `ScriptManager.getItem`; `instanceItem(String)` of any script with
+  `InventoryItem.getTexture`; `getWorld():getMetaGrid()`'s bounds; `getPuddlesManager():getPuddlesSize()`; `GameTime.getMonth/
+  getTimeOfDay`; `ClimateManager.getSeason`; `Texture.getName`.
+- CORRECTED: a radio's creation drew a flatpack colour for a sprite-grid `WorldObjectSprite`; `Radio.ReadFromWorldSprite` draws
+  nothing. The menu's `instanceItem` skipped the draws of palette, colour, OnCreate and id; a garment now makes them all.
+- NOT PORTED: the rest of such an item (condition, uses, name, what OnCreate writes besides the texture): a method that reads it
+  says so in the Lua error. `instanceItem` of a `Moveables.<sprite>` type, of an ItemKey, and of a script with an `ItemConfig`.
+  (`ClimateManager.getSeason` with a climate day was in this list; ported on 2026-12-25.)
+- NOT WIRED: ZomboidRadio's channels (neither side registers any in the case): in a real load a radio draws one more number for
+  each channel in its range.
+- UNKNOWN: the iteration order and text of a Java `HashSet` handed to Lua (vanilla Lua only asks `contains`); other saves,
+  sandbox options, mods. Foraging in play: see "Traps, fishing and foraging" (2026-12-25).
+- Checks: forageinit, itemcreate, chunkload, chunkloot, loot, worldinit, loadingsteps, gametime, luagame, luaboot, luaitems, luabody,
+  luasprites, menuscreens, msstartup and newgamesave identical; `luadoors` skipped (its save is not here). Engine tests pass but the
+  goldens that print the repo path (`luagame`, `msstartup`) in a worktree. Not checked: the client window, `zomboid-client`'s build.
+
+## The map's zones from `OnLoadMapZones` (2026-12-22)
+
+- Measured: `sh tools/oracle.sh mapzones`, 146475 lines identical to the original client on "Muldraugh, KY" with every vanilla map
+  folder. `IsoWorld.init` now fires the event for real and its three vanilla handlers (metazoneHandler.lua) and
+  basements.lua's run without a Lua error. Compared: 5341 zones (2703 of them "Nav" zones from `streets.xml`) and the zones of
+  every meta chunk (hashed per cell), 9683 vehicle zones with direction and flags, mannequin, animal and world generator zones and
+  room tones per cell, the water flow points with their search tree and the water zones, spawn origins, and the basement
+  definitions and spawn locations.
+- The case fires the event twice, so the second run cuts the map's cells out of the registered zones (`removeZonesForLotDirectory`,
+  `Zone.difference`), then runs `tests/mapzones_script.lua`: rectangles, polygons and lines over the map's edges, and wrong
+  arguments. This also covers the native `Clipper.clipAABB`.
+- Kept from the original: a second run leaves most vehicle, mannequin and world generator zones in place (they are looked up in
+  the 256 cell with the 300 cell's number) and removes no animal zone, room tone, water or basement.
+- No zone is registered twice: a saved game's `map_zone.bin` replaces the event's zones, as in the original, and its basements now
+  come from what the handlers registered instead of a second reading of the map folders. The renderer (`zomboid-scene`,
+  `zomboid-content`) still reads its own copy of the zones and never sees these.
+- Not compared: the zones' ids (random in the original), which the port leaves empty, and the log lines.
+- NOT PORTED: `IsoWaterFlow.getFlow` (the water shader's input), a reader of the spawn origins and room tones, the methods of the Zone
+  objects Lua gets back, and `getWorld():getMetaGrid()`'s methods outside this event but its bounds (Lua gets a "not ported" error). A new
+  world's `Basements.beforeLoadMetaGrid` and `IsoMetaGrid.processZones` run since "The state of a new world" below.
+- Checks: mapzones, worldinit, metagrid, mapzone, zoneoutlines, zonetriangles, animalzones, basements, mapmeta, chunkload, luaboot,
+  luagame, luaclient, gameloading, loadingsteps, luaitems, luasprites, luadoors, luabody, wgspecialzones, playerstart, menuscreens,
+  newgamesave and msstartup identical. Engine tests pass but the path-dependent goldens `luagame` and `msstartup` in a worktree. Not
+  checked: the client window, the `zomboid-client` / `zomboid-scene` build, and mod maps (only the vanilla folders are installed).
+  The event adds the registrations' cost to every load; its time was not measured.
+
+### The three loading branches together (2026-12-22)
+
+- `feat/loading-steps`, `feat/forage-init` and `feat/map-zones` merged: 33 oracle cases identical (`luagame` on a repeat: the Java
+  side's 1-ulp variation in 9 values of BootstrapConnectPopup), the new-game test loads without a Lua error. Engine tests pass but
+  the path-dependent goldens `luagame` and `msstartup` in a worktree. Not checked: the client window, the `zomboid-client` /
+  `zomboid-scene` build.
+
+## The rules of a new game (2026-12-22)
+
+- CORRECTED: a new game lost the player's sandbox choices. `SandboxOptions.updateFromLua` now reads `SandboxVars` back and
+  `applySettings` gives `GameTime` its start date, day length and start time.
+- Measured: `sh tools/oracle.sh newgamerules`, 64126 lines identical to the original classes on one save. Compared:
+  `ItemConfigurator.Preprocess`'s ids of every string and tile; the poisonous berry and mushroom for 16 seeds; every option after
+  `updateFromLua`, with `GameTime.init` (helicopter draws included) for each start time, day length, month and helicopter setting;
+  a new character of every profession, of every trait, and two mixes: `applyTraits` (levels, XP, boosts, weight, traits), granted,
+  auto-learned and meta recipes, `Fitness.init`, HaloTextHelper's queue; then `tests/newgamerules_script.lua`: `Perks.FromString`,
+  `learnRecipe` with every MetaRecipe, `LevelPerk` up to 10 with xpUpdate's handler, `Translator.getText`, `AddItem(String)`,
+  `nameAfterDescriptor`, `monogramAfterDescriptor` and `createKeyRing`.
+- Printed sorted, so NOT compared: the order of recipes and halo lines (a Java `HashMap` keyed by perk follows identity hashes).
+- Found by it and fixed: "very underweight" did not set the weight; `Translator.getText` from Lua was missing, which cut the
+  LevelPerk handler short after a learned recipe.
+- Wired in `IsoWorld.init`, no oracle of their own: `ItemPickerJava.Parse` and `InitSandboxLootSettings` (their code has the `loot`
+  cases), `WorldDictionary.init` (a new game writes `WorldDictionary.bin`; the format has `dictionaryscripts`), `onWorldLoaded`, the script
+  load errors, `handleOldZombiesFile2`, `getLuaTraits`, `OnPostMapLoad`. `menu_session`'s new-game test runs them, `OnNewGame` included,
+  asserts that none is reported as not ported and that no Lua error is raised, and opens and draws the foraging window.
+- PLACEHOLDER: the random values of an item made by `AddItem(String)` or `createKeyRing` come from a generator seeded by one draw, not
+  from the game's stream; `getKnownRecipes()` hands Lua a copy; the new player wears nothing in the session (`Dressup`).
+- NOT PORTED, each message names only this: `AddItem(String)` of an item with entity components (`Base.WaterBottle`, `Base.Axe`) or
+  another OnCreate than the ID cards' (`Base.Locket`); a dictionary whose scripts differ from the save's; `ItemConfig.BuildBuckets`;
+  `ZombiePopulationManager.playerSpawnedAt`; `HaloTextHelper.update` and its drawing; `addTextWithArrow` from Lua; the seen hour of
+  the start building's squares; `FluidFilterScript` and `ItemFilterScript` in `PostWorldDictionaryInit`; `SearchMode.update`.
+- Not in the client yet: `zomboid-client` writes `map_t.bin` without the poisonous names, does not save the new player's recipes, and
+  replaces the session's starting items with its own.
+- The forced `--loading` preview has no chosen character: the steps on the player are reported as not ported there.
+- Checks: newgamerules, loadingsteps, forageinit, mapzones, gameloading, gamestates, worldinit, luaboot, luagame, msstartup, luaitems,
+  newgamesave, dictionaryscripts, worlddictionary, gametime, sandbox, luabody, luaclient, ingame, itemcreate, loot, newgamedress,
+  playerstart, menuscreens, luadoors, luasprites, clothingitems and saveplayer identical. Engine tests pass but the path-dependent
+  goldens `luagame` and `msstartup` in a worktree. Not checked: the client window, the `zomboid-client` / `zomboid-scene` build.
+
+## The state of a new world (2026-12-22)
+
+- Measured: `sh tools/oracle.sh newworldstate`, 12494 lines identical to the original classes on one save. Compared: the basements drawn
+  over the vanilla map's zones for the seed string `newworldstate` (785 placements, every building with its underground rooms, the bytes
+  of `map_basements.bin`); `processZones`'s number; the missing-ThumpSound lines of `BrokenFences.onTileDefinitionsLoaded` (none in the
+  vanilla tables; two added tiles are reported); every field of the 125 stashes; `PersistentOutfits.init` on a fixed seed with the
+  75 zones of `ZombiesZoneDefinition` and the bytes of `z_outfits.bin`; `VehicleIDMap` allocation, reuse, growth and exhaustion;
+  then `tests/newworldstate_script.lua`: `ModData` over the save's tables, `TemplateText` and `StashSystem`.
+- Found by it and fixed: a template that fails while building gives Lua nil, not an error.
+- CORRECTED: the world seed is one object, as in the original: the seed the map selection sets from Lua is the one the basements use.
+- Wired in `IsoWorld.init`; `menu_session`'s new-game test asserts that none of these is reported as not ported, that both files are
+  in the new save and that Lua sees the tables, stashes and templates. No oracle of their own here: `InstanceTracker.load`,
+  `MetaTracker.load`, `StatisticsManager.load` (their formats have the `savemeta` case), `PlayerDB.setAllow` and the resets on leaving the
+  game. `BentFences.init` is empty in the original.
+- PORTED BUT NOT READ YET: the outfits (no zombie is dressed from them), the vehicle ids (no `BaseVehicle`), the instance groups, the
+  helicopter, the alarms and the statistics.
+- PLACEHOLDER: `ModData` refuses a nil name and a nil table, which the original's HashMap takes; a stash description that fails to load
+  leaves both stash lists empty, where the original keeps those before it.
+- NOT PORTED: applying the buildings of `player_buildings.bin`; `TemplateText.CreateBlanc`, `CreateCopy`, `RandNext` and building with a Java
+  replace provider; `StashSystem.checkStashItem`, `doStashItem`, `prepareBuildingStash`, `doBuildingStash`, `visitedBuilding`;
+  `Stash.applyAnnotations`; `ZombiesZoneDefinition`'s picking and dressing.
+- The 500 outfit seeds are now drawn from the game's `Rand` while loading, as in the original: later draws of a session differ from before.
+- `map_worldgen.bin` is written by the session's `GameWindow.save` since 2026-12-23, so the chosen seed is in the save; the comment in `zomboid-scene` about the menu's load not placing basements is out of date.
+- Checks: newworldstate, newgamerules, forageinit, mapzones, luaitems, luasprites, luadoors, luabody, luaclient, newgamesave,
+  playerstart, basements, mapmeta, metagrid, moddata, outfits, savemeta, worldinit, loadingsteps, gameloading, gamestates, ingame,
+  storyselect, luaboot, luagame, msstartup, menuscreens, mapzone, animalzones and chunkload identical. Engine tests pass but the
+  path-dependent goldens `luagame` and `msstartup` in a worktree. Not checked: the client window, the `zomboid-client` /
+  `zomboid-scene` build.
+
+## The treatment menu of the Health tab (2026-12-23)
+
+- Measured: `sh tools/oracle.sh luatreatment`, 3757 lines identical to the original on one saved player with fixed generators:
+  `tests/luatreatment_script.lua` wounds the 17 body parts, opens `ISHealthPanel:doBodyPartContextMenu` on each, runs 33 treatments
+  (bandage, sterilised and dirty bandages, disinfectants, stitches with needle and suture needle, glass, bullet, burn, splints, the three
+  poultices) through their timed actions, and prints the part, the items, the experience and the panic after each one. It also covers
+  every wound setter by `InjurySeverity` and by the healer traits, and `addXp` / `AddXP` by trait, sandbox multiplier and book multiplier.
+- Fluids: the FluidContainer of an item is the bytes of its component 2; every call reads them and a change writes them back
+  (`zombie/lua/fluid_container.rs`). The case compares three filled containers, 35 fluids alone (15 properties, colour, poison, names),
+  which of them blend with which, eleven mixed in one bottle, and `adjustAmount`, `adjustSpecificFluidAmount`, `removeFluid`,
+  `addFluid`, `copyFluidsFrom`, `Empty` and `setInputLocked`.
+- `InventoryItem.save` now writes the components of an item (it refused such an item before).
+- `instanceItem` in a loaded world gives an item of the session. PLACEHOLDER: its random state comes from a generator of its own seeded
+  with its id; a garment is still the menu's.
+- In the window, wounds, experience and traits changed by Lua go back to the simulated player (`PlayerChanges`): a field changed by both
+  in the same frame takes the Lua's value.
+- Checked in the window (one save, 1280x720, muted): a deep wound stitched and bandaged and a cut disinfected through the menu; the panel,
+  the figure, the items used and the Doctor experience follow. It showed what the case had not: `ItemTag.get` was missing (now compared,
+  with the menu without a plain needle), `AddItem` refused `ItemCodeOnCreate.onCreateRandomColor` (thread), and an item made by Lua
+  rebuilt every script lookup, so that the foraging start-up took minutes (`ChunkTables.item_scripts`, `item_factory` are kept now).
+- The timed actions call `rawget("update")` and the like without a test, as `LuaTimedActionNew` does: an action without one logs
+  "tried to call nil", as in the original.
+- NOT PORTED: `FluidInstance.mixColor`, `FluidConsume`, `FluidSample`, transfers between containers, `isMultiTileMoveable` of a Moveable;
+  `copyConditionStatesFrom` of an item with a head condition or a sharpness; using a drainable that lies on the floor;
+  `playerVoiceSound` is silent; the cheat submenu.
+- Checks: luatreatment, itemtooltip, luaitems, luabody, luasprites, saveplayer, forageinit, newgamerules, newworldstate, luagame, items,
+  itemcreate, inventory, invbytes, recipes, worlditem, body, savemeta, newgamedress, playerstart, climate, gametime, vehicles,
+  chunkload, zombiehit, zombieattack, luaboot, luadoors, luaclient, newgamesave, worldinit, gameloading, ingame, luasupers,
+  loadingsteps and msstartup identical; the engine, scene and client tests pass. `menucharacter` still differs in its last two
+  frames, as before. Not checked: `tests/lua_require_parity.sh`, the browser build.
+
+## The crafting window (2026-12-23)
+
+The game's own `ISHandcraftWindow` runs over `lua/crafting/`: `CraftRecipe` with its input and output scripts, `CraftRecipeManager`,
+`HandcraftLogic`, `CraftRecipeData`, the recipe list and its nodes, `TimedActionScript`, the skin's elements, the player's recipes
+and `PlayerCraftHistory`, and the recipes' Lua-named Java functions (`recipe_code.rs`, `item_on_create.rs`).
+
+- Measured: `sh tools/oracle.sh luacraft`, 7852 lines identical to the original on one saved player who is given materials: every
+  recipe with its lines and what the player's things satisfy; categories, filters, search and sorting; inputs chosen by hand;
+  recipes crafted (items spent, kept, worn and made, experience, fluids); muscle strain; the history; the numbers the window asks
+  for; 35 new items of the `OnCreate` functions. The random generators start from the same seeds on both sides.
+- Seen in the port's window (1280x720, one save): the window opens, lists, filters and shows the icon grid; sawing a log runs its
+  progress bar, spends 1 log, gives 3 planks and Carpentry experience. The picture was not compared with the original's.
+- `TimedActionScript.applyMuscleStrain` keeps the original's sign: a skill over 2 takes stiffness away.
+- CORRECTED: `UIManager.render` sets `UIElement.stencilLevel` back to 0. It was left out as unread; closing the crafting window calls
+  its own `prerender`, and every other window stayed cut off afterwards. Test: `the_character_window_draws_every_tab`.
+- The icon `ItemCodeOnCreate` draws for a paper, a stock certificate or a nudie magazine is the item's (`forageinit`: the probe now
+  runs `OnCreate` as the game does) and is written with it (`InventoryItem.save`'s texture; tested by a drop and a pick-up).
+- CORRECTED: an item picked up from the ground lost its map object as soon as the square let go of it, and `transferItem` stopped with
+  an error when nothing else held it. The item keeps it until `setWorldItem(nil)`, as in the original.
+- Workbenches: see "Workbenches (2026-12-26)". Drying racks: "Drying racks (2026-12-27)". NOT PORTED: the other
+  `CraftLogic` (furnaces, the masher); live animals as items;
+  `setKnowAllRecipes`, `isFavouriteRecipe`, `makeCoffee`, `shotgunSawnoff`, the cut from a can, sitting on the ground; the titles,
+  authors and recipes most `ItemCodeOnCreate` functions write (books, magazines, photos). PLACEHOLDER: it is never too dark to
+  read, and no open fire is near.
+- UNKNOWN: the presets of a new radio (the probe has no radio channels), the icon of a recipe group.
+
+## The tile definitions and the climate of a loading world (2026-12-23)
+
+- Measured: `sh tools/oracle.sh worldstart`, 903 lines identical to the original classes on one save. Compared: the three window sprite
+  maps of `IsoWorld.loadedTileDefinitions` (244, 24 and 244 sprites); a new `ClimateManager` whose `OnClimateManagerInit` handler is the
+  game's own `ClimateMain.lua`, after `GameTime.load` and `init` (offsets, every colour the handler sets, the 40 forecasts, the 13 float
+  channels); `postCellLoadSetSnow` with the save's state replaced by 20 combinations of snow, winter sprites and the sandbox option
+  (the cell's target, `ErosionIceQueen`, the sprites with a snow sprite); `ImprovedFog.init` for four fog values; `WeatherFxMask.init`'s
+  sprites and flags; `ObjectRenderEffects`: 600 frames of the wind, rustle, door and tree-hit effects with fixed wind and seed.
+- `IsoWorld.init` now makes the tile definitions one step at a time, in the original's order (`TileDefinitionLoad`), and the session has one
+  `ClimateManager` from `GameLoadingState` on. `menu_session`'s new-game test asserts that none of these calls is reported.
+- `ZomboidFileSystem.loadModTileDefs` and its property strings read the active mods' files; the session never loads mods and no oracle covers it.
+- PLACEHOLDER: `zomboid-client`'s live climate still reads `ClimateMain.lua` as text (`climate_main_lua`), not through the event.
+- NOT PORTED: `HasLightOnSprite` (no texture is looked up here), the sprite model, tile depth and attached-animation parts of
+  `loadedTileDefinitions`; drawing the weather masks and the fog, `WeatherFxMask`'s 30,000 preallocated masks and GL texture ids; the
+  other getters of `ClimateColorInfo` and `WeatherPeriod`.
+- PORTED BUT NOT READ YET: the wind effects, the fog and the masks (the client draws its own).
+- Checks: worldstart, climate, tiledefs, newworldstate, forageinit, newgamerules, luasprites, worldinit and gameloading identical. Engine
+  tests pass but the path-dependent goldens `luagame` and `msstartup` in a worktree. Not checked: the client window, the
+  `zomboid-client` / `zomboid-scene` build.
+
+## The systems of a loading world: global objects, fish, spawn points, chunks (2026-12-23)
+
+- Measured: `sh tools/oracle.sh worldsystems`, 402 lines identical to the original classes on one save (22 crops). Compared: the campfire,
+  farming, trough, trap and rain barrel systems with the game's own Lua on both sides (load of `gos_*.bin`, the client's initial state, new,
+  changed and removed objects, the chunk and neighbour lookups, the commands each side gets through `SinglePlayerServer/Client.update`, the
+  saved bytes); `SpawnPoints.initSinglePlayer` (points, and the south east corner of each building); `FishSchoolManager` with and without
+  `fishingData.bin` (seeds, fish and trash of 225 squares, noise, chum, nine catches, four times of day, the saved bytes and zone).
+- Trap: Vineflower also prints a double constant that fits a float as one: `5.368709E8F` in `procedureRandomFloat` is the double
+  536870912.0. Check `javap -c` for a constant with `E..F` inside double arithmetic.
+- `SGlobalObjects`, `CGlobalObjects`, their systems and objects are real for Lua now; the messages run each frame. `GameTime.getModData` is live.
+- A new game's chunks are made by `IsoChunk.LoadChunk` as Continue's are: the tables take the dictionary `WorldDictionary.init` made. The new
+  player's square is asked to the cell (it was assumed). `IsoRoom.getFreeTile` is always null: nothing in the original fills `tileList`.
+- Wired without a new measurement: `IsoRegions.init` (the reader has the `isoregion` oracle), `MapItem.LoadWorldMap`, `PolygonalMap2.init`,
+  `PlayerSpawns.addSpawn`, `RecordedMedia.handleLegacyListenedLines`, `SafeHouse.init`, `WorldConverter.convert` (backup copy; one unit test).
+- Calls that leave nothing to port in a single player session answer with a comment that says why (`world_systems.rs`): the world streamer's and
+  the light's threads, `MapCollisionData.start`, `WorldMarkers.init`, `VehicleManager`, `PopulateCellWithSurvivors`.
+- NOT PORTED: `WorldConverter.convertchunks` (saves below version 14); zombies of `reanimated.bin`; `PlayerSpawns.update`; the regions built from
+  the isoregion flags; fishing splashes (the Lua side of `FishSchoolManager` came on 2026-12-25); `OnIsoObjectChangedItself`, `OnModDataChangeItself` and
+  `chunkLoaded` of the global systems; saving the time's mod data (`GameWindow.save`), so what the crops'
+  Lua changes in a session is lost when it ends.
+
+## The radio and the recorded media of a loading world (2026-12-23)
+
+- Measured: `sh tools/oracle.sh radioinit`, 6856 lines identical to the original classes on one save: `ZomboidRadio.Init` for the save, for a new
+  game and for a new game with "time since the apocalypse" 3 months, each with the game's Lua handlers (`OnInitRecordedMedia`: 352 media;
+  `OnLoadRadioScripts`: the emergency channel at its random frequency). Compared: every channel, every medium's texts, the retail tapes' lines,
+  `recorded_media.bin`, the lines of `RADIO_SAVE.txt`, `getRandomFromCategory`, and the Lua API of channels, broadcasts and lines.
+- `RecordedMedia.getMediaDataFromIndex` always fails from Lua in the original ("expected argument of type short, got Double"); so does the port.
+- Items a chunk load creates now draw for the radio presets (`DeviceData.generatePresets`) with the session's channels.
+- The load writes no file: `recorded_media.bin` stays in `RadioState::media_file` until the session's `GameWindow.save`.
+- NOT PORTED: `RadioScript` and `RadioData` as Lua objects, `GetChannelList` as a Lua map. The devices and the per-frame `ZomboidRadio.update`: see
+  "Radios and televisions that play". NOT WIRED: `instanceItem` still draws as with no channel registered (`instance_item.rs`).
+
+## The chat, the animal definitions, the save and the world's shaders of a loading game (2026-12-23)
+
+- `sh tools/oracle.sh chatinit`, 70 lines identical: the icons the chat allows (`ChatUtility.InitAllowedChatIcons`) and `ChatManager.init` in
+  single player. NOT PORTED: the chat's logger file, sending and showing messages, the server, faction, safehouse and whisper chats, the icons
+  after `Core.ResetLua`.
+- `sh tools/oracle.sh loaddefs`, 11808 lines identical: `AnimalDefinitions.getAnimalDefs` with the breeds, stages and genomes of the game's Lua,
+  `VirtualZombieManager.init` (its one reusable zombie), `GameEntityManager.Init`/`Save` over hand-made `entity_data.bin` files, and the trigger
+  file of `AnimationPlayerRecorder`. NOT PORTED: the animals' models, `getAnimalDefs` and the stages as Lua objects, taking and returning reusable
+  zombies, the ticks and the component state of the entity systems.
+- `sh tools/oracle.sh gamesave`, 2992 lines identical on one save, written back as loaded and again after changes: `map_zone.bin`,
+  `map_worldgen.bin`, `iTrack.bin` (Trove's order), `ItemTracker.log`, `metadata.bin`, `statistics.bin`, `reanimated.bin` without zombies,
+  `global_mod_data.bin`, `map_symbols.bin`. `GameWindow.save` of the session also writes, from writers measured by other cases (`worldsystems`,
+  `radioinit`, `loaddefs`) or by unit tests: `gos_*.bin`, `RADIO_SAVE.txt`, `recorded_media.bin`, `fishingData.bin`, `entity_data.bin`;
+  and `map.bin` (three constants of the cell, no oracle).
+- `map_zone.bin` is written only for a save without one. The world scene and the client keep `map_meta.bin`, `map_t.bin`, `map_sand.bin`,
+  `map_ver.bin`, the chunks and `players.db`. A zone made in a session gets a random id when it is saved, as `UUID.randomUUID` gives.
+- `map_visited.bin` is written only once a session has made `WorldMapVisited`, which nothing does yet.
+- NOT PORTED in the save: the thumbnail, `map_animals.bin` and `metagrid/`, zombies in `reanimated.bin` (a file that has some is left alone),
+  virtual vehicles, the statistics' setters (`computeIfAbsent` orders the map differently), and the native `AnimalPopulationManager` and `MapCollisionData`.
+- `sh tools/oracle.sh worldshaders`, 4995 lines identical: the GLSL text of every unit, the uniforms looked up and the texture units set, for
+  `SceneShaderStore.initShaders`, the default, water, puddles and sky shaders at every quality. The original ran against a `GL20` that only writes
+  down what it is given (tests/original_probe/glsource). NOT PORTED: compiling them (the client draws with its own WGSL, and has no shader for the
+  water, the puddles or the sky), the uniforms' values of each frame, the rewriting for a driver without OpenGL 3.3.
+- Still reported by a loading game because they are native: `MapCollisionData.init`, `ZombiePopulationManager.init`,
+  `AnimalPopulationManager.init`, `WorldSimulation.create`, `Bullet.startLoadingPhysicsMeshes`.
+
+## Sound effects, zombies, music tension and ambience (2026-12-23, 42.23)
+
+Everything goes through the game's own FMOD and banks; ported is what decides which event starts, where and with which parameters.
+A Lua session without audio attached is the original's `-nosound` client (the dummy classes); the oracles run that way.
+
+- Measured: `sh tools/oracle.sh soundemitter`, 28224 lines: the native FMOD calls the original SoundManager and FMODSoundEmitter make, in
+  order, against the port's, over a recording stand-in for the native library (no FMOD runs in it).
+- Measured: `sh tools/oracle.sh ambience`, 3368 lines: the wall, room, zone and water parameters on every square of 8016..8066 x
+  11540..11580, floors 0 and 1, with seven registered zones; then the music intensity and threat over random events.
+- Measured: `sh tools/oracle.sh metasounds`, 11138 lines, 8000 random commands with the count of random draws on each line: random dogs,
+  screams, owls and wolves, the day's gunfire, thunder, house alarms, the power cut and the building it sounds from, and the noise each
+  makes for the zombies. The probe takes out the draws loaded objects make when the power comes back.
+- Heard in FMOD's own mix (`--sound-wav`, no window, no speakers): the menu; with musicVolume=0, the ambience of the player trace and the
+  blows and zombies of the melee trace. The menu's `Music/Main` holds two parts: with musicVolume=0 its effects still sound, with
+  soundVolume=0 its music does, with both at 0 the file is silent.
+- Started, by `--sound-log` with `--mute`: button hover and click; footsteps; fence and window climbing, light landing; window
+  open and close; curtain add and remove, hammering, removing a barricade and broken glass; shove, stomp, swings of machete, knife, cleaver,
+  bat and hammer, bare-hand hit, blood, body fall; zombie voices, footsteps, head smash; doors, windows, light bulbs, ventilation
+  and a hot-dog machine as ambient objects; `World/Ambiance` and `Music/Main` with their global parameters.
+- Started in `--sound-trace` (new, headless; the trace itself sets off alarm, thunder and power cut): `WoodDoor/Open` and `Close`,
+  `HouseAlarm`, `Thunder` (strike and rumble), `ElectricityShutdown`, after which alarm, fridges and light bulbs stop.
+- Ported, not seen in any run: distant gunshots and animals in the client, an alarm set off by really opening a window or walking in,
+  the sounds of Lua timed actions (eating, drinking, equipping, crafting: the `--food-trace`, `--drink-trace`
+  and `--equipment-trace` runs stopped at `IsoPlayer.getRole`, ported 2026-12-24; not run again since), doors opened with the E key (`--door-trace` stops at an
+  "unexpected E target" before the end, on main too), pain, breathing, heavy falls, zombies thumping and eating, trees, taps, fridges.
+- Event sample data is loaded at an event's first use, not all at start as the original does: less memory, and a first sound can come late.
+- `not ported` lines that are gone: `playUISound`, `StopMusic`, `setMusicState`, `fix3DListenerPosition`, `AmbientStreamManager.init`,
+  `FMODAmbientWalls.update`, `ObjectAmbientEmitters.update`, `LoopedRangedWeaponSounds.update` (ported, no firearm loop seen in a run).
+  Still there: `checkHaveElectricity`, `FliesSound.update`, `CorpseFlies.update`, `ItemSoundManager.update`.
+- PLACEHOLDER: the distant sounds draw from a generator of their own; the power goes off as the shutdown sound starts, not at its timeline
+  marker; the client's lighting keeps its own power state; alarms are not saved; a zombie's window sets no alarm off; which trees, taps and fridges have a sound is drawn from the ambience's own generator, not the world's; grid power ignores
+  generators and derelict places; `SinkType`; a zombie is "seen" on a free line between squares, without view cone or light; snow
+  and puddles 0; `DragMaterial` Concrete; the file position and 3D reverb of `file =` sounds.
+- NOT PORTED: vehicles (none in the port), generators, lightning, the helicopter, cooking and alarm clocks
+  (`ItemSoundManager`), corpse flies (the client has no corpses in the world), light switches and curtains in the client's own context menu, key locks and padlocks there,
+  `ZombieRipClothing`, `playDropItemSound`, `playGainExperienceLevelSound`, `playBloodSplatterSound`, `startAttackLoopSound`, the music
+  events of unexplored rooms, weapons, vehicles and a zombie entering the player's building.
+- UNKNOWN: any comparison by ear or by recording with the original; the orientation the native shim gives an event. No oracle covers
+  the zombies' sounds, the player's cues, the ambient objects' emitters or the weather and clock parameters. Memory with FMOD loaded: 551 MB
+  peak in the headless menu (one run); the world was not measured.
+
+## The three branches together, and the progress measured again (2026-12-23)
+
+- `519a43ff` joins the treatment menu, the loading items and the audio. Measured on that code: the cases of the three branches, the zombies',
+  the chunks', the climate's, the saves' and the client Lua's, every ui and audio item and 15 of the 16 format families, all identical;
+  the engine, scene and client tests pass; `tests/lua_require_parity.sh` identical (22 kinds); Lua files executed 1396 of 1398, as before.
+- The audio area is measured now (`AREA=audio sh tools/measure_ui.sh`, `docs/audio_measure.json`): 7368 of 15352 lines of the original's sound
+  classes, 48.0%. Methods no Rust comment cites are taken out of the proven classes. It does not say how the game sounds.
+- Not checked: the family of 3D models (last run 2026-12-22, its importers have not changed since), the client window, the sound by ear,
+  the browser build, Linux.
+
+## Mannequins and jukeboxes in a new world's chunks (2026-12-23)
+
+A new game whose start area had a mannequin closed the client: `write_object` had no writer for `IsoMannequin` ("cannot persist
+unsupported object IsoMannequin") and a chunk that cannot be saved stops the world. `IsoMannequin.save` (class id 24) and
+`IsoJukebox` (7, no fields of its own; its load was missing too) are ported, and the match over the object kinds has no default arm any
+more, so a new kind without its class id does not compile.
+
+- Measured: `sh tools/oracle.sh mannequin`, the bytes of `IsoObject.save` for the 12 mannequin sprites and a jukebox, new, and for the 3
+  dressed mannequins of the isolated profile's save, loaded and saved again by the original and by the port, but for their container's
+  bytes: the original writes that 42.21 save's items again in the present format, the port keeps the bytes it read. From the mannequin's
+  own part to the end the port's bytes are the ones in the game's file (532, 714 and 556 bytes, checked once by hand).
+- The case found `HumanVisual.save` leaving out the skin colour when it is the default white; the original always writes it.
+- NOT PORTED: `IsoMannequin.addToWorld` → `initOutfit` (script, pose, clothes from the sprite, the zone or a random outfit) and drawing
+  the dressed body. The port writes a new mannequin as the original does before `addToWorld` (`init` false), so its container stays empty here.
+- A silent client on Windows can be the system's volume mixer: Windows remembers "muted" per program and output, whatever the game's own
+  options say (`--sound-wav` proves that the port's mix is not silent).
+
+## The mouse in the world, dragged items and the exercises (2026-12-23)
+
+The world of a session answers the mouse now, by the original's way in: `IsoObjectPicker` finds what is under the pointer (the sprite's own
+mask, front to back), `UIManager`/`IngameState` give the click to Lua (`OnObjectLeftMouseButtonDown/Up`, `OnMouseDown/Up`) and the object.
+
+- Works: a click opens and closes a door or a window in reach; items dragged between the inventory, containers and the ground, by
+  `ISInventoryTransferAction` as the game's Lua makes them, and kept in the save (a changed container is written into its chunk); a bottle
+  on the ground keeps its fluid; the exercises of the health panel (`ISFitnessAction` → `FitnessState`), with their animations, tiredness,
+  experience, regularity and stiffness.
+- Measured: `sh tools/oracle.sh luaexercise`, one script on the same saved player in the original and in a session: regularity, stiffness by part,
+  experience, endurance, the exercise's speed and the calendar's differences, identical. The test `the_mouse_opens_doors_and_drags_items`
+  does the door, the drags both ways, the bottle and push-ups in a real save, without a window.
+- PLACEHOLDER: the calendar is in UTC, the original's is in the computer's time zone, so a saved exercise timer is off by the zone's hours.
+- NOT PORTED: the menu of a right click in the world (`ISWorldObjectContextMenuLogic`): it does not open; the 0.15 s delay of the right
+  button; a click on a jukebox; `IsoDoor.toggleCurtain`. (The animation of a timed action on the character came on 2026-12-24, below.)
+  A container whose chunk is read again while several items are being moved can go stale.
+- Seen in the real window (1280x720, zoom 1, a kitchen of an isolated save, 2026-12-23): a click on the door opens it, an item goes from the
+  inventory to the ground, back and to the ground again, the crafting and building windows open.
+- UNKNOWN: which object the original's picker takes where several overlap: compared only by reading, no oracle. By its scores a container
+  beats a door, so a click where a faded door covers a fridge goes to the fridge. A left click on a light switch does nothing, as in
+  `IsoLightSwitch.onMouseLeftClick`.
+
+## The building window (2026-12-23)
+
+`ISBuildWindow` opens: the recipes come from the entities' scripts (`CraftRecipeComponentScript`, named and with the icon of their
+`UiConfig` style), `BuildLogic` says what can be built with what is at hand, and `SpriteConfigManager` describes the object face by face.
+
+- Measured: `sh tools/oracle.sh luabuild`, one script on the same saved player in the original and in a session, 2016 lines identical: the
+  210 objects with every face and tile, the 202 recipes and their inputs, filters, sorting, 12 constructions as `BuildLogic` does them (items used,
+  destroyed, kept), and the window with its panels. The probe loads no tile definitions: it registers the sprites by name.
+- The paint colour of `getWallCoveringParams` is a Lua number here and a `java.lang.Float` in the original; its blue repeats the green, as there.
+- NOT PORTED: placing the object. `IsoCell.DoBuilding` does not send `OnDoTileBuilding_Keyboard`, so there is no ghost under the pointer
+  and a click builds nothing (`RenderGhostTileColor`, `ISBuildAction`, `IsoThumpable.new`, `GameEntityFactory`); workbenches (`CraftBench`).
+
+## Zombies in a normal game on Windows (2026-12-23, 42.23)
+
+A new game and Continue have the original's zombies on Windows, as on Linux. `native/population_bridge.rs` runs the game's own `PZPopMan64.dll` in the
+game's own `jre64/bin/java.exe`, from classes built ahead and embedded (no JDK on the player's machine), without a console window, over the
+world's own `zpop/` and `chunkdata/`.
+
+- By oracle: the zombie, path and mannequin cases that existed stay identical (all of `oracle_hashes`: 179 of 181 in the worktree; `luagame` and
+  `msstartup` print the folder's path, and `sh tools/oracle.sh` gives OK for both there). New: `corpsesave` (`PZ_CORPSE_SAVE=<save>`, no golden hash because
+  the zombies are random). The ORIGINAL loads a save whose chunks the port wrote after 24 killed zombies, and its state is the port's, 20273 lines:
+  corpses, descriptors, visuals, clothes, worn order, and the bytes of `IsoDeadBody.save` without the container. It found that the port wrote
+  corpses without a profession, which made the original refuse the whole chunk.
+- After the merge with the mouse and performance work (2026-12-23), `corpsesave` on a fresh save with 24 killed zombies: every corpse line identical; 4 lines
+  differ, all shop mannequins (`HumanVisual.skinTexture`: the original draws it at random when it loads one, the port keeps -1).
+- UNKNOWN: a client opened straight on a save (`--save --player 11900 6900`, not by the menu) showed the characters over a black world; not compared
+  with a build from before the merge. The same build entered by the menu's Continue draws the world (a kitchen of another save).
+- In the window (West Point 11900,6900; 1280x720, Radeon RX 9070 XT, a build without LTO): a fresh world took 56 native records and 55 actors; closed and
+  continued, 55 and 55. A zombie walked to the player and bit. The window closes in about 1 s and leaves no `java.exe`, which takes 240 MB of
+  private memory while it runs. Frame rates: PERFORMANCE.md.
+- By test (`population_soak`, one zombie clubbed to death every 60 ticks): Muldraugh, West Point and Rosewood, 1800 ticks each, no zombie frozen, 83
+  corpses saved and read back with the same bytes, at most 19.1 ms a tick.
+- A world with no saved device data gives a radio the original's `new DeviceData()` (found by the same case).
+- UNKNOWN: the buttons of the menu itself were not clicked. The new game was made by `--new-game-trace` (the menu's own Lua) and opened with the
+  arguments the menu passes. The sub state of crawlers (`CrawlingTurn`), zombies on stairs and the drawing of corpses have no oracle.
+- NOT PORTED: a
+  crawler going under a vehicle; the lunge through a window at the player; sprinters vaulting; falling in a climb; double and garage doors, bent
+  fences and metal barricades under attack; the house alarm; the sound of a hit heard by other zombies; the change of activity by day and
+  night; a zombie that dies without being hit; `reanimated.bin`; fake dead and grappled zombies.
+- NOT PORTED, corpses: attached items, `itemsToSpawnAtDeath`, the owner's name on items, exclusive body locations, garments with a fluid
+  container (`Base.Bag_HydrationBackpack`, left out with a warning), the corpse atlas and shadow, skeletons and later rot stages, flies, eating
+  a corpse, looting it from the UI.
+
+## Animation faults in a fight, the exercises and the timed actions (2026-12-24, Windows, 42.23)
+
+What froze in a fight. The client stops the player for good when their tick gives an error, and stops a zombie for good (`suspended`) when
+its tick or its contact with the player gives one. The port gave errors where the original goes on:
+
+- A bite was refused unless the player stood, walked or aimed; the zombie that bit then never moved again. In the original
+  `setHitReaction` only sets a variable and the player's action graph decides: `to_hitreaction.xml` is in the exercise, bump, get-up, window
+  and collision states too, and a climb is finished first.
+- The player stopped on an animation event or variable with no field in the port (the original ignores an event no state listens to), on a
+  hit on a zombie climbing a fence or window, on a bump while climbing, getting up or at a window, on dying in one of those states, and on
+  being pushed to another square while turning to a fence or window.
+- An attack stopped the player too: a shove or a pistol whip as a sub-state, `melee` or `shoveAim` as the root state (a click before the aim
+  began), a sprint into a wall or a tree together with another action, and `PlaySoundNoBlend` (the clapping).
+- Ported for it: `IsoZombie.checkClimbOverFenceHit`, `checkClimbThroughWindowHit` and `climbFenceWindowHit` (the zombie falls on the far side),
+  `attackFromWindowsLunge` on the real player (the bump, `BumpFallType`, `lungeFallTimer`), `forceStop` of the first timed action in
+  `PlayerHitReactionState.enter` (a bite ends an exercise or a meal).
+- Measured: `sh tools/oracle.sh zombieclimbhit` (eight hits on climbing zombies: before the climb, during it, after the fall, four
+  directions, fence and window), identical. `real_player_asset_fight_never_stops` (120 random fights of 900 ticks on the player's graph) gave
+  13 kinds of errors before and none now; `real_live_fight_never_freezes_anyone` (12 fights with six zombies in the client's own tick) left
+  zombies suspended in `Attack` with the old rule and none now; the same fight over a fence passes too. All need the installed game.
+
+The burpee that breaks the spine is the ORIGINAL's. A torso twist of up to 15 degrees stays after aiming (`IsoPlayer.allowsTwist`, `maxTwist`
+of the state), and `Bob_Burpees` takes the head past the vertical: the twist of the spine then turns over for two frames. Measured:
+`sh tools/oracle.sh exercisepose` (the bones of every exercise clip, with a twist of 0 and 10 degrees): identical; with 10 degrees the spine
+bones turn 34, 68, 101, 135 and 169 degrees in one frame in both, with 0 the largest step is about 14. `LeftoverTwistProbe` ran the original
+`IsoPlayer`: after aiming at 5, 10 or 15 degrees and letting go the twist stays, after 20 or 40 it goes to 0. The port keeps it so.
+
+The character stood still while eating, drinking, reading, dressing, crafting or searching: the variables the timed actions set
+(`PerformingAction`, `IsPerformingAnAction`, `LootPosition`, `FoodType`...) did not reach the simulated player. They do now
+(`ExerciseRequest::others`), the animation's events go back to the action (`IsoPlayer.OnAnimEvent`), and aiming ends an action that says so
+(`StopAllActionQueueAiming`). Checks: `real_player_asset_timed_actions` plays the `actions` nodes of the installed game whose conditions are
+plain values (121 of 121, none still), and `the_mouse_opens_doors_and_drags_items` eats an apple in a session and is bitten out of push-ups.
+
+Also new in the played game, each from its Java class:
+
+- The item an action puts in the hands (`overrideHandModels`: the food, the book, the dumbbell; the `_Fluid` model of a vessel over half
+  full), and the items attached to the body (`ModelManager.DoCharacterModelEquipped`: the weapon on the back, the tool on the belt), hidden
+  under a jacket as the original does. `actual_static_models_in_the_hand`: 960 models of the game's items load, 54 of 54 places are on the body.
+- Climbing through a window can go wrong (`ClimbThroughWindowState`): pushed back or down by a zombie on the other side, or a fall.
+- Sitting on the ground (`PlayerSitOnGroundState`, `updateEnduranceWhileSitting`: `sh tools/oracle.sh playerendurance`), the gestures of the
+  emote menu (`PlayerEmoteState`; the looped ones end with the cancel key) and the fidgets of who stands still (`IsoPlayer.updateExt`,
+  `onIdlePerformFidgets`: `sh tools/oracle.sh idlefidget`, 25,200 cases). Which state follows which is checked by tests on the game's graph
+  and clips (`real_player_asset_sitting_and_emotes`, `real_player_asset_idle_fidgets`), not by an oracle.
+
+Seen in the window (a copy of a save, 1280x720, `--menu --menu-save anim --menu-lua <script> --capture-frames`, 1100 frames): sitting down,
+getting up, clapping, burpees and an apple in the hand, no error of the player. The fights were run in the client's tick, not in the window.
+
+- NOT PORTED: the mask of an
+  `ItemReplacement` and the smart textures of a held or attached item (a dish's colour, blood, dirt), the weapon parts on an attached gun; the
+  items attached to zombies; warming the hands at a fire (`PlayerSitOnGroundState.checkFire`); sitting on furniture and lying on a bed; sneezing
+  and coughing with a cold (`DoSneezeText`); zombies in sight do not keep the hands still in `updateExt`; the looping sound of an emote
+  (`PlayLoopingSound`: whistle, harmonica); `BlockTurn` in the knife's close kill; the climb out of a window with no floor behind it (`fall`);
+  dragging corpses, forcing a door, fishing and petting, milking or shearing an animal (the player does the action standing: `request_exercise`
+  leaves out the events and variables that would enter a state with no port); `SharedSkeleAnimationTrack` (far zombies share a pose); the clothing's defence of the
+  live player's starting outfit; a lunge onto the headless stand-in; the `DoDeath`, `PlayDeathSound` and `SplatBlood` events, only in the
+  close-kill and chainsaw deaths the port never starts; `ModelManager.execRuntimeAnimationScripts` (the game's only script makes two test
+  clips no animation uses); the live reload of `AdvancedAnimator.checkModifiedFiles`; the vehicle lights of `ModelManager.update`.
+- UNKNOWN: whether the original player's bone poses during a timed action's sub-layer equal the port's (each clip and the masked blend have
+  their own oracles, `bonepose` and `maskedpose`; the whole is not compared); the prop bones turn 50 to 174 degrees in a tick when push-ups,
+  sit-ups and barbell curls end, not compared with the original; the getting-up details
+  `getUpQuick` and `SurfaceStandUp`; the animated objects of the world (trees in the wind, doors), not examined here.
+
+## The `not ported:` lines of a normal game (feat/not-ported, 2026-12-24, 42.23, Windows)
+
+The game's own clock now runs in a session (before, the loop called it and nothing happened), and what the ported states ask for is
+answered or listed. `lua/ingame_members.rs` holds the members that need nothing, each with the reason read in the original's body (it is empty,
+it is a debug option, or the window client does it, with the file); only the others are printed.
+
+- By oracle, original against port, identical: `gametimeupdate` (`GameTime.update`, 16000 lines: the hour, day, month, year, the moon, the multipliers,
+  the events' moments), `overheadtext` (`TextDrawObject`, `ChatElement`, `ActionProgressBar`: 9452 lines of sizes, clocks and queued draws),
+  `moodlesui` (`MoodlesUI` in four sizes: slots, shaking, colours, the text under the pointer, 7862 lines), `visited` (now with the player's
+  `WorldMapVisited.update` and `forget`, 97 lines).
+- New in the game: the climate and the erosion follow that clock, and the clock and climate the world scene draws are the session's; the time
+  is kept by the save; speech over the head, halo notes and the bar of a timed action; the mood icons at the right; the fades and the
+  "game paused" text; the pause when the window loses the focus (option); the map's visited squares, in the save; the search mode's update;
+  `UIManager.getSpeedControls`, `getMoodleUI`, `MoodlesUI.wiggle`, `IsoPlayer.getUsername`, `IsoGridSquare.isCanSee`, `isCouldSee` and `HasTree`,
+  `RainManager.isRaining` (the rain barrels), `getOnlinePlayers`, `IsoObject.getAttachedAnimSprite` (a copy).
+- Played on a save copy (muted, isolated profile): entering at 09:03, playing, leaving and continuing starts at 09:10; the paused text, the mood icons'
+  object and the speech were seen or answered; of the 118 lines of the log before, 34 are left: 30 seen again
+  with Continue, 2 for a save with `id_manager_data.bin` (`ObjectIDManager`; the save played had none) and 2 only a new game asks for (`generateChunks`, `SpawnBasementInChunk`; seen in the `new_game_enters` test, no new game was played in
+  the window). Of the other 84, 48 are answered by the table and 36 by code or a corrected log. 5 more come only in a longer game; all are listed below or are another session's.
+- Checks (2026-12-24, Windows): 24 oracle cases identical, `luagame` among them (one earlier run differed in the last bit of a menu size, on the
+  original's side: its Java gave another value than in the main checkout and in the next run). Tests of engine, scene and client pass but the
+  path-dependent goldens `luagame` and `msstartup` in a worktree. Clippy: nothing in this work's files, 8 older findings. Linux not run.
+- The order of the mood icons is the registry's; the original's is that of a map keyed by identity hash, which changes from run to run.
+- No oracle, by test or reading only: the fades and the paused text (`screen_fades.rs`, 2 tests), the pause on focus loss, the squares' visibility
+  given to Lua (it is the lighting library's own answer, the one the world is drawn with).
+- PLACEHOLDER: at the fast speeds the scene makes more steps of 1/30 s, at most a quarter of a second's worth a frame, so at 20x and 40x
+  the zombies and the player can lag behind the session's clock.
+
+Still printed, or a gap without a line of its own:
+
+- Time and weather: in `GameTime.update` the helicopter's target, falling asleep and waking (`asleepTime`, `SleepingEvent`), the radio's
+  transmissions and two-way speech; `checkHaveElectricity` (which sound a powered object makes); `LootRespawn.update` when the option is on.
+- `IsoWorld.update` no longer prints as a whole; not done in it: `WorldSimulation.update`, `HutchManager`, `ImprovedFog`, the helicopter, the world
+  emitters, `checkTriggers`, `ZombieGroupManager.preupdate`.
+- World: items that age or run by themselves (`ItemContainer.addItemsToProcessItems`); `Meta.update` (hours since a zone was seen);
+  `WorldSoundManager.update`; `GameEntityManager.Update`; `ObjectIDManager` (its file is not read);
+  `WorldGenChunk.generateChunks`, `ZoneGenerator.genForaging`, `RDSTableStory.init`; `map_animals.bin` and `metagrid`
+  are not written (what a save holds: last section); `FliesSound` and `CorpseFlies`.
+- Losing strength and fitness by laziness: see "Experience and levels" (2026-12-26); not run.
+- Vehicles and physics: `Bullet` (meshes and `WorldSimulation.create`), `VehiclesDB2.loadVehiclesInMeta`, `IsoCell.putInVehicle`: no driving.
+- Animals: `AnimalPopulationManager.init` and `save`.
+- Moods: the icons draw every mood, but only endurance, tiredness, hunger, thirst, load, food, bleeding, injury and pain change in the live player.
+  Panic, stress, sickness, boredom, sadness, wet, cold and heat stay at zero there, so their icons never come.
+- Drawing: the visited squares on the world map; `WorldMarkers` (arrows, homing points); `ModelOutlines`, `FBORenderOcclusion`,
+  `FBORenderObjectHighlight`; the FPS graph; elements that follow the world in the UI list; blinking moods (the tutorial).
+- Paths: `PathfindNative`: the client has its own path finder (`desktop_zombie_paths.rs`).
+- Another session's: `ModelManager.update`, `execRuntimeAnimationScripts`, `AdvancedAnimator.checkModifiedFiles`.
+
+## The right-click menu, building on the ground and looting corpses (feat/world-actions, 2026-12-24, 42.23, Windows)
+
+- By oracle: `luamenu` (2280), the game's own `ISWorldObjectContextMenu` on every square around the player of a saved game: the options, submenus,
+  their targets and tooltips, 1421 lines equal to the answer captured in the original's window. One save, one place, ground floor.
+- Menu in the window: it opens 0.1 s after the click; an option and a submenu's option were clicked. A right click sets the speed back to 1
+  (`UIManager.updateMouseButtons`). NOT PORTED: `setDragObject` of a moving object under the pointer.
+- Building: `lua/building.rs` runs the game's `ISBuildIsoEntity` cursor, action and recipe. A wooden crate was built in the window: the ghost and its
+  square, the hammering, 4 planks used, the crate drawn, with its container; then taken apart with the menu's Disassemble, its materials on the
+  ground. By test: `build_a_crate` (mouse and Lua, both ways) and `a_built_object_is_saved`. No oracle compares the built object with the original's.
+- NOT PORTED in building: props (`isProp`) and entities with components other than those `not_buildable` lets through are refused before the
+  materials are used; an object on several squares is not taken apart (`IsoObjectUtils`); the ghost is drawn over the world, never behind a wall, and
+  without a 3D model; the noise for zombies (`addSound`); `RecalcAllWithNeighbours` does the own square only; sheet ropes; regions (a closed
+  player-built room is no room); breaking what was built; moving and rotating furniture. The build button is the left mouse button only.
+- Corpses: they are in the loot window, their loot is rolled at the first look with the game's tables, and items were dragged from one to the
+  inventory in the window (a corpse put there for the check). A continued game gave them nothing until now: its worker had no tables; it makes them at
+  the first corpse (4 s in a slow build, on the worker's thread). By test: `loot_a_corpse`, `a_looted_corpse_is_saved`,
+  `a_continued_game_gives_a_corpse_its_loot`. Not seen in the window: a zombie killed in play and then looted. NOT PORTED: grabbing and dragging a
+  corpse, `OnCreate` of its items (the ID card has no name on it).
+- Items on the ground were in the world, the loot window and the save but not drawn; since `feat/player-body` they are (see "Survival with the clock").
+- A continued game changed its chunks in memory only; since `feat/chunk-save` they are written (see "The chunks of a continued game").
+
+Checks of the three merged branches and of this one: the 224 oracle cases ran on `b5f5c8e8`, 218 identical (`metasounds` did not run then, and 3 compare nothing; corrected later); `fdlibm` (a HotSpot
+difference) and `luagame` (the Java's last digit, line 11) are the known two (`luagame` was identical in the next run, on the merged code). Tests of engine, scene, client and content pass, clippy has no finding;
+`zomboid-lua` has its 2 known failures (42.21 text). The ignored tests, run by hand: engine 40 passed and 6 failed, client 28 and 17, scene 24 and
+8, content 1 and 3. Most failures lack a fixture or an environment variable; UNKNOWN for `actual_detachable_semiauto_families_and_native_roundtrip`,
+`actual_pistol_rounds_and_magazine_conservation`, `real_window_material_factory` and `real_reported_door_interactions` (written for 42.21, the cause was
+not looked for).
+
+On the merged code 65 cases the work can affect ran again: 64 identical. `luabuild` depends on the run: in four runs in a row the ORIGINAL gave three
+different answers (which of twine, rags and dirty rags it takes for a wall or a table), one of them the recorded golden, which the port gives every
+time. UNKNOWN: what the original's choice depends on. A `FAIL` of this case with the golden unchanged is that, not the port.
+
+## What a save holds, and what the port writes back (feat/saves, 2026-12-24, 42.23, Windows)
+
+Read in `decompiled/` (`GameWindow.save`, `IsoWorld.init`, each class named) and in the port. "Kept" means the port leaves a file it does not
+understand as it found it.
+
+| File | The original | The port |
+|---|---|---|
+| `map_meta.bin` | every save: rooms (explored, lights, spawned), buildings (alarm, key, visited), safehouses, non-PvP zones, factions, animal pens, treasure maps, unique stories | now every save, all of it; before, a new game wrote a file the original could not read to its end, and a continued game never wrote it |
+| `WorldDictionary.bin`, `...Readable.lua`, `...Log.lua` | every load: brought up to the loaded scripts, backed up and rewritten | now the same; before, a dictionary of other scripts was kept as it was and new types had no id |
+| `id_manager_data.bin` | written only by a server; read when there (last id + 100) | not read (nothing ported takes ids from it), kept; a new game no longer makes one |
+| `map_animals.bin`, `metagrid/metacell_*` | every save | read, not written: kept. The zones' junctions (`AnimalZones`) are not ported, so a rewrite would lose them |
+| `reanimated.bin` | every save | written when empty; one with bodies is kept unread |
+| `vehicles.db` | as vehicles change | kept; `VehiclesDB2.loadVehiclesInMeta` not ported |
+| `zpop/`, `chunkdata/` | the native libraries | written when the game closes (seen in the run below); `apop/` kept |
+| `player_buildings.bin` | the buildings players defined | read, not applied, kept |
+| `important_area_data.bin` | server only | not applicable |
+| `thumb.png`, `InGameMap.ini` | the picture of the save, the map screen's options | not written, kept |
+| `mods.txt`, `z_outfits.bin`, `erosion.ini`, `isoregiondata/` | read and written | `mods.txt`, `z_outfits.bin` and `erosion.ini` read and written; `isoregiondata` read (its folder is made), not written |
+| chunks (`map/<x>/<y>.bin`) | every chunk that leaves the map, and all on exit | the changed ones, but those the port cannot write back whole: kept (`chunkresave`, `continuedsave`) |
+| `map_t.bin`, `map.bin`, `gos_*`, `radio`, `global_mod_data`, `map_symbols`, `map_visited`, `players.db` and the rest of `GameWindow.save` | every save | written (cases `gamesave`, `newgamesave`, `newworldstate`) |
+
+- `map_meta.bin` (`IsoMetaGrid.savePart`, both parts). Case `mapmetasave` (35 lines identical): the whole file of an original save loaded and written back by both
+  gives the same bytes, and so do made lists (safehouse, zones, factions, pens, treasure maps) read in versions 253, 223, 222 and 215.
+  In a session (`tests/save_map_meta.rs`): a copy of the original's save, continued and saved, keeps its world lists byte for byte, and
+  continued once more keeps the whole file. (That save is of an older map: the first rewrite changes rooms and buildings, in the original too;
+  131 rooms and one building it does not know differ between the two in what they drew.)
+- A file the port wrote before today ends without the treasure map block (20 zero bytes). It is recognised by that and gets the maps `StashSystem.init` gives a new world.
+  If a file's lists cannot be read, the session leaves the file alone rather than write it without them.
+- `Faction.load` and `DesignationZone.load` draw from `Rand` (a faction without a tag colour, a pen without an id): the port draws at the same places.
+- The worker that streams chunks replaced the room and building tables of the live grid with its own copy, which undid what play had changed in them;
+  it now keeps the live flags (`IsoTables::keep_live_state`, a unit test).
+- `WorldDictionary.init`. Case `dictionarysaved` (402 lines identical: the bin, the readable text, the log, the error folder): the save's own
+  dictionary; one that lacks items, entities, an object name and scripts and has other script versions; one with unknown, removed, obsolete and
+  modded types; one with two types of one script (`GameEntityScript.setRegistry_id` takes one id: the original refuses the world, so does the
+  port); no ids left; a file cut short.
+- In both, an item the scripts no longer have keeps its id and is marked removed; it is reinstated when a later load has it. The port loads no mods, so
+  a modded save played in the port has the mods' items marked removed, as in the original with the mods off.
+- NOT PORTED: the original refuses to load an old world without a `WorldDictionary.bin`; the port makes a new one.
+- Not modelled: the replacements `SafeHouse.load` makes for a zero creation date or an empty location (multiplayer). The animal pens of a save are
+  kept and written back but the Lua zone panel does not list them. The port never starts a unique story, so that list only comes from the file.
+- A building is marked visited when the player stands in it (`IsoPlayer.updateInternal2`), and the treasure maps' stashes inside it leave the list
+  (`StashSystem.visitedBuilding`; case `mapmetasave`, every second building visited). Before, the port never marked one. The list is brought up to date
+  when the game is saved, so a running session could still offer such a stash; nothing in the port chooses one yet.
+- One game carried through both (2026-12-24, no mods, original 42.23 with `-nosound`, a Rosewood house, windows): a new game made by the port
+  (`--new-game-trace`), continued and closed in the port, then continued by the ORIGINAL, played about a minute and closed, then continued and closed by the
+  port. The original reached the world and saved with no error but the four `invalid room metaID` lines it also prints for its own saves; the
+  character, house, inventory and clothes were there, and `WorldDictionary.bin`, `map_sand.bin`, `map_ver.bin`, `map_basements.bin`, `map_visited.bin`,
+  `global_mod_data.bin` and the object id files came back byte-identical. The port read the original's save back: all 9976 buildings, all 91707
+  rooms but three (an id twice in cell 25,33, which the original flips too), the lists, the time, and the character's hunger, thirst, fatigue and infection.
+  Not compared: the chunk files, vehicles and animals object by object. `metadata.bin` was 2 bytes shorter from the original only because of `-nosound`.
+- In that run zombies stood in the character's own house: only the trace does that. The session marks the start's rooms explored
+  (`IsoBuilding.setAllExplored`; `tests/menu_session.rs`; 147 rooms in the file), but the headless scene of the traces is built without the menu's grid, reads only the
+  building keys and writes the rooms back blank. The same save opened through `--menu` and closed keeps them (150 afterwards). A new game clicked
+  through the menu's window was not taken to the original.
+- Of the character the original had saved, the port drops modData `customName` of items with their script's own name (`InventoryItem::custom_name_entry`);
+  the original makes it again at every load (`setCustomName`), so nothing is lost.
+
+## The chunks of a continued game (feat/chunk-save, 2026-12-24, 42.23, Windows)
+
+`Scene::save_changed_chunks` writes every chunk that changed, whether the session made it or read it from the save: what is built, taken apart,
+looted, dropped, moved, opened or killed there is in the save. The menu starts a continued game with `--persist-worldgen`, as a new one.
+
+- The rule for a chunk read from the save (`IsoChunk::writes_back`, at the load): it is written later only if its file is of version 249 or newer,
+  undamaged (length, CRC) and read to its last byte, and the port has a writer for all it holds. Any other chunk, also one the port cannot read (vehicles
+  inside the chunk file, debug saves, an unknown class, a newer version), keeps its file byte for byte, refuses changes, and the log says why
+  ("its file stays as it is"). Vehicles and animals of 42.23 are not in the chunk files (`vehicles.db`, `map_animals.bin`): untouched.
+- A whole save whose player the port does not write (`write_continued_player`: a version other than 253) keeps all its chunk files too, with a
+  warning: what the player took would be in neither place (`new_game_save::writes_chunks`). Such a game changes its map in memory only, as before.
+- Case `chunkresave`: the port reads every chunk of a save and writes it again unchanged; the original then makes the same bytes of the port's file
+  as of the save's own. 361 chunks alike on the save of 2026-11-28, and again on the
+  save `continued_world` went on with. The files are not equal byte for byte: the original changes them
+  as well when it loads and saves (light switches follow their room, an empty list of attached sprites goes), and the port keeps the bytes of an unchanged
+  item, where the original adds modData `customName` at each load. The case is about chunks of these saves; an object class none of them holds is
+  covered only by `writes_back`.
+- Case `continuedsave`: a copy of the original's save the port continued, with a container looted, the item dropped, two crates built (one on a
+  square that did not exist) and a sofa taken away, loaded by both:
+  122729 lines identical.
+- Tests (`zomboid-scene/tests/continued_world.rs`): the same changes are there after a reload, every other chunk file is unchanged; a chunk of an
+  older version, a damaged one and one of an unknown version keep their bytes and refuse changes while their neighbour is saved.
+- Fixed on the way: the writer refused radios and televisions of the map (`DeviceData.save` is now used); a chunk keeps its last 1000
+  floor blood splats, as `IsoChunk.Save` does.
+- Differences from the original: it writes every chunk that leaves the map, the port only the changed ones; its hot saves
+  (`ChunkSaveWorker.AddHotSave`) are NOT PORTED, so a crash loses what changed in the chunks still loaded, as it loses the player.
+- NOT PORTED: `isoregiondata` is not rewritten after building. A mannequin's container cannot be changed.
+- Checks: `chunkload`, `chunksave`, `corpsesave`, `gamesave`, `newworldstate`, `newgamesave`, `mannequin` identical; the tests of scene, client and engine pass
+  but `luagame` and `msstartup`, whose hashes hold in the main checkout only (`msstartup` is identical to the original in the worktree;
+  `luagame` differed there in the last digit of a few lines, the known difference between runs). `corpsesave` on a save that has the original's chunks too
+  differs in one line: the id of a padlock saved with key id -1, which both draw anew at each load.
+- Not checked: a continued game in the window, and in the running original.
+
+### The loot at the edge of the map (feat/edge-loot, 2026-12-24)
+
+- The original does not ask whether a chunk is new. `CellLoader` gives each object of the map its empty, unexplored container, and
+  `LoadGridsquarePerformanceWorkaround.LoadGridsquare` fills, in any chunk that joins the map, the first container of the objects on squares
+  without `overlayDone`, if it is not `explored`. Both flags are in the chunk file, so a chunk saved before that is filled by the next load.
+- The port now does the same: chunks made from the map are saved with those empty containers, and `Scene::fill_new_chunks` looks at every chunk
+  it may write, not only at those of this session. Chunks the port saved without any container before this change get theirs then too.
+- Difference: the original fills a chunk when it joins the map; the port waits for its eight neighbours, so the outer ring is saved unfilled.
+- Not as the original: an unexplored container that already holds something, or whose object has another container that does, is left as it is; the
+  original adds loot to it.
+- Test (`persist_worldgen.rs`, `a_continued_game_fills_the_edge_of_the_last_one`): a world is made and left, continued two chunks further east, and the
+  containers of the old edge have loot; those filled before, one emptied by the player among them, keep their bytes; a third load finds the same.
+- Checks: the tests of scene and client pass (run 2026-12-24).
+- NÃO RODADO with this change: `sh tools/oracle.sh chunksave` and `sh tools/oracle.sh chunkresave` (the engine is untouched), and whether the original
+  reads a save whose edge the port filled: `PZ_EDGE_OUT=<new folder> cargo test --release -p zomboid-scene --test persist_worldgen edge_of`, then
+  `PZ_RESAVE_SAVE=<that folder> sh tools/oracle.sh chunkresave`.
+
+## Java functions the Lua calls: roles, item fields, the map's styles (2026-12-24, branch `feat/lua-api`)
+
+- `luarole` (116 lines): `zombie.characters.Role` made and changed by Lua, and a singleplayer player's role. `IsoPlayer.getRole` is nil there
+  in the original too (only a server fills `Roles`), so a call on its result fails in both.
+- `luaitemfields` (4371 lines): what one item of each kind answers and takes: condition, sharpness, ammunition (`AmmoType.getItemKey`), models
+  (`getStaticModel`, `getWorldStaticModel`, food burnt, rotten or cooked), weapon, book and food fields, `setBreakSound`.
+- `luamapstyle` (1115 lines): `UIWorldMap.getAPIv1` and `getAPIv2` beside `getAPIv3`, the bounds in cells and squares, the view after
+  `addImages`, and `WorldMapStyleV1`/`V2` with their five kinds of layer, by hand and as the game's `MapUtils` makes them.
+- All three on one saved player, Windows only. They have no test in `oracle_hashes.rs`, as the other cases over a save.
+- `luabreak` (1641 lines): one item of each of the 100 `OnBreak` scripts the items name, broken in the hands, in a bag and on the ground: the
+  pieces it leaves (type, id, condition, blood, sharpness, head), where they are, the hands, the draws. The save's copy of a piece on the ground
+  follows what the script changes after the fall (`refresh_added`; a test in `menu_session.rs`).
+- Found on the way: the sound of an item that breaks in a bag did not play (`InventoryItem.getPlayer` looks through the bags, `getOwner` does not).
+- PLACEHOLDER: `IsoPlayer.isAttacking` is always false: the swing lives in the client's controller, which does not tell the session. So a weapon
+  broken by a hit drops its pieces at the player's feet, not at the zombie's, and none stays in the zombie (`getLastHitCharacter` is not ported).
+  The client's own fight breaks weapons on another path (`desktop_firearm.rs`, `player_inventory.rs`), which still runs no `OnBreak`.
+- NOT PORTED there: `Food.setAutoAge` of a type put on the ground, `getBloodLevel`/`setBloodLevel` of a bag.
+- The texture of a map style's stop is not compared (the probe has no renderer), nor `moveLayer`.
+- NOT PORTED. Items: a weapon's active light, `spentRoundChambered`, `checkJam`, `setAmmoPerShoot`, `getColor`/`setColor`, `setID`,
+  `getWeight`/`setWeight`, `getLootType`, the origin (`getOrigin*`), `setCondition(int, true)` of clothing, the drop sound of an animal's
+  body, `Radio.getPlayer`, `addPage` out of order. Map: what the layers draw (the map still draws image pyramids only), symbols, markers and
+  streets, `worldOriginX/Y`, `setBoundsFromWorld`/`FromData`, `getDataFileByIndex`, the renderer's options as objects.
+- PLACEHOLDER: `getExtraItems` gives Lua a copy (`getModData` did too; see "Survival with the clock"); the break sound and the description stay on the Lua value and are not saved.
+- Not looked at: `ItemVisual.getInventoryItem` (most calls of that name are on vehicle parts), `KeyRing` (the game never makes one),
+  `ClimateFloat` (administrator and debug panels). `DeviceData`: see "Radios and televisions that play".
+- `node tools/measure_lua_api.mjs`, before and after (functions the Lua calls, 4649): answered in some class 2113 -> 2292, in all 1394 -> 1490;
+  call sites 45852 -> 47151 of 56259. "Answered" counts names, not proven behaviour.
+
+## The saves and the Java functions of the Lua, merged (2026-12-24, 42.23, Windows)
+
+`feat/saves` (`f7fe45c1`) and `feat/lua-api` (`4c923a2f`) on `1635ada4`. On the merged code (`2a6c26ba`): every oracle case of the two branches and
+their neighbours is identical to the original, with two notes. `luabuild` differed because the original's answer changes between runs; the port's
+answer is the recorded one. `luagame` differed in the last digit of 9 lines in one run and was identical in the next. Tests of engine, scene and
+client pass, except the recorded hashes of `luagame` and `msstartup`, which hold a path of the main checkout; clippy ended without error. NOT RUN: the
+ignored tests, Linux.
+
+Afterwards, in the main checkout on `15d8bbe3`: the whole oracle suite, 231 cases: 227 identical, `fdlibm` differs (the known HotSpot difference), and 3 compare nothing
+in a normal run (`luaexpose` measures, `menucharacter` is a diagnostic, `corpsesave` needs `PZ_CORPSE_SAVE`);
+`luagame` differed in the last digit while another session ran the same case, and was identical alone. The Lua warnings are those of the real client (22 kinds). In the window, on
+copies of saves: a crate built and taken apart from the menu; an axe that breaks leaves its handle in the hand, its head and splinters on the ground; leaving
+and continuing (a save of version 253) brings back the player, the items, the broken axe and the hour. What was on the ground is lost, as said
+above. A save of version 249 (42.21) could be played but not written on leaving until "Leftovers of the map and the farm" below.
+
+## Survival with the clock: the body, sleep, weather, items on the ground, appliances (feat/player-body, 2026-12-24, 42.23, Windows)
+
+Two kinds of claims here. RUN: an oracle compared the port with the original on the commit named. NOT RUN: written from the Java, reread against it and
+compiled (`cargo check --workspace --all-targets`), never executed. By the user's decision of 2026-12-24 the tests of the later parts wait for
+one battery; until then nothing marked NOT RUN is known to behave as the original.
+
+### RUN
+
+- The body (`8e5c6def`, `40e54075`, `787fc020`): needs, moodles, `BodyDamage.Update`, nutrition, wet clothes, sweat, colds, sneezes, eating, drinking and
+  medicine. `playerday`: 24 scenes of a character with and without the traits that change the needs, over hours of game time,
+  369 lines identical on `787fc020`. On `40e54075`: `body` 738, `moodlesui` 7862, `playerneeds` 95, `luabody` 903, `luatreatment` 3757,
+  `luaitems` 8459, `gamesave` 2992, `luameal` 3787, `playerendurance` 98, `playerconsumption` 294, `playerdrink` 331, `zombieai` 37093, `zombieattack` 24608,
+  all identical. They have not run again on the commits after those.
+
+### NOT RUN
+
+| Part | Code | What will check it |
+|---|---|---|
+| sleep and rest from the game's menu: `SleepingEvent`, the bed types, time while asleep, nightmares, waking | `ai/sadistic_ai_director/sleeping_event.rs`, `lua/` | `sleepingevent`, `playersleep`; `menu_session the_player_sleeps_and_wakes_up` |
+| the needs survive leaving and continuing | | `player_resave` |
+| clouds, fog, snow, rain (`IsoWeatherFX`), `ImprovedFog`, splashes, the lightning's flash | `iso/weather/fx/`, client `weather_renderer.rs` | `weatherfx`; unit tests |
+| items on the ground drawn with their models (`ItemModelRenderer`) or icon | `core/skinnedmodel/model/item_model_renderer.rs`, client `ground_items.rs` | `itemmodel`; unit tests |
+| ageing, rotting, freezing, thawing, heating, cooking and burning of food (`Food.update`, `updateAge`) | `lua/appliances.rs` | `luafood` |
+| fridges, freezers, stoves, microwaves (`IsoStove`, the containers' temperature), plugs, the power cut while playing | `lua/appliances.rs`, `lua/object_power.rs` | `menu_session a_stove_heats_and_a_fridge_cools` (skips if the save has no kitchen near the player); no oracle |
+| generators (`IsoGenerator`): fuel, wear, what they power, their electricity for lights, switches and containers, saved with the chunk | `lua/generator.rs`, `iso/iso_chunk.rs` | `menu_session a_generator_powers_its_square_and_burns_fuel`; unit tests |
+
+```sh
+sh tools/oracle.sh sleepingevent; sh tools/oracle.sh playersleep; sh tools/oracle.sh weatherfx
+sh tools/oracle.sh itemmodel; sh tools/oracle.sh luafood; sh tools/oracle.sh newgamesave
+cargo test --release -p zomboid-engine --test menu_session --test player_resave
+cargo test --release -p zomboid-engine --lib && cargo test --release -p zomboid-scene && cargo test --release -p zomboid-client
+```
+
+The five new cases have no golden hash; their tests in `oracle_hashes.rs` are `#[ignore]` until the original has run.
+A chunk of a continued game with a generator or a switched stove is written by the same writer as before (`chunk_save_writer.rs`, class 22 is new): `chunkresave` must run again.
+
+### Left out, or not as the original
+
+- The body: `updateLOS` (darkness of the head's square, the jump scare, the return to speed 1); mud is always none; stress from sounds; the size of a room is its area; the own weight of a partly eaten food; the cough of a smoker; the drying of worn clothes by the air
+  (only a dryer dries what is not worn); `removeOnBroken` garments that get wet; filters of gas masks and air tanks; the words and animation of a sneeze; dirt; the wet
+  weight of clothes; beds of shelters; vehicles.
+- Sleep: zombies that break in, music, sitting on furniture, `save(false)`; zombies and sounds keep
+  their pace. The place of `SleepingEvent` and `IsoGenerator` in the exposed Lua table was added by hand: UNKNOWN whether the original's order is the same.
+- Weather: `FBORenderSnow`'s tile choice (`iso/fbo_render_chunk/fbo_render_snow.rs`) and `IsoPuddlesCompute.computePuddle` (`iso/iso_puddles_compute.rs`) are
+  ported with unit tests, without an oracle; both are drawn since (see "Snow on the ground" and "Puddles"). Still out: the sky box, moving water, flares; the flash does not brighten the daylight's strength. Fog rectangles, splashes and
+  the flash have no oracle.
+- Items on the ground: UNKNOWN: which side of a triangle is drawn, the depth of an icon. All are drawn in one pass before the player. No
+  `HighResDepthMultiplier`, weapon parts, highlight, ghost of the item being placed, `WorldItemAtlas`. The random look of a garment not seen yet is its first. An item that
+  rots where it lies changes its picture only when its chunk does. `itemmodel` leaves out clothing and fluid containers.
+- Food: no hatching eggs, compost, fluids' heat, cooking sounds or `isTainted`; food
+  that no script has looked at since the load is not processed; the list is walked every frame, not every ten ticks for `finishupdate`.
+- Appliances: car battery chargers, fuel pumps. Taps and the water cut were ported before this branch and did not change.
+- Generators: the order of `getItemsPowered` is the port's. Since
+  `feat/rest-survival`, NOT RUN: one that the map or its loot places becomes an `IsoGenerator` when the session reads its chunk (only these sprites of
+  `MapObjects.OnNewWithSprite`; the other `MapObjects` files still do not run, and `OnLoadWithSprite` neither); its noise reaches the zombies through the
+  vehicles' queue; the air of its building is toxic (kept by the session, sent to the body with the clock) and a gas mask or an SCBA protects
+  (`isProtectedFromToxic`, the filter drains). Since the second part of
+  `feat/rest-survival` `IsoBuilding.isToxic`/`setToxic` answer Lua and the noxious smell moodle goes to its highest level.
+- Washers, dryers and combinations (`lua/laundry.rs`), plumbing: the machines switch on, use water, wash blood and dirt, clean what has
+  `ItemAfterCleaning`, dry and turn what has `ItemWhenDry`, make their noise and stop after 90 minutes; `setUsesExternalWaterSource`
+  and `useFluid` for `ISPlumbItem`. Since the fire pass also the washer's `ClothingWasherLoaded` sound parameter, the blood of a washed bag and the loot window's rules of a running machine
+  (NOT RUN). Not ported: a combination's change of the container's button before the next look.
+- Alarm clocks (`appliances::update_alarm`): they ring, make their noise for zombies and wake the player, only those the player carries or
+  a script set. `building.forceAwake` wakes a player in one of the building's rooms (the original takes the whole rectangle).
+- Fire (`iso/iso_fire.rs`, `lua/fire.rs`): `IsoFireManager.StartFire`/`StartSmoke`/`explode`, the stack of 75, the stages, the spread, the burnt tiles of
+  `BurnWalls`, the save (class id 32), the lamp, fireplace and barbecue fuel, the worn generator, burnt food and metal in a microwave, the burning player
+  (`FireCheck`, `ReduceHealthWhenBurning`, `SetOnFire`), `square:haveFire`/`stopFire`, `OnNewFire`, `OnGridBurnt`. The flames, their
+  depth and their sounds came later (section "Fire and flies"). Not ported: corpses and zombies burning, sheet ropes and window sheets, the other squares of a
+  multi-square object, explosive items in a burning container, `perm` fires, the flame on the burning player. No oracle; not compared with the original.
+- Also since the fire pass (NOT RUN): the improvised gas mask's icon, the hearing of worn items for alarm clocks, `MapObjects.OnLoadWithSprite` and
+  `LoadGridsquare` for every chunk the session takes in (`lua/map_load.rs`; a chunk read again runs them again).
+- Zombie intruders in sleep: `SleepingEvent.zombiesInvasion` is never assigned in the original and `forceZombieEvent` only comes from the four-argument
+  `setPlayerFallAsleep`, which no vanilla Lua calls, so `spawnZombieIntruders` does not run in vanilla and is not ported.
+- Puddles: `IsoPuddles.update` in the session (wet ground, mud, size of the puddles), without the wind.
+
+RUN (port only, never compared with the original): `tests/survival_generator_script.lua` and `tests/survival_laundry_script.lua` through
+`pz-dump luaticks ROOT scratch save script`; the same text is meant for the original's window.
+- `InventoryItem.getModData` now gives Lua the same table as long as it holds it, and what Lua writes is saved with the item.
+
+## The windows of a game (2026-12-25, branch `feat/ui-windows`, 42.23)
+
+The original Lua runs; these are the Java classes behind it. **NÃO RODADO**: nothing here was compared with the original
+except `mapclipper` (below). The code and its tests compile on Windows
+(`cargo check --release --all-targets` of the engine, scene, client and web crates); no window was opened with it.
+
+| Window | Ported | Not ported |
+|---|---|---|
+| World map, minimap | map data, layers, visited areas, grid, markers, player, street names, symbols and notes (a stash map's own too), the street label | the editors (streets, debug layers), the player's 3D model (PLACEHOLDER: the square; the original draws it only with the `PlayerModel` map option, off by default and reachable only through the debug/admin options panel), sharing symbols, animal tracks |
+| Health, character | the panels, body parts, protection, clothing, skills | the debug cheats (`addHole`, `addBlood`, `setDirt`...), another player's health (network) |
+| HUD, tooltips, inventory menu | `item_menu.rs`, `item_tooltip.rs`, `window_items.rs`; vehicles' containers and seats (`vehicles/exposed.rs`); `getFreezerPosition` from the sprite; `doesVehicleDoorNeedOpening` | ammo per shot (PLACEHOLDER: `getAmmoPerShoot` stays 1, a burst spends one round) |
+| Item on the ground with the 3D cursor | `placement.rs`: offsets, extended placement, lines, circles; `Render3DItem`: the item of the cursor drawn with its model by the items-on-ground renderer (NOT seen in a window); `disableErosion` | the gizmos of `ISExtendedPlacementUI` |
+| Pause, load screen | `deleteSave`, `renameSavefile`, `manipulateSavefile`, `setSavefilePlayer1`, `loadCurrentGameBinFile` | `Core.ResetLua`, mods |
+| Death | `player_death.rs`: the events, what the hands drop, the music, `ISPostDeathUI`; `respawn.rs`: the new character of `ISPostDeathUI` in the same world (`setPlayerMouse(nil)`): the corpse with its inventory at the moment of death (the living model is no longer drawn), the new spawn's room and building explored, players.db row 1 replaced, the world scene made again at the new spawn | a second player; no reanimation; the fall, the hair and the blood of the corpse are compiled only (see "The player's death (2026-12-26)"). RAN in both windows before that on 2026-12-26 (see "The two windows side by side") |
+| Firearm radial | the menu; `firearm.rs`: jams, spent rounds, fire mode, `ReloadSpeed`; `setAimingDelay` reaches the scene's shot and `getAimingDelay` reads it back | `Hook.Attack` from the attack button: the scene's `desktop_firearm.rs` shoots, sounds and spends the round itself; `attackHook` called by a script works (`DoAttack`) |
+| Moving furniture | `moveables.rs`: pick up, place, rotate, scrap; radio devices; the info window's text; the generator (`generator.rs`) and tree constructors; a placed or removed object relights at once; a smashed window sounds; `removeBrokenGlass`/`setGlassRemoved`; `addFloor`'s roof check and the squares below; `haveRoofFull`; a mannequin item of an earlier session (read from the item's saved bytes, NOT RUN) | `IsoBrokenGlass.new` (no `media/lua` calls it), the feeding trough (animal troughs: no object kind, no save writer), entity components of placed furniture, the regions of `addFloor` (branch `integra/lua-saves`), squares made below it, `DesignationZoneAnimal`; a smashed window's alarm and zombie noise; UNKNOWN: whether a placed window reroutes the scene's collision (not measured) |
+
+`deleteSave` and the load screen's repairs only touch what is inside the profile's `Saves` folder; a link is removed, not followed
+(the original empties the folder a Windows junction names).
+
+RAN in the port only (`pz-dump luadoors`, no `pcall` error; NOT compared with the original): `tests/luamoveables_script.lua`,
+`tests/luabuilding_script.lua`. They take no golden hash until run in the original's window.
+
+Measured: `sh tools/oracle.sh mapclipper` on Windows, 16990 lines identical (offset and triangulation of `libPZClipper64`), on
+branch `feat/ui-map-clipper` before its last comment-only commits.
+
+```sh
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo test -q --release -p zomboid-engine
+cargo test -q --release -p zomboid-engine --test menu_session the_map_opens_and_a_dead_player_gets_the_death_screen
+cargo test -q --release -p zomboid-scene -p zomboid-client
+cargo clippy --release -p zomboid-engine -p zomboid-scene -p zomboid-client --all-targets -- -D warnings
+sh tools/oracle.sh worldmapview
+sh tools/oracle.sh mapstreets      # probe never compiled
+sh tools/oracle.sh mapsymbols      # probe never compiled, no golden yet
+sh tools/oracle.sh mapclipper
+sh tools/oracle.sh zonetriangles   # earcut changed under it
+sh tools/oracle.sh gamesave
+sh tools/oracle.sh inventory
+cargo run --release -p zomboid-client -- .. --mute   # M: map, H: health, Esc: pause
+```
+
+## Vehicles in the game (feat/vehicles, 2026-12-24, 42.23, Windows)
+
+Decision: the physics is the game's own `PZBullet64.dll`, not a port of Bullet. `native/bullet_bridge.rs` runs it in the game's own
+`jre64/bin/java.exe`, as `population_bridge.rs` runs `PZPopMan64.dll`: `tools/bullet_bridge` declares the native methods (our own source, no game
+code) and is built ahead. Why: the library is a changed Bullet (its own vehicle controller, chunk shapes, constraints) with no source, so a port could
+not be compared step by step. Everything the Java side does (forces, masses, wheels, speeds) is ported.
+
+- Measured with a probe of the bridge on this machine, before the Rust side existed: a car settles, drives to about 101 km/h and steers; 140 to 210 us a
+  frame. That is an experiment, not a comparison with the played game.
+- Known difference: `onVehicleConstraintImpulse` arrives after the frame's last sub-step, where the original breaks a tow inside the step.
+- A new chunk decides its cars as `IsoChunk.AddVehicles` does: zone, `VehicleType`, place, turn, script, skin, colour, key id. Until they are drawn
+  this changes nothing on the screen, but it takes the draws of the original from the chunk's generator.
+- `VehicleSpawner.checked` lists the cars of the chunks this run loaded, where the original keeps the ones of the loaded cell.
+
+In play (`crates/zomboid-engine/src/zombie/lua/vehicles/`, one file per part of `BaseVehicle`): vehicles of new chunks and of `vehicles.db`, their models
+with skin, rust, blood and lights; seats, doors, windows, locks, keys and hotwiring through the game's own Lua (radial and context menus); containers in
+the loot window; `CarController`, `EngineRPM`, tyres, brakes, battery, fuel, lights, horn, alarm, the dashboard; towing; repairs (`FixingManager`, in `lua/item_repair.rs` since the merge) and
+the mechanics window's Lua; `BaseVehicle.save` and the rows of `vehicles.db`. A vehicle collides with walls and vehicles (the library), objects, trees
+and fences (`object_hits.rs`), zombies and corpses (`pedestrians.rs`, `iso_zombie_vehicle.rs`); characters and zombies on foot go around it.
+
+None of it has been compared with the played game. Of its tests only `vehicle_drive` has run (2026-12-25, passes: the parked police car had stood in the
+driven car's way; 3 s of throttle give the 35 to 39 km/h that `CarController`'s forces predict, the original's own speed is UNKNOWN until
+`tests/vehicle_drive_script.lua` runs in its window); no client has run with it. Differences written on purpose:
+
+- A zombie's hit by a vehicle is applied in its next update. It falls as a ragdoll while the physics library runs (see "Ragdolls and hits").
+- Chain-link fences bend and collapse (`BentFences`, `lua/vehicles/fences_bent.rs`, 2026-12-25). Not ported: a player on foot under a collapsing
+  fence, `MapCollisionData.squareChanged`, `IsoRegions.squareChanged`. `vehicle_drive` bends a fence six squares long through
+  `BentFences:bendFence` and finds the sprites of `BentFences.lua`; no fence has been hit by a car in a run.
+- A new vehicle's key goes to the ignition, the glove box, a hiding container, a zombie on the square or the ground, as
+  `addKeyToWorld` says; a zombie's key is in its corpse (`itemsToSpawnAtDeath`). The zombies are the host's list (in its order),
+  none counts as a skeleton, and their corpses hold nothing else (`DoZombieInventory`'s clothes and loot are not ported). No key
+  has been looked for in a run.
+- The raised road ramps and the vehicles' meshes have their shapes in the physics (`core/physics/physics_meshes.rs`, `Bullet.initPhysicsMeshes`):
+  oracle `physicsmeshes`, OK, 180 lines identical (Windows). No car has driven up one in a run.
+- The way around a vehicle is a search over squares, not `PolygonalMap2`'s visibility graph. Zombies run `CollideWithObstacles` only near a vehicle.
+- Sounds (`sounds.rs`): the vehicle's own emitter, the loops of `VehicleSounds` and the hits on characters and bodies. The road material never tells of
+  snow or puddles. The dashboard radio turns on and off, keeps channel and volume, tells `ZomboidRadio` what is listened to, drains the
+  car battery with the engine off and stops without power (`vehicle_drive`); its programmes, text and static are written
+  and seen, not compared ("Radios and televisions that play"). The music gets `VehicleHitObject`, `VehicleCrash`, `VehicleHitCharacter`, `VehicleHorn` and
+  `AlarmNearby`, `VehicleFailsToStartWithZombiesTargeting` and `VehicleStartsWithZombiesTargeting` (the client's `updateLOS`
+  counts the near zombies after the player; not heard: nothing of it ran in a window).
+- Headlights and the lightbar light the world as well as the vehicle's model since 2026-12-25; nothing of it has run (next section).
+- An empty fuel pump may get its "out of gas" sign, and a pump powered by a generator fills; neither has run.
+- `VirtualVehicleManager` (2026-12-25, `host.rs`): a vehicle whose chunk goes with its engine running, alarm or siren on
+  goes on away from the player: parts, engine (fuel, its noise for zombies), alarm and the siren's noise; it comes back with
+  that state, and is written to `vehicles.db` when it goes quiet and on save. `vehicle_drive` unloads the flashing police car
+  and reloads it. Not ported: the sounds heard from it, its wheel on the world map, and the rows marked `inMeta` when a game
+  is loaded (they wait until their chunk is loaded).
+- Not ported, and what each needs: animals in trailers (the animal system); sky reflections; the shudder of a tree a car
+  touches (`BaseVehicle.damageObjects`; the drawing exists: "Hit trees and doors shake (2026-12-27)").
+- Part animations: in 42.23's scripts only `vehicle_car_modern_martin` and `vehicle_car_sports_ez` give their doors, hood and
+  trunk a clip (`anim = ..._closing`); the other vehicles' `anim` blocks of doors only name a sound and the character's clip.
+  `playPartAnim` keeps the clip, and the renderer does not skin vehicle models, so those two vehicles' parts do not move.
+- A car destroys the crops under it (`checkForIntersectingCrops`, `destroyThisObject`):
+  `vehicle_drive` sees `SFarmingSystem.destroyPlant` asked for. `IsoGridSquare.getModData` is not ported on this branch, so
+  `SFarmingSystem:plow` itself fails: no real furrow was trampled.
+- A save of version 249 (42.21) is read but its `vehicles.db` is not written.
+
+NOT RUN, everything below (`vehicle_resave` needs a save of 42.23 in `profile/Saves253/<mode>/<save>`; the zombie changes ask for `zombieai` again):
+
+```sh
+cargo test --release -p zomboid-engine --test vehicle_resave
+cargo test --release -p zomboid-engine --lib vehicle_save
+cargo test --release -p zomboid-engine --lib fixing
+cargo test --release -p zomboid-engine --lib iso_zombie_vehicle
+cargo test --release -p zomboid-engine --lib pedestrians
+cargo test --release -p zomboid-engine --lib collide_with_obstacles
+sh tools/oracle.sh zombieai; sh tools/oracle.sh zombiesense
+cargo test --release -p zomboid-engine --lib bullet_bridge
+cargo test --release -p zomboid-engine --lib vehicle_type
+cargo test --release -p zomboid-engine --lib quadrangles_intersection
+cargo test --release -p zomboid-engine --lib spawned_vehicle
+cargo test --release -p zomboid-engine --lib core::physics
+sh tools/oracle.sh vehicles; sh tools/oracle.sh vehload; sh tools/oracle.sh chunkloot
+```
+
+## The light of vehicles and flashlights (feat/vehicle-lights, 2026-12-25, 42.23, Windows)
+
+- `lighting_colour.rs`: the torch pass of `Lighting64.dll` (`0x180007c40`, `0x18000ad40`, `0x18000b180`, `0x180007a70`, `0x180009600`), read from the
+  disassembly of the 42.23 library (sha256 `1866188d...e773`). From the torch's tile it walks the player's level through open edges, up to the torch's
+  distance; it adds light to the squares the player can see, and puts entries with flag 2 in the lists of `getSquareLighting`.
+- `lighting_lights.rs`: `LightingJNI.checkLights`' torches (`check_torches`, `player_torches`) and the lamps that move (`MovingLights`).
+- `lua/vehicles/lights.rs`: `TorchInfo.set(VehiclePart)` for each light that is on, `BaseVehicle.updateWorldLights` / `removeWorldLights` with the four
+  lamps of the lightbar and the script's `leftCol` / `rightCol`.
+- The flashlight: `getActiveLightItems` (secondary hand, primary hand, attached items, four at most) of the session's player; not when dead, and in a
+  vehicle only while aiming. `calculateVisionCone` and `updatePlayer` now take their vehicle branch, so headlights keep the view 36 degrees wide.
+- Limits: `isLookingWhileInVehicle` is always false; `addTempLight` is not
+  ported; the look angle is the model's, without twist or head look; a placed lamp's id is not the original's (they start at 17, after the torches of
+  the players), so where the original's ids happen to meet, a square's list differs. Since `feat/rest-survival`, NOT RUN: a weapon's attached torch
+  (`HandWeapon.activeLight`) lights as its part's script says, `IsoPlayer.getTorchStrength` answers, and a fireplace saved as burning is a lamp.
+- UNKNOWN: the pass has only been read, never compared. The frame in which the library first uses a new torch is assumed to be that of `addLight`.
+
+NOT RUN, everything below:
+
+```sh
+sh tools/oracle.sh lightingtorch     # new: the torches of the original library against the port; writes the golden hash
+sh tools/oracle.sh lightingcolor; sh tools/oracle.sh lightingmemory; sh tools/oracle.sh modellights   # the pass they share
+cargo test --release -p zomboid-engine --test oracle_hashes lighting
+cargo test --release -p zomboid-engine --lib lighting_
+cargo test --release -p zomboid-engine --lib torch_strength
+cargo test --release -p zomboid-engine --test vehicle_drive    # now with headlights and a police car
+cargo test --release -p zomboid-scene
+```
+
+In the window, never looked at: a car's headlights at night, a police car's lightbar, a flashlight in the hand.
+
+## Edge loot, survival, windows and vehicles, merged (2026-12-25, 42.23, Windows)
+
+`feat/edge-loot` (`3725a1ea`), `feat/player-body` (`951e0823`), `feat/ui-windows` (`e6f316f4`) and `feat/vehicles` (`1fd225ed`) on `f148cf9d`.
+`feat/vehicle-lights` (`1c5f5a96`) joined later the same day. RUN on the merged code: `cargo check --release --workspace --all-targets`, without error. NOT RUN: every test, every oracle, clippy, the
+window, Linux. What the sections above call identical was so on the branch they name, not here.
+
+- `Fixing` and `FixingManager` had two ports. `lua/item_repair.rs` and the `scripting/objects/fixing.rs` of `feat/ui-windows` stay; the
+  mechanics window uses them too, and nothing has run it with them.
+- `exposed_table.rs` was merged by class name (446 exposed classes): do not regenerate it.
+- The save made while the game goes on (after sleep) writes the vehicles (`host.rs`, `save_in_game`), without ending their sounds.
+
+## Leftovers of the map and the farm (2026-12-25, 42.23, Windows)
+
+Ported: the hot save (`ChunkSaveWorker.HotsaveAncilliarySystems`: changed chunks, player, meta grid, time, world map, entities while the
+game runs); the writing of `isoregiondata` (`IsoRegions.squareChanged`, `IsoRegionWorker`, `DataChunk.save`) for what a script builds or takes
+away; the player of a save of version 249 is written back in the present version; the clothes of a mannequin as a container;
+`IsoObject.transmitModData`, `IsoGridSquare.getModData`/`hasModData`, `ColorInfo.equals`, `Clothing.getWetness`, `GameTime.getNightsSurvived`,
+`ClimateManager.getSeasonName`, `IsoWorld.getWeather`/`setWeather`.
+
+Captured from the original's window (42.23, a copy of one save, 2026-12-25), only the sha256 is kept:
+- `luafarming`: furrows, seeds, water and the ten-minute step (`tests/luafarming_script.lua`, with `ZombRand` replaced on both sides by one
+  fixed sequence, so the draws of the original's generator are not compared).
+- `isoregionwrite`: the 50 files of `isoregiondata` after one wall `carpentry_02_101` is built at 8030,11554,0; the scene test
+  `a_built_wall_writes_the_regions_the_original_writes` compares the port's files.
+
+RESULT (Windows): `sh tools/oracle.sh luafarming` printed `OK   luafarming: 145 lines identical to the captured answer`; `cargo test -p zomboid-scene --test
+continued_world` passed (4), with the 50 region files byte-identical. One save, one wall, one place: other maps and levels are UNKNOWN. The empty squares
+that `IsoChunk.loadInMainThread` makes at a chunk's edge are not in the port's chunks; the region files count them (`max_level`).
+
+Left out, or not as the original:
+- The region files wait for the save of the changed chunks; the original's worker thread writes them at once.
+- What the scene itself changes (a wall a zombie breaks) reaches no region file.
+- An unexplored container at the edge of the map that already holds an item gets no loot (`new_chunk_loot.rs`).
+- The mannequin's container has no test of its own.
+
+## Traps, fishing and foraging (feat/rest-activities, 2026-12-25, 42.23, Windows)
+
+Compared with the original's own window on 2026-12-26 (the same script as a mod on a copy of the same save, `tests/luatraps_script.lua`,
+`tests/luafishing_script.lua`, `tests/luaforaging_script.lua`; `ZombRand`/`ZombRandFloat` are replaced on both sides by one fixed sequence).
+No golden: each run differs in the clock (frames) and in the draws of the Java `Rand`.
+
+- Traps: 199 lines, identical but for `lastUpdate` (1.5e-4 h, the clock) and what two broken traps left on the ground with the fixed sequence's
+  position after it (`Base.Wire`, a second `Base.Nails`): a draw of the Java `Rand`, not checked further.
+- Fishing: 96 lines, identical but for the frame of the bite (625 against 624) and what follows from it in the 4th digit. Found by it and fixed:
+  `instanceItem("Base.WaterBottleEmpty")` made a full bottle (InventoryItemFactory empties the container of a type found without its `Empty`).
+- Foraging: the 78 lines captured (the original's file was cut there) agree in kinds, counts, sizes, times and experience; the squares of the finds
+  differ (drawn by the Java `Rand`) and with them `valid`; the vision's 7th factor is 0.9977 against 0.9978 (the light of the moment).
+
+Run on 2026-12-25 with `pz-dump luaticks`: the three scripts reach their end with no Lua error and no missing Java function. Traps: placing,
+bait, a catch, emptying, taking back, destroying, the menu, the noise makers. Fishing: rod, cast, bite, reeling, a fish in the inventory with its
+experience, net, chum. Foraging: 17 kinds of zone, finds, picking up, markers, the window. pz-dump has no camera, so the foraging script answers
+0 for `isoToScreenX/Y` there. Tests: 38 of the touched modules, `a_placed_trap_is_saved` (the trap and its bait reach `gos_trap.bin`) with two
+more of `menu_session`, 4 of `continued_world`; clippy `-D warnings` on engine and client. Not run: the whole battery, the reload of a placed
+trap from Lua (`IsoTrap` has its own round trip test), and each commit of the branch compiled by itself (only the tip was).
+
+What the three share: the zones of `IsoWorld.metaGrid` for Lua while the world runs (`lua/live_zones.rs`: `getZones`, `getZoneAt`,
+`registerZone`, `Zone.contains/intersects/pickRandomLocation`...). The session lends its meta grid to Lua for good and takes it back around
+its own uses.
+
+- Traps: `STrapSystem`/`CTrapSystem` over the global objects, as the farm: placing, bait, the ten-minute and the hourly step, the catch, checking,
+  taking away, the experience. The devices of `zombie.iso.objects.IsoTrap` (`lua/iso_trap.rs`): put, taken, timer, sensor (of the player), remote
+  control, noise, its save (class id 19).
+- Fishing: `FishSchoolManager` in the session (abundance, trash, chum, noise, daily seed), `IsoWaterGeometry`, the rod's states with the
+  character's `AiState::Fishing`, the bobber and the line drawn by the UI, net and chum, the experience.
+- Foraging: the search mode with the finds of a zone, spotting, picking up and `OnItemFound` (the experience); `IsoMarkers` and
+  `WorldMarkers.PlayerHomingPoint` (`lua/foraging.rs`); the search window. UI elements that follow the world are drawn now
+  (`ingame_host.rs`, `ui_elements`), which other windows with `setFollowGameWorld(true)` gain too.
+- The aim key is a state of its own (`CharacterInputComponent.isAnyAimKeyDown`), apart from "is aiming". `IsoGridSquare.isFree` keeps its
+  answer until `RecalcProperties` and `isNotBlocked` asks it. Each of the port's two copies of the world keeps its own answer.
+- A device with a model is drawn on the ground as its item, as `IsoTrap.render` does. Compiled, never looked at.
+- `ClimateManager.getSeason` gives the climate day's own season once there is one, else ErosionMain's; `GameTime.isDay` asks it too. CORRECTED:
+  the header of `exposed_sprites.rs` said that `ErosionMain.mainTimer` does not run in single player; `ingame_time.rs` runs it every ten
+  minutes and writes `erosion.ini`. Only the Lua method of that name is not ported (only the debug demo of erosion calls it).
+
+Blocked, with the reason:
+- Live animals: a trap's catch taken alive (`STrapGlobalObject:addAliveAnimal`), tracks (`IsoAnimalTrack`, `getAndFindNearestTracks`): the
+  session has no animals.
+- An explosion's hits on the player, the zombies and the animals are in `lua/trap_hits.rs` (see "Ragdolls and hits").
+- `getLightLevel` and `getDarkMulti` are PLACEHOLDER 1: the dark does not hide a find.
+- The search mode's blur, grey and dark ring are kept as values and not drawn by the client.
+- The finds' pictures are drawn over the world, without a depth test: PLACEHOLDER. An item's model does not fade with the distance.
+- The rings of a shoal on the water (`FishSchoolManager.generateSplashes`), a splash's drawing, the controller's fishing (`isJoypadRTPressed`,
+  `getJoypadAimingAxisX`), multiplayer (`sendForage*`, `transmitBigWaterSplash`).
+- Zones registered in play (`ForageZone`, `Fishing`) are not written to `map_zone.bin`; the finds of a zone are in the global mod data, and
+  the zone is registered again when the player searches there.
+
+To run, once each, against the original's window (a mod with the script's text and `emit` as in `tools/oracle.d/2241-luafarming.sh`): the three
+scripts. Never looked at in the port's window: the rod, the bobber, the finds on the ground, the arrow, the search window.
+
+## Ragdolls and hits (feat/physics, 2026-12-25, 42.23, Windows)
+
+The bodies are the game's own `PZBullet64.dll` behind `tools/bullet_bridge`; the Java side is ported: `RagdollController`, `RagdollStateData`,
+`RagdollBuilder`, `RagdollScript`, `PhysicsHitReactionScript`, the ragdoll parts of `AnimationPlayer`, `AdvancedAnimator` and `IsoGameCharacter`
+(`core/physics/ragdoll_*.rs`, `characters/iso_zombie_ragdoll.rs`). Without the library (not started yet, or failed) every fall is the animated one.
+
+- When the original uses one, measured by `ZombieAiProbe`: a death by a bullet or an explosion, a vehicle's hit, a fall. Never for fists, a bat or
+  an axe (an animated fall), nor for a bullet that does not kill (a reaction with an impulse on the body part). The player never has one: only
+  `media/AnimSets/zombie` has ragdoll nodes.
+- `sh tools/oracle.sh ragdoll`: 10 scenarios, 6064 lines identical. Drawn zombies with the library around them, shot in the chest, the head and a leg, beaten, and hit
+  by the explosion of a pipe bomb; per tick the controller and the bits of every bone, up to the corpse. A scenario ends at the corpse: the game
+  ticks no zombie that left one.
+- A `BallisticsTarget` changes the library's later answers: the case is identical only when the port adds, places and removes it in the original's
+  ticks, with `getAngle` (`getRenderedAngle` is 90 degrees more: the port's aim had its targets turned until this was found).
+- `sh tools/oracle.sh luablast`: the player's wounds of 60 pipe bombs, identical.
+- In the port's window (`screenshots/ragdoll_janela.png`, not committed): a pipe bomb beside a zombie throws it, it falls and stays as a corpse in
+  the pose it stopped in. Never put side by side with the original's window.
+- `RagdollController` is pooled and `reset` forgets four fields (head, pelvis, wanted position, contact with a vehicle): the next zombie begins with
+  the last one's. Ported (`ReleasedController`).
+- The weight of a car is drawn, not fixed: five new `Base.CarNormal` of the original's window weigh 1112, 1115, 1135, 1119 and 1117. The script's 800,
+  302.7 to 312.7 of parts (tank 11, 13 or 15; suspension 2 or 3 a wheel) and 4.7 to 22.7 of things in the seats, the boot and the glove box. The
+  port's 1109 and 1111 are the same sums without the things (`addVehicle` in a test has no loot): 800 + 308.7 and 800 + 310.7.
+- `sh tools/oracle.sh carhit`: 6 scenarios, 5510 lines identical. A zombie a car meets: slow, fast, sideways, from behind, driven over, drawn and
+  not. The car stands in with no body in the library, so its push on the ragdoll's bones is NOT COMPARED.
+- `sh tools/oracle.sh bullet`: a bullet in a zombie: `CombatManager.processHit` (called twice a bullet, by the attack and by
+  `IsoZombie.hitConsequences`), under the reticle and not, critical and not. 6 scenarios, 2341 lines identical.
+- `sh tools/oracle.sh zombiefall`: falls of 1 to 5 floors and the zombie that pretends to be dead, drawn and not. 9 scenarios, 7657 lines identical.
+  One that pretends to be dead is always visible (`IsoZombie.updateAlpha`), so its animation runs every frame; the others out of sight run
+  every fifth.
+- Shots at another floor and the order of the targets (`filterTargetsByZ`, `RangeTargetComparator`, `isHittableBallisticsTarget`) are ported in
+  `desktop_firearm.rs` with unit tests; NOT COMPARED with the original's window.
+- The player in a blast: the reaction (`HitReactionPvp`), holes in the clothes, armour sound, blood on the floor. `luablast` compares the wounds; the
+  animation and the clothes are NOT COMPARED.
+- NOT COMPARED with the original: the smoke on zombies, the aim's `BallisticsController` (`core/physics/ballistics.rs`), `isUnderVehicle`.
+- NOT PORTED: animals in a blast (this branch has no live animals); the fake zombie that stands for the thrower of a device read from a save (the
+  player stands for it); a hat that falls from a zombie hit (`helmetFall`); the driver's kill count and the long blade of a driver.
+- NOT PORTED, the fake-dead zombie beyond a landing and the dump's `fake=`: the corpse that wakes (`IsoDeadBody.updateFakeDead`,
+  `DisableFakeDead` 2), the flags of a saved zombie (`IsoZombie.load`), hordes and stories that place them (`createHorde2`, `RVSCrashHorde`,
+  `VirtualZombieManager`, `ZombieGroupManager`), and what aiming and pushing ask of one (`CombatManager` 1731, 1858, 1996, `IsoPlayer` 5787).
+- Doors, hoods and trunks: the original animates none on the vehicles the game places. Only `ModernCar_Martin` and `SportsCar_ez`, which no
+  script or Lua of the game places, have parts that are not `static` with `*_closing` clips. The port keeps the clip's name (`play_part_anim`) and
+  does not draw it.
+
+## Live animals (branch `feat/animals`, 2026-12-25, merged 2026-12-26, 42.23, Windows)
+
+MEASURED: `luaanimals`, 2463 lines identical: every type and breed made by `new IsoAnimal` (genes, disorders, size, stress, looks, the bytes of
+`IsoAnimal.save`), ages, hours away (`updateStatsAway`), milk, wool, hunger, health, the texts of the animal window. The probe runs in UTC with
+the calendar's seconds at 0 (`GameTime.calendar_millis` is in UTC, the original's in the computer's zone). Its first run found that every living
+character's bare hands take two draws (`IsoLivingCharacter`: the outfit seed and the id of the item), missing here.
+LOOKED AT in both windows (2026-12-26, `addAnimal` of a cow, a ewe, a hen and a sow in the yard, about 40 s): the cow and the hen are drawn with the
+same model, skin and place. The original does not draw an animal the player does not see (`IsoGameCharacter.updateSeenVisibility`); the port draws
+it, and zombies too. `IsoAnimal.die` and `getCurrentStateName` are missing in Lua.
+NOT MEASURED: behaviour, walking, hutches, trailers, corpses.
+
+Written, from the decompiled Java:
+
+- Data: `IsoAnimal` with its state, load and save, `AnimalData`, `AnimalGene`, `AnimalAllele` (`characters/animals/`).
+- Far from the player: virtual animals, `AnimalCell` / `AnimalChunk` / `AnimalPopulationManager`, migration along the animal zones, `AnimalTracks`.
+- Alive (`characters/animals/live/`): the action states, `BaseAnimalBehavior`, walking, fleeing, attacking, eating, drinking, sleeping,
+  mating, eggs, milk, wool, growth, death.
+- What people keep them in: designation zones, hutches, troughs, hooks, trailers, `AnimalInventoryItem`, the animal part of `IsoDeadBody`.
+- Lua (`lua/animals/`): every Java method the animal, trap, foraging and vehicle Lua calls by name; `STrapGlobalObject:addAliveAnimal`,
+  the tracks of foraging.
+- Drawing (`lua/animals/draw.rs`, `zomboid-client/src/desktop_animals.rs`): model, skin, size and pose of animals and their corpses with
+  the characters' renderer.
+
+Not as the original, or left out:
+
+- One player: "people" are player 0. The animator draws from a generator of its own, and all the animals share another one that is seeded
+  from `RandStandard`, so their draws are not the original's draws in a running world (the oracle seeds it).
+- Walking: `slideAwayFromVehicles`, tall fences and footstep events are not there; a closed door stops an animal; an animal's blow leaves a
+  fence standing.
+- An animal's hit on the player: the damage is, the hole in the clothes, the knock-down and the hit reaction are not.
+- Nobody sets the player's `callOut`, so a shout does not call them. PLACEHOLDER: `addBlood`, `setAttachedItem`, `getAttachmentWorldPos`,
+  `setDoRender`; `playBreedSound` answers 0.
+- Corpses: `reanimateAnimal`, flies' sound and object ids are absent; only those near the player rot, once a game minute.
+- Eggs in a hutch do not age by themselves; hutches of world versions below 212 are not read.
+- Drawing: no blood or dirt, shadow, rope, corpse atlas or fading of what the player does not see; an animal shows up once a loader thread has
+  read its model, one at a time.
+
+## The two windows side by side (2026-12-26, 42.23, Windows, zoom 1:1, the kitchen of the Rosewood save at (8036, 11561, 0))
+
+The same staged script in both windows (world, items on the ground, 3D placement cursor, 23:30, torch), one shot of each. Looked at, not hashed.
+
+- Fixed from it: the roofs of the houses below had no ambient; a floor's light is a gradient over a diamond, not over its rectangle; the diagonal of
+  a quad is the one of `buildDrawBuffer`; attached sprites on walls (cracks, grime) take the parent's depth map first with `WallShaperWhole`, and
+  their own first on a north-west corner (`IsoSprite.renderCurrentAnim_FBORender`); a north-west wall is two halves; a ghost tile
+  (`RenderGhostTileColor`) blends `GL_ONE, GL_ONE_MINUS_SRC_ALPHA`, so its own colour is not dimmed by its alpha.
+- Fixed from it, a crash: the zombies' copy of the sprite list was refreshed only when a NAMED sprite was added; an unnamed one (`create_sprite`)
+  streamed in after 15 to 20 s ended the program (`index out of bounds` in `IsoSpriteManager::sprite`).
+- UNKNOWN: a crack is darker in the original, as if its alpha multiplied its colour a second time (0.48 -> 0.41, 0.63 -> 0.55, 0.83 -> 0.76 measured
+  on `walls_house_clapboard_01_MIRRORED_4`); no code path was found that does it.
+- Differs, not explained: the wall behind the kitchen at (8034, 11557, 0) is lit in the original and black in the port; one wall vertex at
+  (8037, 11559); the bars of the windows are softer in the original.
+- The 3D placement cursor (an axe, the mouse at (750, 350)): the white diamond, the axe, its place and turn are the same. The Lua global
+  `getSquare` was missing (114 uses in the game's Lua), so the axe was not drawn before.
+- The picture was taken 5 s after each stage began: with other programs running it can fall into the next stage (it did once).
+- Death (`ReduceGeneralHealth(200)`), fixed from it: the player's corpse was not drawn (a survivor's skin has no name of its own, only an index into
+  `PopTemplateManager.femaleSkins` / `maleSkins`); the dead moodle was missing (`IsoPlayer.OnDeath` updates the moodles once more); the texts and
+  `getHoursSurvived` gave the world's age instead of `IsoPlayer.hoursSurvived`.
+- Death, not as the original: the corpse has no hair and no blood, there is no blood on the floor, it lies in another direction (no fall, no ragdoll),
+  the camera ends about 24 px away, and the counter near the body does not turn transparent.
+- Death, saved (port only, `target/compare/die.sh`, 3 runs in a row): the row of `players.db` gets `isDead` = 1; Continue then opens the spawn screen and
+  the new character starts in the same world, dressed, in the dead one's row; loaded again it has the same 7 items. Before, the row kept the player
+  alive, `OnInitWorld` ran for new worlds only, and a dictionary numbered by another version made the first save fail, which lost the clothes.
+
+## The full battery of 2026-12-26 (42.23, Windows)
+
+- `cargo clippy --workspace --all-targets -- -D warnings`: nothing. Tests, 1002 in the last full run: all pass (two of `menu_session` only after a fix, rerun by themselves) but `luagame` and `msstartup` of `oracle_hashes`, whose
+  text holds the repo's path (they pass in the main folder only).
+- Oracle, 255 cases: every case with a hash is identical but `fdlibm` (last digit of some functions), `luagame` (path), `mapstreets` (last digit) and
+  `luabuild` (two runs of the original differ too).
+  Not compared: `luaexpose` (measures only), `menucharacter` (diagnostic), `corpsesave` (needs `PZ_CORPSE_SAVE`).
+- Ignored tests with `PZ_ROOT` and `DEADOXIDE_GAME_ROOT`: scene 26 of 33, client 34 of 46, engine 48 of 52, content 1 of 4; the failures miss an
+  old save, a probe's file or a variable. `population_soak` was not run.
+- NOT LOOKED AT in a window: ragdolls (`addZombiesInOutfit` is exposed to Lua since 2026-12-26 for standing zombies only, compiled only, NOT RUN).
+- Fixed from it: `getDropSound` of a plain item; `customName` of the items in saved vehicles; zones of version 253; `Base.WaterBottleEmpty`.
+
+## Farm plants outside the drawn chunks (2026-12-26, 42.23, Windows)
+
+Seen in a player's log of a new game in Rosewood: 68 times `a script's change of the world, SetObject ...: chunk not resident`. The session's Lua
+holds more chunks around the player than the scene (radius 4), and `MapObjects` names the plants of all of them; the change of a chunk the scene
+had not loaded was dropped, so the plant kept the map's picture and name when the player got there. Now it waits (`waiting_changes`) and is made
+when the chunk comes in. In the original both are one `IsoWorld`.
+
+- Measured on a copy of that save, continued for 15 s in the window: 32 such errors before, 0 after. Test: `a_change_of_a_far_object_waits_for_its_chunk`.
+- NOT LOOKED AT: the plants themselves in the window. Only changes of an object wait; one added or removed that far away is still an error in the log.
+- `not ported:` lines for members another part of the port does (animals' population, vehicle physics, sounds, items to process, chunk making) are gone.
+
+## What the player does not see (2026-12-26, 42.23, Windows)
+
+- Zombies and animals fade in and out with the player's sight: `IsoGameCharacter.updateSeenVisibility` and `TestIfSeen`, the target alphas of
+  `IsoPlayer.updateLOS`, `IsoObject.updateAlpha` (`desktop_sight.rs`, once per drawn frame, over the square lights). Below 0.03 a zombie also takes the
+  original's skipped animation frames.
+- Trees between the camera and the player are seen through: see "Trees in front of the character". Zoomed out, the leaves' outline is a cloud of small
+  black dots, in the original too.
+- Looked at in both windows, same save, same place (`target/compare/sight.sh`): with the back turned the sheep 7 squares away goes and the one 3
+  squares away stays; the tree by the fence looks the same. The original's own numbers with four zombies there: alpha 0 at 5, 7 and 9 squares behind the
+  player, 1 at 3 squares. Zombies NOT seen in the port's window: its Lua had no `addZombiesInOutfit` with six arguments (added on 2026-12-26: standing zombies, 6 and 13 to 18 arguments,
+  the returned zombies have no methods; also `die` and `getCurrentStateName` of animals; compiled only, NOT RUN).
+- NOT PORTED: the head square of a zombie in a window (`canSeeHeadSquare`); an animal on the player's rope (always shown); hearing under a helmet.
+- The zombies that break in while the player sleeps never come in the original either: `SleepingEvent.zombiesInvasion` starts false and nothing in the
+  jar or in `media/lua` sets it (searched 2026-12-26, class file included); `forceZombieEvent` is false in both `setPlayerFallAsleep` calls of the game's Lua.
+
+## Felling trees (2026-12-26, 42.23, Windows)
+
+COMPILED ONLY, NOT RUN: no test, no oracle, no game.
+
+- `lua/trees.rs`: `IsoTree.WeaponHit` and `WeaponHitEffects` for `ISChopTreeAction.lua`: the tree's health in its saved state, the weapon's tree damage with
+  the `Axeman` trait and the skill, the wear, the tired arms, the sound, the event `OnWeaponHitTree` (its experience comes from `XpUpdate.lua`).
+- `toppleTree` was there for vehicles; the axe now uses it too: logs, branches, twigs, the fall's sound, the stump of a giant tree (vehicles now leave it as well).
+- NOT PORTED: a swing at a tree outside the action (`CombatManager.processTreeHit`), the outline of the trees around the cursor, the muscle strain of a firearm.
+- TO TEST: blows needed per axe and tree size against the original; logs and stump left; the experience and the axe's wear for one tree; a chopped tree
+  stays gone after save and load; the moodle that stops the action.
+## Workbenches (2026-12-26, 42.23, Windows)
+
+COMPILED ONLY, NOT RUN: no test, no oracle, no window.
+
+- `entity/game_entity_factory.rs`: a new chunk's objects whose sprite has `EntityScriptName` get their components, as `GameEntityFactory.createEntity`
+  makes them, in the bytes `Component.save` writes (`SpriteConfig`, `UiConfig`, `CraftBench`, `CraftRecipeComponent`, `ContextMenuConfig`,
+  `CraftBenchSounds`, `EntityScriptInfo`). The session's Lua reads them from there.
+- `lua/crafting/entity.rs`: those components as Lua values; `GameEntity` methods of a map object (`getComponent`, `getEntityScript`, `getSpriteConfig`,
+  `getMasterObject`, `setUsingPlayer`, ...); `CraftBench.getRecipes`; `GameEntityFactory.CreateIsoEntityFromCellLoading` and `TransferComponents`
+  (moved furniture). `lua/crafting/skin.rs`: `XuiSkin.EntityUiStyle` and `ComponentUiStyle`. `logic.rs`: `craftBench` and the test of the workstation
+  a recipe asks for.
+- CORRECTED (2026-12-27): `SpriteConfig.save` writes two marks before the script's number; the first version wrote and read one, so a bench saved by the
+  original could not be read, nor one of the port by the original.
+- NOT PORTED: every other entity with a `CraftLogic` (furnaces, the masher: no components, one line in the log for each script);
+  the entity of a `CustomItem` sprite; moving a fluid container with `TransferComponents`.
+- A chunk already in a save keeps what the save has: benches of a world made by an earlier build of the port have no components.
+- TO TEST: right click on a workbench in a NEW world opens its window; a recipe that needs the bench is made at it and refused away from it; the window
+  closes over 4 squares away; a two-square bench opens from either half; a bench picked up and put down still works; save, load, open again; a
+  neighbouring window or door still opens (`is_map_entity` in `saved_static`).
+
+## Drying racks (2026-12-27, 42.23, Windows)
+
+COMPILED ONLY, NOT RUN: no test, no oracle, no window. Leather and herb racks.
+
+- A new rack gets `Resources`, `DryingCraftLogic` and `SpriteOverlayConfig` with its other components, in the bytes `Component.save` writes
+  (`entity/components/component_save.rs`), and is read back from them.
+- `lua/crafting/drying.rs`: `CraftLogic` and `DryingCraftLogic` on every tick (start, stop, several crafts at once, how fast each dries by sun, rain, snow
+  and roof, the end, the items left in the slots), with `resources.rs` for the slots and `data/automation.rs` for the recipe that takes from and gives to them.
+- `craft_logic_ui.rs`: `CraftLogicUILogic`, everything the rack's window asks. `sprite_overlay.rs`: the skins and herbs seen on the rack.
+- Every method name of these classes found in the Lua of the entity windows has its code (a search of names, not a run); the rest of their public methods (`sendStartRequest`, fluid and energy slots) fail
+  with one line in the log.
+- DIFFERENT: a rack whose chunk has left the loaded area stops until the chunk is back (the original keeps it drying, `MetaEntity`); the seconds of a craft
+  under way are saved once in 100 ticks.
+- TO TEST, in a NEW world or with a rack built there: the window opens; a wet skin goes in, starts, dries and comes out as in the original in the same time;
+  the same in rain and under a roof; stop half way gives the item back; what is seen on the rack; save and load half way; the rack taken down with items
+  in it leaves them on the ground; a save of the original with a drying rack, and one of the port opened by the original.
+
+## The player's death (2026-12-26, 42.23, Windows)
+
+COMPILED ONLY, NOT RUN: no test, no oracle, no window. Meant to close the first differences listed under "Death, not as the original".
+
+- The corpse is made in the first step the player lies on the ground (`PlayerOnGroundState` -> `die` -> `becomeCorpse`), not at the moment of death: the
+  living model plays its fall first. A player in a vehicle, or whose simulation stopped, is a corpse at once. The events of `OnDeath` and `DeathAlone`
+  (`playDeadSound`, not for a drag down nor a deadly fall) stay at the moment of death.
+- The corpse takes `angle`, `fallOnFront` and `killedByFall` of the simulated player, and the blood, dirt and holes of its `HumanVisual`.
+- A person's corpse is drawn with its hair and beard, with the hair its hat leaves (`PopTemplateManager.addHairStyle`). A zombie's: "The hair of zombies (2026-12-27)".
+- NOT PORTED: leaving the vehicle at death (`getVehicle().exit`); the zombie voice prefix of the dead descriptor; `OnContainerUpdate` and
+  `OnDeadBodySpawn`; the zombies within 2 squares that go to eat the body; the floor blood of a death by a weapon.
+- TO TEST: die standing (hunger, zombies, a fall from a floor), the body lies as the last frame of the fall and in the same place; die in a car; the hair,
+  beard and blood of the body; one cry only; the loot of the body; the spawn screen after it; the camera's end against the original's.
+
+## The hair of zombies (2026-12-27, 42.23, Windows)
+
+COMPILED ONLY, NOT RUN: no test, no oracle, no game.
+
+- Zombies, alive or dead, are drawn with the hair and beard their outfit already drew (`PopTemplateManager.populateCharacterModelSlot`, `addHeadHair`): the
+  style their hat leaves, no beard under a mask that hides it, none under a garment over the head, none on a skeleton. Before, every zombie was bald.
+- Hair models and textures come from the caches of the garments, so a crowd does not read them again for each zombie.
+- TO TEST: hair, beard and colour of living zombies and of the same zombies dead; hats, masks and hoods; a corpse of a save of the original;
+  the time to prepare a zombie and the frame time of a crowd (up to two more models each), NOT MEASURED.
+
+## Plants in the wind (2026-12-26, 42.23, Windows)
+
+COMPILED ONLY, NOT RUN: no test, no oracle, no window. The shader was parsed and validated by naga 30.0.1 outside the game, nothing more.
+
+- Only with the game's option "wind sprite effects" on (`doWindSpriteEffects`, off by default, as in the original). Off, nothing changes in the picture.
+- `ObjectRenderEffects.updateStatic` runs once per frame of the unpaused world, with the wind of the live climate; its 90 shared effects go to the GPU as
+  one table of 2880 bytes. The vertex shader moves the corners (`Texture.render(ObjectRenderEffects, ..)`, `FBORenderTrees.renderTexture`), so no chunk is
+  built again for the wind. A plant that moves is drawn every frame instead of into its chunk's texture, as in the original
+  (`isObjectRenderLayer_Translucent`); that costs draws where there is much grass, NOT MEASURED.
+- A plant against a building's wall stands still (`checkMoveWithWind`).
+- DIFFERENT: which of the 15 effects of its type a plant follows comes from its place; the original hands them out in loading order.
+- NOT PORTED: a bush that rustles when something passes (`setRenderEffect`), the outline of a moving plant,
+  the old renderer without chunk textures.
+- TO TEST: the option on and off during the game (every chunk is classified again); trees, bushes and grass with little and much wind; giant trees cut near
+  the player; trees at the border of the screen do not vanish; frame time with the option on in a forest at the farthest zoom, against the original.
+
+## Hit trees and doors shake (2026-12-27, 42.23, Windows)
+
+COMPILED ONLY, NOT RUN: no test, no oracle, no game. The shader was parsed and validated by naga outside the game.
+
+- `IsoObject.setRenderEffect(type, true)`: a tree the axe hits (`Hit_Tree_Shudder`, `IsoTree.WeaponHitEffects`), a door or a barricade a zombie thumps
+  (`Hit_Door`, with the game's option for it on). The class `ObjectRenderEffects` was ported before; now its effects of single objects are drawn.
+- The hit object leaves its chunk's picture while it shakes, as in the original: its chunk is built again when the effect starts and when it ends. The
+  corners move through the table of the wind, now 8160 bytes, written only with the wind option on or while something shakes.
+- DIFFERENT: at most 165 objects shake at once. The renderer draws its own random numbers, not those of the simulation.
+- NOT PORTED: the shudder of a tree a car touches (`BaseVehicle.damageObjects`), of a window, of a door the player hits, the other parts of a double or
+  garage door.
+- TO TEST: chop a tree with the wind option on and off, and look at it after the last blow; a zombie at a door and at a barricade; a door or tree that is
+  destroyed while it shakes; the option off; frame time with several zombies at the doors of a house.
+
+## Experience and levels (2026-12-26, 42.23, Windows)
+
+COMPILED ONLY, NOT RUN: no test, no oracle, no game.
+
+- The event `OnPlayerMove` runs every frame the player moves, so `XpUpdate.lua` gives its experience: Fitness and Sprinting for running, Nimble for walking
+  while aiming, Strength for carrying more than half the limit. With it `isRandXp`, `IsRunning` and `getInventoryWeight` for the Lua.
+- Walking by hand ends the fast forward, and an exhausted player (endurance under 0.25) at rest gains Fitness now and then (`IsoPlayer.updateInternal1`).
+- A zombie that does not notice the sneaking player gives Sneak and Lightfoot (`IsoZombie.spotted`): the draws were made before, the experience was dropped.
+- A blow, a shove or a stomp that leaves the zombie alive gives 2 of Strength (`IsoGameCharacter.hitConsequences`).
+- `getPerkInfo`, `LoseLevel` and `LevelPerk` for the Lua: laziness now takes levels of Strength and Fitness.
+- Experience gained in the world scene (fight, reload, sneaking) now runs the events `AddXP` and `LevelPerk` in the session, with the text and the sound of a
+  new level: the traits that follow Strength and Fitness (Strong, Athletic...), the recipes a level teaches, the timers of laziness.
+- An item on the belt or the back counts its own weight (`getHotbarEquippedWeight`); before, the inventory's weight was an error with one.
+- DIFFERENT: the event `OnWeaponHitXp` does not run, since the world scene gives that experience itself (a mod that listens to it hears nothing, and the
+  favourite weapon is not counted). `isCurrentActionPathfinding` is the path alone.
+- NOT PORTED: the experience of driving and of live animals was not reviewed.
+- TO TEST: gain by running, aiming and carrying, against the original in the same time; a level gained in a fight (text, sound, trait once and not twice);
+  sneaking near zombies; two idle weeks take strength; fast forward stops on walking but not on a walk an action started; frame time while walking with a
+  full inventory (its weight is summed every frame, as in the original).
+
+## Radios and televisions that play (branch `feat/radio`, 2026-12-26, 42.23): SEEN IN THE PORT'S WINDOW, DEVICES NOT COMPARED
+
+Read against the decompiled Java and compiled (Windows: `cargo check --release --all-targets` and `cargo clippy --release --workspace --all-targets
+-- -D warnings`, no finding). No oracle compares the devices themselves and the original's window was not put beside the port's, so nothing here is a claim that they behave like the original.
+
+Written:
+
+- `radio/zomboid_radio.rs`: `update` in steps (one channel is sent before the next one is asked), `SendTransmission`'s weather interference,
+  `doDeviceRangeDistortion`, `GetDistance`.
+- `lua/vehicles/device.rs`: `DeviceData`, `DevicePresets` and `PresetEntry` for items, furniture and vehicles: power, battery, channel, volume,
+  headphones, presets, static, recorded media (tapes and discs), the sounds and the noise that zombies hear.
+- `lua/radio_devices.rs`: `RegisterDevice`, `DistributeTransmission`, the player's speech on a two-way radio, `IsoWaveSignal`, `IsoRadio` and
+  `IsoTelevision` (`init`, `update`, screen, light, `isFacing`), the text of `VehiclePart` and `Radio`, `radioEquipedCheck`, and the media of an item
+  (`setRecordedMediaIndex`...).
+- `chat/chat_element.rs`: how far and how scrambled the player reads a device's line.
+- CORRECTED on the way, by reading: a new map radio is on with `Next(100) <= 35` (it was `Next(101)`), draws its presets again and loses battery for the
+  time passed; picking up a television was refused by `RemoveTileObject`.
+
+NOT PORTED: voice chat, `getPresetsLua`, `setMediaType`, the chat window's radio messages, the story sounds, `SendTransmission` of a `ChatMessage`, the
+vehicle or corpse a radio item lies in as the source of its sound.
+
+Known differences (`shortcut:` in the code): an item's presets are drawn when it is first asked for (PLACEHOLDER); a radio nobody holds forgets its static
+and last signal; two radios on in the hotbar are taken in the order attached; a vehicle's radio registers with its first update; a battery that only
+drains does not reach the world scene, so a save can hold it a little fuller; each new map radio or television remakes the scene's picture once as
+its chunk loads (watch the frame time when driving through a town).
+
+Run on 2026-12-26 (Windows):
+
+- Unit tests of the engine: 490 pass, with the new ones of `chat_element` (1), `vehicles::device` (3) and `radio_devices` (2). `vehicle_drive` (the
+  dashboard radio on, its volume and channel, off with a flat battery), `vehicle_resave` and `menu_session` (19) pass.
+- `oracle_hashes`: 196 pass, 3 fail: `luagame` and `msstartup` (the repo's path is in their text) and `newgamesave`, which lacked the files its probe
+  writes; its oracle case, run after, is identical.
+- Oracle, identical: `radio` (75915 lines), `radioinit` (6856), `chatinit` (70), `gametimeupdate` (16000), `chunksave` (122723), `chunkload` (164985),
+  `newgamesave` (35), `luamoveables` (42, against the captured answer). They cover what was there before the devices: nothing got worse, not that the devices are right.
+
+Seen in the port's window on 2026-12-26 (muted, 1280x720, a copy of the Rosewood save, 21:30, the kitchen at (8036, 11561, 0); a television and a radio
+placed by a script, a walkie-talkie in the hand): the programmes run on the map's televisions, each on its channel; the lines of a television, of a radio
+and of the walkie-talkie; a tape; the test picture, the pictures of a programme, the dark screen; the light on the wall; the window of the device.
+
+- Fixed from it: a television lost its lines and began with static at each new picture. The picture made the scene write the chunk's file, the session
+  read the chunk again and made its devices anew. The picture writes no file now, and the devices of a chunk that is read again go on as they were.
+- Fixed from it: the screen stayed dark, the scene did not load the picture of a sprite no chunk had had (`continued_world`,
+  `a_television_shows_its_picture_and_writes_nothing`). The picture of a television further away than the scene's window waits for its chunk.
+- Fixed from it: `UIElement.DrawTextureScaledAspect2` was missing (the icon in the device's window).
+- Run again after it: `chat_element`, `vehicles::device`, `radio_devices` and the other unit tests of the engine (490) and of the scene (82),
+  `continued_world`, `persist_worldgen`, `menu_world`, `cutaway_view`, `player_resave`, `vehicle_drive`, `vehicle_resave`, `menu_session`,
+  `luamoveables`; `oracle_hashes`: 197 pass, `luagame` and `msstartup` fail as before.
+- Known limit: a television on its test picture, whose chunk left the scene and was read from the file again, stays dark until its next picture.
+
+Seen while driving in Rosewood on 2026-12-27 (muted, 1280x720, a copy of the same save, 9x9 chunks, up to about 38 km/h):
+
+- The car's radio: on, tuned, its programme's lines over the car, its window, off with a flat battery. A script's `VehiclePart:getChatElement` is
+  NOT PORTED (no Lua of the game asked for it in these runs).
+- Fixed from it: no vehicle or trailer had wheels. `Vehicles_Wheel`, the only mesh of the scripts that is a `media/models/*.txt`, was not looked for
+  there (`FileTask_AbstractLoadModel.checkExtensionType`); it is read by `ModelLoader.loadTxt`'s port. Seen on cars, a step van and two trailers.
+- Fixed from it: new chunks waited behind the scripts' changes of objects. Each change published the whole window, 324 of them for a garden after the
+  test had moved the clock; the changes that wait are published once now (`persist_worldgen`, `the_worker_of_a_new_world_fills_and_saves_it`).
+- NOT fixed here: pauses of about 300 ms at the hot saves, and black borders in a large window (this branch has 9x9 chunks at any size, the original
+  13x13 at 1280x720 and 19x19 from 1920x1080 up). The branch `feat/perf2` has changes for both.
+- UNKNOWN: what many televisions cost while driving (the window's size changed between the two runs), and the original on the same street.
+
+Left to test:
+
+- Oracle cases to WRITE (none exists): the devices in single player (`DistributeTransmission`, `DeviceData.update`, presets and draws of
+  `IsoWaveSignal.init`), and `ChatElement.getScrambleValue` with the scrambled line.
+- In the window: a television and a radio on in a house (text, screen, light, sound, static); from the next room and from outside; a tape and a disc; a
+  radio in the hand, on the back and in the hotbar; headphones; a two-way radio while speaking; pick up, place, save and continue;
+  the power cut; a deaf character.
+
+## Written and only compiled (branch `feat/portes`, 2026-12-26, 42.23)
+
+Everything in this section was written from the Java text and passed `cargo check --release --all-targets`. NO test, oracle, clippy or window was
+run for it: nothing here is a claim that it behaves like the original. Each part ends with what is left to run.
+
+### Map stories: the two that were missing, looks, wounds, meals and lists
+
+- `lua/vehicles/fixed_stories.rs`: RBKateAndBaldspot, RDSResourceGarage, `RemoveStoryLoot`.
+- People of a story have the hair, beard, colours and wounds the story gives them (`StoryLook`, `StoryCorpse.wound`), corpses their stage of decay and blood
+  (`desktop_story_people.rs`); `IsoZombie.addRandomVisualDamages` for the zombies that get it.
+- The live zombies know the corpses of the world (`desktop_eating.rs`, read again only when a chunk changes): the zombies of RDSZombiesEating and of the
+  zone stories start on theirs, and a zombie that finds one by itself may eat it (`iso_zombie_eat.rs`).
+- `SafehouseLoot*` and `BandPractice` (`lua/vehicles/list_loot.rs`): rolled in the loot thread, put in the container when ready.
+- NOT PORTED: what the heads of the files list. The Raider's shotgun is not drawn on the zombie's back.
+- TO RUN: `cargo test --release -p zomboid-engine --test vehicle_stories`; oracles `storylayout`, `zombieai`; in the window, a new game near Muldraugh with
+  a survivor's shelter (loot in its containers) and a house of RDSZombiesEating (zombies kneeling at the corpse).
+
+### Blood on the ground
+
+- `iso/floor_blood.rs`: `IsoFloorBloodSplat`, `IsoChunk.addBloodSplat` and its ageing, `IsoZombieGiblets` (all its falls at once, no walls), the colours of
+  `FBORenderCell.renderOneLevel_Blood`. Hits, kills, crashes, meals, wounds that bleed, falls, traps, explosions, animals and stories spill it.
+- `haveBlood*`, `haveGrime*`, `haveStains`, `removeBlood`, `removeGrime`, `removeGraffiti`, `addBloodSplat` for the Lua (`lua/floor_blood.rs`).
+- Painted into the picture of its chunk between the floor and what stands on it (`world_ground.rs`): a frame in which no blood fell costs nothing. A splat goes
+  to both copies of the chunk by itself, without a copy of the chunk (`scene/blood.rs`).
+- NOT PORTED: the fade of the oldest splats when a chunk has over 1000; the giblets' own pictures in the air and the walls that stop them; black blood in a
+  blacked-out building; blood in a chunk drawn without a picture (`direct_fallback_groups`). A change of the option BloodDecals is painted four chunks a frame.
+- TO RUN: `cargo test --release -p zomboid-engine floor_blood`, `cargo test --release -p zomboid-client world_fbo`; oracles `zombieai`, `actioncontext`,
+  `zombiesense`, `storylayout` (their dumps got a field, the output should not change); in the window: kill a zombie, look at the ground, leave and come back, save
+  and load, clean it with bleach and a mop, options with BloodDecals 0 and 10; the frame times with 20 kills in one place.
+
+### Corpses that wake, rot and are blown up
+
+- `iso/objects/dead_body_rot.rs`: `IsoDeadBody.updateBodies` for people (updateFakeDead, updateRotting, the removal by HoursForCorpseRemoval) and
+  `IsoDeadBody.update` (`reanimateTime`); `desktop_waking.rs`: `IsoDeadBody.reanimate`, which makes the zombie with the corpse's look, clothes and items.
+- A dead player who was infected gets `reanimateLater` (`lua/respawn.rs`, options Transmission and Reanimate) and stands up as a zombie.
+- The population's zombies that play dead (`state & 8`) are let in.
+- `IsoTrap.explosion` hurts the animals on its squares (`lua/trap_hits.rs`).
+- Each tick only the corpses that may wake are looked at, the others once a game minute (the original: all, each tick; so their draws come at other times).
+- NOT PORTED: maggots; the sound of the waking zombie; its attached items; `reanimated.bin` (a player who stood up is an ordinary zombie of the
+  population after a load); the camera that follows them; an animal's burns; the events of `IsoGameCharacter.Hit` for animals; `canRagdoll` corpses that are
+  grappled (`reanimateZombieForGrapple`).
+- In the original an animal's corpse changes the rot speed of the people after it in the list (`hoursPerRotStage` is shared): not followed, the order is unknown.
+- TO RUN: `cargo test --release -p zomboid-engine dead_body_rot`; oracle `zombieai`; in the window: a corpse that plays dead
+  (story of a new house, sandbox DisableFakeDead 1), walk 3 squares from it; sleep days with HoursForCorpseRemoval 9 and watch the stages, the skeleton and the
+  removal; die infected with Reanimate = instant and stay; kill the zombie that woke and see that its items are still there; a pipe bomb among cows.
+
+### Fire and flies
+
+- Fire, smoke, campfires, hearths and barbecues are drawn in the world with their depth (`flames.rs`, `weather_renderer.rs`), no longer with the
+  interface: a wall in front hides them. The session says which flames there are (`lua/fire.rs` `flames`); the smoke fades as in `IsoFireManager`.
+- `FireSounds` (20 slots, the nearest fires) and `CorpseFlies` (seen over many corpses, and heard) are new: `audio/fire_sounds.rs`, `audio/flies_sound.rs`.
+- Performance: one draw for every flame and fly of the frame; the corpses are counted once a second.
+- PLACEHOLDER: a flame has one depth, its square's centre; the levels over a player indoors are left out instead of asking the cutaway;
+  ZombieHealthImpact does not count for the flies.
+- NOT PORTED: the hearth's first frame from `Rand`; the flames on a burning player or zombie.
+- TO RUN: `cargo test --release -p zomboid-engine fire_sounds`; `cargo test --release -p zomboid-client flames`; in the window: a fire behind and before a
+  wall, a campfire, a lit fireplace, a barbecue's smoke, the fire's sound near and far, 20 or more corpses together (flies seen and heard), the same with
+  the Deaf trait and with DecayingCorpseHealthImpact at None.
+
+### Puddles
+
+- `IsoPuddlesGeometry` and the depth of a square's puddle (`getPuddlesInGround`) are in `scene/puddles.rs`; `world_puddles.rs` paints them into the chunk
+  pictures (`renderToChunkTexture`, the shader `puddles_lq`), with the ruts of the roads and the water that comes in by a door.
+- The puddles are now heard: steps (`ParameterFootstepMaterial2`) and tyres (`ParameterVehicleRoadMaterial`).
+- Performance: nothing is computed in a frame that repaints no chunk. The original repaints the screen up to once a second for each 1/500 of the size or
+  the wetness; here for each 1/100, at most every 2 seconds, 4 chunks a frame.
+- PLACEHOLDER: every quality of the option Puddles looks as "low" does (no waves, drops or sky in the water).
+- NOT PORTED: puddles over transparent floors; the rooms the player built (`isPlayerRoom`) count as outdoors here; the rain drops' objects that
+  `IsoObject` makes louder in a puddle.
+- TO RUN: `cargo test --release -p zomboid-scene puddles`; `cargo test --release -p zomboid-client world_puddles`; `cargo test --release -p zomboid-engine
+  iso_puddles`; in the window: heavy rain for some minutes on a road and on grass (the dark ground first, then the puddles), the lines between chunks,
+  an open door, the option "Puddles" at each of its places, snow (no puddle), steps and a car in the water, and the frame time while it rains.
+
+### Snow on the ground
+
+- `FBORenderSnow` (already ported) now has a world: `scene/snow.rs` gives it the squares, `world_ground.rs` paints its tiles into the chunk pictures, under
+  the blood. The amount and the winter come from the live climate (`ClimateLight.snow`); the sandbox's EnableSnowOnGround takes it away.
+- Performance: a chunk is painted again only when the snow's amount changes, 4 chunks a frame; without snow the cost is one comparison a frame.
+- The snow is a road and footstep material (`gridSquareIsSnow`).
+- NOT PORTED: the winter sprites of roofs and objects (`IsoObject.isUseSnowSprite`; `ErosionIceQueen` already finds them); the map's shore zones
+  (`IsoWaterFlow.getShore`: every natural floor beside water is a shore).
+- TO RUN: `cargo test --release -p zomboid-engine fbo_render_snow`; in the window: a new game in January (StartMonth 7) with snow falling, watch the ground
+  whiten in steps, the edges beside houses and water, the sound of the steps, blood on snow, and the frame time while it changes; the same with
+  EnableSnowOnGround off.
+
+### Mods
+
+- 2026-12-26, branch `feat/portes`: compiled only (`cargo check --release --all-targets`); nothing was run with a mod.
+- The client starts with the list of `<cache>/mods/default.txt` (`ZomboidFileSystem.loadMods("default")`, `GameWindow.init`): `ClientStartup::init_with_mods`.
+  `Core.ResetLua(list, reason)` (the mod screen's Accept, a save made with other mods) restarts the session with that list's mods: `MenuBoot::after`.
+- One record of what the loaded mods add (`modding/loaded_mods.rs`), published by that startup. Every reader that knows only the game folder asks it, so a
+  mod's folder is listed once. Without mods it is empty and every reader works as before.
+- What reads it: scripts (with the mod's id on items and recipes, and in the world dictionary), Lua (`require` and the load order), translations, texture packs,
+  loose textures, models, clothing, outfits, hair, beards, voices, decals, tile definitions and their geometry and depth, maps (`map.info`, cells,
+  zones, basements, streets, spawn points), radio, sound files.
+- Lua has `getModInfoByID`, `getModInfo`, `getActivatedMods`, `ChooseGameInfo.Mod`, `GameVersion` and the methods of `ActiveMods`, whose two lists are live.
+- NOT PORTED: a mod's own animations (`anims_X`, `AnimSets`, `actiongroups`), FMOD banks, sprite models, seams, custom perks, sandbox options and registries
+  (`ModRegistries`); the Steam workshop folders (only `<cache>/mods` counts); `Mod.getTexture` and its setters; the radio's translation files.
+  The readers that take the text of one vanilla Lua file (recorded media, the zombies' outfits by zone, default clothing, body locations, underwear,
+  hair by outfit, hair colours) do not see what a mod's Lua adds to those tables at run time. A mod's depth sheet hides the game's of the same tileset
+  whole. After `ResetLua` for the tutorial the player has to click it again.
+- TO RUN: `cargo test --release -p zomboid-engine loaded_mods`; `sh tools/oracle.sh mods choosegameinfo luaboot luaload luagame menuload menuscreens msstartup txtmodels items`
+  (all without a loaded mod except `mods` and `choosegameinfo`: they must stay as they were); in the window: a mod with an item and its icon, one with Lua, one
+  with a map, one with clothing; a save made with them, opened again with the list changed; then 200 to 300 mods, looking at the memory and the load time
+  against the original.
+
+## Driving test: what it found and what changed (branch `feat/rest-windows`, 2026-12-27, 42.23, Windows)
+
+The user drove the port. Compiled and measured in the port alone; no oracle, test or clippy run yet, and NOT COMPARED with the original's speed.
+
+- The map came in late on the motorway. The loader now shares its item tables between chunks, remembers the biome and vein lookups, and gives out up to
+  4 chunks a publication. Measured without a window, 6 s at 30 squares a second: everything loaded 0.1 s after the car stopped (before 17 to 20 s).
+- Slow in town. Changed containers and mod data are looked for only in squares that Lua touched (it walked every known square each frame: 3.9 ms); the
+  chunks out of view wait to be rebuilt until they are in view (`refresh_cutaway`); the light list asks each sprite once. Measured in Rosewood, moving car,
+  with a compiler running beside it: frames over 25 ms 35% before, 19-21% after; over 50 ms 2.8% and 0.7-1.8%. Still not smooth: median 17 ms, 95% under 37-40 ms.
+  What is left: the cutaway (4 ms a frame), the session's Lua and vehicles (5 ms).
+  Second round, the same street and car: frames over 25 ms 9%, over 50 ms 0.6-0.7% (two runs), median 17 ms, 95% under 29-31 ms. What is hidden above the
+  player is kept per chunk (`ChunkHiding`; the same sets as the whole computation in the 106 frames that made them), a snapshot's chunks out of view get
+  their geometry in the next frames (no chunk without geometry in view in 1,981 frames), and changed chunks far out of view wait until they are near it.
+  What is left: a new cutaway window (6 ms), a snapshot going to the GPU (8 ms), vehicles that come in (up to 30 ms).
+- A player who left a vehicle could not get in again (the action bar stayed): `org.joml.Vector3f.x/y/z` were not exposed. Now: out, in, seated, queue empty
+  (a run in the port). Also exposed on `BaseVehicle`: `isPropaneBBQ`, `isFireInteractionObject`, `getName`. PLACEHOLDER: `BaseVehicle.getSprite` is null.
+- Zombies stood still, then moved again: every new chunk threw away all their paths; a blow at a door that waited for the scene held every zombie; and a sound
+  outside the loaded chunks suspended its zombie for good. NOT SEEN on screen since. A zombie at a door still waits until the scene has its blow.
+- A black vehicle while driving: the player's vehicle keeps its last light until its square is in the light map. NOT SEEN on screen since.
+- A dead player drove on: `OnDeath` takes the player out of the vehicle, as the original. NOT SEEN on screen since.
+- A world that cannot be prepared goes back to the menu instead of holding the window (path not exercised); the limit for source textures is soft.
+- TO RUN: `sh tools/oracle.sh wgveins cutaway lightingcolor lightingtorch zombieai` and the other `wg*` cases; the tests of `gpu_pages`, `desktop_zombie_paths` and `world_depth`.
+- Car keys, hits and house stories: `trySpawnKey` and `HitByVehicle` threw a NullPointerException, because the session's map has only 3x3 chunks around the
+  player. It now reads the chunks they ask for. A 26 s drive in town: no such error, two keys placed. No hit happened in it, so that part is NOT SEEN.
+- Moves that scripts ask of the player (`lua/player_moves.rs`): `climbOverFence`, `climbOverWall`, `canClimbOverWall`, `hopFence`, `climbThroughWindow`,
+  `climbThroughWindowFrame`, `climb` (a sheet rope up), `smashWindow`, `smashCarWindow`. A run in the port on a copy of a real save, through the game's own menu
+  functions: a window smashed and climbed, a fence climbed, a car's window from 100 to 0. The wall, the rope and the empty frame are NOT SEEN; no comparison with the
+  original. shortcut: the order waits up to a second for the player to stand still, the original also answers while walking. NOT PORTED: ladders, `climbDown`,
+  fences that bend, `MoveDeltaModifiers`.
+- Found by that run: a save's windows had no `windowN`/`windowW` flags in the drawn scene (the sprite part of `IsoWindow.load`), and a saved curtain or a crouching
+  player was refused; none of the three is in the original.
+- Windows and what stands around them: opening, smashing, curtains, planks and glass no longer depend on the squares beside the window; only a climb does, by
+  `IsoWindow.canClimbThroughHelper` (`window_passable`). On a copy of a town save (149 windows, 3 floors, 298 sides) 294 sides are usable; the other 4 are on the edge
+  of the loaded map. Before, a count on 2 floors and one side each gave 19 of 126. Without a floor behind it a climb is a fall (`ClimbWindowOutcome` "fall").
+  Seen in the port: over the furniture behind a ground floor window, and out of an upstairs window down to the ground (god mode on). No comparison with the original.
+  NOT PORTED: the vehicles in `canStandAt`; a script's climb out of a window with a sheet rope; a short press of E over stairs one level below. A script's walk to another
+  floor is refused ("outside resident walking scope").
+- Forcing a door or window, sitting on furniture, dragging a corpse (`lua/force_open.rs`, `lua/sit_furniture.rs`, `lua/corpse_drag.rs`, `characters/grapple.rs`).
+  Seen in the port, asked through the game's own Lua, on copies of real saves: a locked window opened with the crowbar without breaking; an armchair, a sofa and a
+  chair sat on and left; a corpse lifted by the head, held, dragged backwards over the road with its trail of blood, and laid down. NOT SEEN: a door, a garage door, a
+  bed, the legs grab, a corpse that wakes in the player's hands, the long press of E. No comparison with the original.
+  NOT PORTED: another player on the furniture; the hidden layers of an occupied chair.
+- Throwing the dragged corpse over a fence, out of a window and into a container, and taking one out of a container (`characters/iso_zombie_thrown.rs`,
+  `lua/corpse_drag.rs`, `desktop_dragging.rs`). Seen in the port on a copy of a save: the three throws asked through the game's own Lua, the fence with the E key
+  too, and a corpse taken out of a crate and held. NOT SEEN: the boot and the seats of a vehicle, the throws by the legs, a window above the ground floor, the long
+  press of E, a corpse that wakes in the hands. No comparison with the original.
+  At the end of the fence and window throws the corpse turns 60 to 110 degrees in one frame. The game's clip itself turns `Bip01` by 113 degrees
+  (`Bob_Body_ThrownOutWindow.x`, read apart from the port) and the angle code follows the Java, but whether the original shows that jump is UNKNOWN.
+  A blow of a zombie ends the drag and drops the corpse, as `PlayerDraggingCorpse.exit` does.
+  NOT PORTED: by the E key, empty window frames and built windows; `InventoryItem.createDefaultDeadBody` (a corpse item without its saved body);
+  `setCurrent` on the grappling target (ISCampingMenu); `ItemContainer.isLockedToCharacter` (placeholder).
+- FIXED (2026-12-27): a changed chunk is read again into the Lua session about a second later (`session_world::replace_chunk`); its objects used to become new Lua
+  values, so an action that began before and ended after worked on a container no square had. `lua/chunk_reread.rs` keeps the Lua values of the objects and containers (matched by
+  class, sprite and place) and does not let a file older than the session's last change undo it. Measured: a corpse taken out of a crate placed 2 s before leaves the
+  crate once; `a_script_picks_up_a_corpse` reads the chunk again in the middle of the throw, and a stale file after it. Containers of vehicles are not covered.
+- `IsoPlayer.DoAttack` and the rest `ISReloadWeaponAction.attackHook` calls (`isAttackStarted`, `isDoShove`, `isAuthorizeMeleeAction`, `setRangedWeaponEmpty`,
+  `addWorldSoundUnlessInvisible`, `startAttackLoopSound`) in `lua/firearm.rs`: one press of the attack button in the scene's next tick; the script makes the shot's noise. Seen in
+  the port: the shove, aiming and not. By test only: a pistol and rifles shot by `DoAttack` hit a live zombie; the hook with an axe, a loaded and an empty pistol. Not compared with the original.
+  NOT PORTED: a script's swing without aiming and from a vehicle, `setClickSound`.
+- FIXED on 2026-12-27 (it was a KNOWN DEFECT here: the simulated player fought with bare hands in every 42.23 world, because the scene refuses the saved inventory,
+  key world version 253). What the session's hands hold now goes to the scene as a copy (`characters/held_items.rs`), and what the fight does comes back as events
+  (`lua/session_combat.rs`): `Hook.Attack`, `OnWeaponSwing`, `OnWeaponSwingHitPoint`, `OnPlayerAttackFinished`, the wear. The ammunition is the game's own Lua's.
+  The attack button calls `Hook.Attack` now, so a mod's hook is called too.
+  Seen in the game, on a copy of a save: pistol, shotgun (racks after the shot), hunting rifle, assault rifle (6 rounds, one each 0.17 s, then dry), axe. By tests only: bat, sledgehammer, spear, knife,
+  revolver, MSR7T. Not compared with the original's window.
+  Found on the way: `isRacking`, `isLoading` and `isUnloading` always answered false to the session's actions, so no reload of the session ended
+  (`real_player_asset_session_reloads`); `ScriptManager.getGameSound` was missing, so no automatic weapon fired; an error inside `Hook.Attack` was lost.
+  NOT PORTED: throwing weapons; the weapons without categories (GridlePan, Morningstar_Scrap_Short); the shove at a close target with a gun in the hands; a spear through a transparent wall and its
+  critical bonus; the knife's close kill; sharpness in the critical chance; wear by trees and objects; muscle strain; the axe's knockback modifier; GameSoundScript's methods.
+  A shotgun's spread uses this shot's muzzle, the original the previous one's.
+- Found by those runs: a walk to a point gave up after 180 ticks however far it was (it now counts only ticks without progress); a pose with a grappling track was refused,
+  though `AnimationPlayer` never looks at that flag; the zombie's action state `grappled` (GenericDefaultState) was not connected.
+
+## Screens over the main menu, compared (branch `feat/rest-windows`, 2026-12-28, 42.23, Windows)
+
+`UiScriptProbe` / `pz-dump` `uiscript` play a script (`tests/<case>_script.txt`: Lua lines and mouse, wheel and keyboard frames)
+over the game's own Lua and compare every TextureDraw of the marked frames, 1280 x 720. Identical (`tools/oracle.d/7700-uiscript.sh`):
+
+- `textentry` (27566 lines): UITextBox2 typed in, cursor, selection, clipboard, several lines, blink.
+- `printmedia` (48767 lines): the AtomUI window of a flier and of a newspaper, drag, zoom, pages.
+- `newgame`: the modes, the spawn map's list, seed and save name, the sandbox options (pages, search, presets). The spawn map's
+  picture is a GL drawer of the original's: its centre and zoom are compared, the picture is not.
+- `charcreate`: professions, traits, help window, look and clothes, colour pickers, random, save. The 3D avatar is hidden (no
+  model without a window): NOT COMPARED here.
+
+Found by them and fixed: `SandboxOption.parse` and `StringSandboxOption.setValue` were not ported (the advanced sandbox page stopped
+with a Lua error); `Clipboard` was not exposed; the random tint of the menu's clothes ignored `NoBlackClothes`.
+
+In the probe only: SDFShader is marked as compiled (its uniforms print as `TEXT`), and the clothing XMLs are read before the script
+(the original's file queue waits behind textures that need a window). With no avatar both sides raise the same missing skin colour.
+
+StartOutline / EndOutline (fluid containers): the queue and the shader's validity are tested, the picture is NOT COMPARED.
+Not ported: AtomUITextEntry, AtomUIMap, UITextBox2's nine-patch frame, the gamepad's on-screen keyboard events.
+
+## The full battery of 2026-12-28 (branch `feat/rest-windows`, 42.23, Windows)
+
+- Tests of the whole workspace: pass, except `oracle_hashes` for `luagame` and `msstartup` (their goldens print the repo's path: they pass in the main folder only).
+  Ignored tests with the game's files: 115 pass; 26 need saves or files that are not on this machine (the same 26 as on 2026-12-26).
+- `sh tools/oracle.sh` over the case files: identical, except the known ones: `fdlibm` and `mapstreets` (last digits), `luabuild` (the original itself changes from run
+  to run). `luagame`: the original gives one of two answers, apart in the last digit of 9 numbers of a hidden popup (its picture's size); the port always gives the same one
+  of them, so the case passes in some runs and not in others (3 of 6 failed that day). Not compared: `luaexpose` (measures only), `menucharacter` (a diagnosis), `corpsesave` (needs a save).
+- `chunkresave` on a save the port continued: 1 of 35 chunks differs, in the 3 tint bytes of one shirt. The tint of the loot's clothing is not saved when the loot is
+  made (NOT PORTED, `item_picker_roll/native.rs`), so each load draws it again. The original reads the file.
+- Lua warnings: the same 22 kinds as the real client's log.
+
+Both windows side by side, 1280 x 720, the same save (`target/compare`: `vis.sh`, `sight.sh`, `anim.sh`):
+
+- Pixels within 8/255 of the original: 93.3% of the world at noon, 93.8% of the ground, 80.6% at night, 80.6% with a torch.
+- Fixed: the doors of a cut wall were always drawn at 0.4. The original draws a door only when the player could see its square or the one behind the wall
+  (`FBORenderCell.renderMinusFloor_DoorOrWall`, `IsoGridSquare.calculateWallAlphaCommon`): the three ghost doors are gone from the port's picture.
+- Fixed: `IsoGridSquare.isCanSee` answered "seen once" to Lua. It now answers the square's light: with the player's back turned, false for the same 3 of 4 squares.
+- Still different: a window in a cut wall is fainter (the original draws its frame sharp); a lit pink wall behind the kitchen (8034, 11557) is missing; the kitchen is brighter
+  under the torch (the player crouched in one window and stood in the other: cause UNKNOWN); a dead body looks different.
+- NOT PORTED, found here: `IsoAnimal.getAlpha` for Lua; `addZombiesInOutfit` with 6 arguments, so a falling zombie was NOT compared side by side.
+
+## Ported parts that the playable client did not use (2026-12-28)
+
+A sweep over the linker's map of the client: 776 of the 16,481 functions of `zomboid-engine` were not in the exe. Most are first versions that a later one replaced,
+helpers of the probes, or the server's. The mechanics among them, now in use:
+
+- **Erosion** (`zomboid-scene/src/scene/erosion.rs`): each chunk that comes in is eroded once by the worker that owns the save, and written at once. Single player draws
+  from `RandLocation` (`erosion_env.rs::Rands`). Against a save of the original: 5161 of 5184 squares hold the same bytes (`tests/erosion_original.rs`).
+- **Rally groups of the zombies** (`ZombieGroupManager`, case `zombiesense`): a zombie that saw and heard nothing for long joins a group, walks to its leader, and leaders
+  keep apart. The forest rule reads the zone of the zombie's square (`IsoMetaGrid::zone_type_at`).
+- **The noise of a thump** on a door, window or barricade (`WorldSoundManager.addSound(.., 20, 20, true, 4, 15)`; 10 for a window that breaks): other zombies come to it,
+  not those within 4 squares, and it stresses the player (`getStressFromSounds`). NOT PORTED: the stress of the other noises (a car that hits something, a falling tree).
+- **DrainableComboItem.update**: a lit torch, lighter or lantern in the hand or attached loses one use each ten minutes and goes off when it is put away; a lit candle burns
+  anywhere. NOT PORTED: a drainable that cooks (no item of the game does), a towel in the rain, items that were on the floor when the chunk loaded.
+- **The animals' paths** (`ZoneGenerator.genAnimalsPath`) of a cell without animal zones, and `metagrid/metacell_X_Y.bin`. The two cells the original generated in the test
+  save have no path in either. With that seed the hand-made map gives none at all, so nothing changes on it.
+- **nearbyZombieClimbPenalty**: 25 for a zombie that attacks (it was always 7), for the tall wall and the rope.
+
+Found ported and still not used: `SoundManager.playImpactSound`. Its caller, `IsoBulletTracerEffects`, is NOT PORTED.
+
+Found and fixed on the way: a key lost its number when the game was saved. The session's item holds `keyId` twice (`InventoryItem.key_id`, `KeySave.key_id`); who makes a key
+sets the first, `save` wrote the second. `save_changed` now writes `getKeyId()`, as `Key.save` does, and a key no longer sets flag 256 (`InventoryItem.keyId` stays -1 in a
+Key). Checked: the 9 keys of a save of the original with a new number, and a car's key across a save and a load of the port. The key of the starting key ring had the same fault.
+
+## Highway, town and loading screen: what was slow (branch `feat/rest-windows`, 2026-12-28, 42.23, Windows)
+
+Found with the hitch log (`Logs/hitches.txt`) on a copy of the Rosewood save; Ryzen 7 5700X, window 2560x1440, no frame of the original was timed.
+
+- **The car that left only its shadow**: a vehicle whose chunk left the Bullet window before the scene let the chunk go fell through the ground and
+  was saved there. A neighbour chunk outside the window now counts as absent, and a stored vehicle gets the height clamp of `BaseVehicle.load`.
+  Covered by `tests/vehicle_drive.rs`; the body and the shadow of a vehicle are drawn together, once its files are read (two threads).
+- **Jerks at speed**: reading `vehicles.db` waited 26-29 ms for the lock of the thread that writes it, for every chunk. The rows are read once, at entry.
+- **Town**: `MovingObjectUpdateScheduler` was missing, so every zombie was updated in every frame. `update_scheduler_simulation_level.rs` follows
+  `UpdateSchedulerSimulationLevel` and `IsoZombie`'s minimum level by state: a zombie far away or out of sight is updated every 2, 4, 8 or 16 frames with
+  its time multiplied. NOT PORTED: the option `tieredZombieUpdates` (always on, its default), the order of the buckets and `numChasingZombies`.
+  No oracle case: the test values were worked out by hand from the Java.
+- **Loading**: WorldGen and the loot tables read one Lua state (the original has one; the port ran the whole shared and server Lua twice); the pages of the
+  atlas and the depth sheets are decoded on several threads; the source pages load beside the stages of the player; PZPopMan starts on its own thread.
+
+| Measured (one run each) | before | after |
+|---|---|---|
+| World Streamer's first snapshot | 8.8 s | 6.1 s |
+| from its start to the world ready behind the loading screen | about 19.5 s | about 13.4 s |
+| atlas / source pages left to wait for | 1.65 s / 3.45 s | 0.35 s / 1.4 s |
+| player and zombies per frame, ~400 zombies | 24-49 ms in slow frames | 3.3 ms mean |
+| town, ~400 zombies, 33 s: hitches in the world | 14 or more | 3 (90, 50 and 46 ms, all in its first second) |
+| road at (8109, 11330), 160 zombies | not measured | 59-60 fps, 4 hitches in the first second, none while driving |
+
+The routes were not identical (the car crashes at different places) and the test car did not pass 37 km/h: top speed on the highway is UNKNOWN.
+Memory did not change: 2.1 GB resident, 4.8 GB private. The part of the loading before the World Streamer (the session's own load, about 4 s) did not change.
+
+## The drawn world while driving, and the videos of the screens (branch `feat/rest-windows`, 2026-12-28, 42.23, Windows)
+
+Same save, machine and window as the section above; hitch log, one run each unless noted. No frame of the original was timed.
+
+- **A hitch about every 2.4 s on the highway**: when the window of chunks entered a new cell (256 squares), all of its 361 chunks were published again although about
+  4 were new, so 190 to 231 chunk meshes and every cutaway wall were made again. The worker still works them all out, but only those that came out different,
+  or that a room of the new cell reaches, are published (`scene.rs` `stream_snapshot`, test `a_new_cell_publishes_only_the_chunks_it_changed`).
+- **Peaks of up to 51 ms handing the frame to the card in town**: at most 8 chunk pictures were painted a frame and the others in view went through a scratch texture,
+  in every frame until their turn. All dirty chunks in view are now painted in the frame, as `FBORenderCell.renderOneLevel` does.
+- The light's input takes 4 chunks a frame (was 12).
+
+| Measured | before | after |
+|---|---|---|
+| highway, up to 92 / 110 km/h: hitches while faster than 60 km/h | 7, about one every 2.4 s | 1 in 25 s (43 ms); not repeated at that speed: in the two later runs the car crashed early (0 hitches in each) |
+| town at (8104, 11600): "submit to the card", worst | 25 ms (51 ms in the player's own drive) | 10.4 and 7.6 ms |
+| town, hitches in about 33 s | 18 | 13 and 10 (the car took other ways) |
+
+Still there in town: the vehicle stories of a chunk that comes in (one block of 56-60 ms), the player and zombies (up to 27 ms) in the first seconds.
+
+**The videos of the screens**: `VideoTexture.RenderFrame` was a no-op for the Lua's `getVideo`, so the game mode, city and survival guide screens had a black hole. It now decodes, on a
+thread of its own and one frame ahead, reading each frame from the file. These files carry an audio track in front of each frame's picture, which the decoder now steps over.
+Compared with the game's own SDK (`binktown`, `binkmode`, `binkguide`: Muldraugh, Apocalypse and `sg_aiming`, every frame and two past the end): RGBA identical.
+Seen on the screen of the port: Apocalypse and Muldraugh; menu at 163-165 fps. NOT PORTED: the audio track (about 70-130 bytes a frame, which looks like silence; not decoded),
+`guide_combat_2.bk2` (Bink 2). The pacing is still a PLACEHOLDER (the header's fps on the host's clock), and the screens were not compared with the original's side by side.
+
+## The car on the screen, crashes that came late, and memory (branch `feat/rest-windows`, 2026-12-28, 42.23, Windows)
+
+Same save, machine and window as the sections above. No frame of the original was timed or compared here.
+
+- **The car shook on the screen**: a vehicle moves its player every frame, but the camera stood between the last two ticks of the 30 Hz step. Faster than 80 km/h the car
+  jumped 13 px a frame (median; worst 56), now 0 (worst 0.4). In a vehicle the camera takes the place of this frame (`main.rs`, `driven`). The steps of the car itself stay uneven at 60 fps:
+  its physics runs in whole 0.01 s steps, as `WorldSimulation.updatePhysic` does.
+- **The light stayed behind a fast car** (from about 94 km/h; worse since the light took 4 chunks a frame): it waited until every new chunk of the window was made, and more came before that. The car's shadow went out
+  and its colour froze. The light now goes on every 250 ms with the chunks that are there, the nearest first (`cutaway_view.rs`, test `the_light_follows_a_fast_car`).
+  It costs: above 70 km/h 19.2 ms a frame against 17.3 with the light left behind (52 and 58 fps; one run each).
+- **Crashes appeared in front of the player**: a road story waits for its chunks' files. The files were written only once the whole window was full, which a driver never has, and were read in the same queue as
+  those of the buildings. A new chunk is now written once its eight neighbours are here (test `a_new_chunk_is_saved_before_the_window_is_full`) and the roads are read first. Waits of the road stories
+  in the last runs: 16 to 534 ms, 36 to 88 squares away (before, up to 2.7 s). A story still needs its files, so one close to a very fast car can be seen coming: how the original looks there is UNKNOWN.
+- **Building stories**: one a frame, seven of them had come in one frame of 84 ms. The original does each with the chunk that completed it.
+- **Memory**: the zombies' clothes textures are decoded once for all the workers (64 MiB instead of 128), equal character textures are one on the card, a map chunk with one zone needs no list, and the depth crops
+  keep 4 MiB instead of 64.
+
+| Town at (8104, 11600), ~26 s of driving up to 50-60 km/h | before | after |
+|---|---|---|
+| hitches | 13, 766 ms | 10, 536 ms (4 to 15 in the runs between: the car takes other ways) |
+| private memory / resident | 5123 / 2076 MB | 4938 / 1914 MB |
+| committed on the card | 3150 MB | 3133 MB |
+
+Still there: the drawing in town (walls and light, up to 32 ms in a slow frame) and the memory of the scenery's pages, 1451 MB in 271 pages that are nearly all in use; the game's
+option `textureCompression` (off by default) would make them smaller at a loss and is NOT PORTED. About 500 MB of the heap is what the allocator keeps between blocks.
+
 E65m, zombie senses, `WorldSoundManager`, `ZombieGroupManager`, and active/inactive phases (2026-12-22; `sh tools/oracle.sh zombiesense` -> `OK   zombiesense: 1196 lines identical`; golden `tests/golden/engine/zombiesense.sha256`, test `oracle_hashes.rs::zombiesense_matches_original`). Ported 1:1 from decompiled 42.21.0: `WorldSoundManager` (`addSound`, `getSoundZomb`, `getBiggestSoundZomb`, `getSoundAttract`, `getStressFromSounds`, `update` with chunk sound cleanup), `IsoZombie` hearing/vision (`RespondToSound`, `shouldStopThumpingToRespondToSound`, `spotted`, `spottedNew`, `spottedOld`, `spottedFinish`, `updateVisionRadius`, `getVisionRadiusAdjusted`, `getObstacleMod`, `closeSneakBonusCoeff`, `getSneakSpotMod`, `getWeatherHearingMultiplier`, `pathToCharacter`, `makeInactive`, `ZombieIdleState.enter` sound reset, `ZombieTurnAlerted.exit` `pathToSound`), `ZombieGroupManager` + `ZombieGroup` (group creation, `freeGroups` recycling, leader spread-out, member rallying, `lineClearCollideCount`), and `GameTime.isZombieActivityPhase`/`isZombieInactivityPhase`/`isDay`/`isNight`/`isEndlessDay`/`isEndlessNight` + `IsoZombie` inactive constructor. Measured across 4 sections: `sound` (875 lines: priority, deaf/blind/crawler/hearing-lore, weather/fog/rain/wind, repeating/source-flag/stress), `spotted` (vision cone, sneak/aim/traits/light/fog/rain, both spottedNew and spottedOld, obstacles), `groups` (group formation, leader handoff, `freeGroups` recycling, `ZombieIdleState` spread-out and rallying), and `activephase` (63 `GameTime` phase cases across Sandbox `ActiveOnly` 1/2/3 and seasons + inactive zombie init & tick). NOT PORTED / UNKNOWN: multiplayer `ZombieGroupManager` client sync, `IsoZombie.spotted` vehicle/disguise/lighting-JNI live queries (probe sets `IsoGridSquare.Lighting` directly), `WorldSoundManager` sound listener Lua callbacks (`OnWorldSound`).
 
-E65n, `BrokenFences` and `BentFences` runtime (2026-12-22; `sh tools/oracle.sh fences` -> `OK   fences: 468 lines identical`; golden `tests/golden/engine/fences.sha256`, test `oracle_hashes.rs::fences_matches_original`). Ported 1:1 from decompiled 42.21.0: `zombie.iso.BrokenFences` (`reset`, `isUnbroken`, `isBrokenLeft`, `isBrokenRight`, `isBreakableObject`, `isNW`, `getBreakableObject`, `setDestroyed`, `setDamagedLeft`, `setDamagedRight`, `updateSprite`, `addItems` across all 7 material drops and exact `IsoWorldInventoryObject` / `InventoryItemFactory` RNG draws, `addDebrisObject`, `damageAdjacent` recursive cascade, `destroyFence` incl. `IsoThumpable` replacement and break sounds), `zombie.iso.BentFences` (`reset`, `isEnabled`, `doSquareUpdateTasks`, `isWallBlockingObjectOnTile`, `splitCorner`, `checkCanCollapse`, `getEntryForObject`, `isBentObject`, `isUnbentObject`, `isBendableFence`, `getCollapsedFence`, `getThumpData` using navigable `IsoGridSquare.getN/S/E/W`, `addDebrisObject`, `collapse` incl. breaking nested breakable fences, `removeCollapsedTiles`, `resetFence`, `smashFence`, `swapTiles`, `bendFence`, `unbendFence`, `checkDamageHoppableFence`), `IsoGridSquare.testPathFindAdjacent`/`getN`/`getS`/`getW`/`getE`, and `IsoObject`/`IsoThumpable` fence damage/sound/hoppable helpers. Measured across 13 sections loading real `BrokenFences.lua` and `BentFences.lua` via Kahlua on a 16x16 sandbox grid: `broken_dirs`, `broken_no_floor`, `broken_cascade_n`, `broken_cascade_w`, `broken_nw_corner`, `broken_materials` (8 fence tiles + all 7 materials), `broken_thumpable`, `bent_stages_collapse` (stage 0->1->2->3 collapse, `getThumpData`, `unbendFence`, `resetFence`), `bent_opposite_smash`, `bent_blocked_collapse`, `bent_wood_debris`, `bent_west_corner`, `bent_disabled`. NOT PORTED / UNKNOWN: `BentFences.collapse` knocking down live `IsoGameCharacter`/`IsoZombie` entities standing inside the collapse footprint and removing `IsoLightSwitch`/`IsoGenerator` objects or vehicles in the collapse area.
+E65n, `BrokenFences` and `BentFences` runtime (2026-12-22; `sh tools/oracle.sh fences` -> `OK   fences: 468 lines identical`; golden `tests/golden/engine/fences.<os>.sha256`, re-run on Windows against 42.23.0 on 2026-12-28: 468 lines identical, test `oracle_hashes.rs::fences_matches_original`). Ported 1:1 from decompiled 42.21.0: `zombie.iso.BrokenFences` (`reset`, `isUnbroken`, `isBrokenLeft`, `isBrokenRight`, `isBreakableObject`, `isNW`, `getBreakableObject`, `setDestroyed`, `setDamagedLeft`, `setDamagedRight`, `updateSprite`, `addItems` across all 7 material drops and exact `IsoWorldInventoryObject` / `InventoryItemFactory` RNG draws, `addDebrisObject`, `damageAdjacent` recursive cascade, `destroyFence` incl. `IsoThumpable` replacement and break sounds), `zombie.iso.BentFences` (`reset`, `isEnabled`, `doSquareUpdateTasks`, `isWallBlockingObjectOnTile`, `splitCorner`, `checkCanCollapse`, `getEntryForObject`, `isBentObject`, `isUnbentObject`, `isBendableFence`, `getCollapsedFence`, `getThumpData` using navigable `IsoGridSquare.getN/S/E/W`, `addDebrisObject`, `collapse` incl. breaking nested breakable fences, `removeCollapsedTiles`, `resetFence`, `smashFence`, `swapTiles`, `bendFence`, `unbendFence`, `checkDamageHoppableFence`), `IsoGridSquare.testPathFindAdjacent`/`getN`/`getS`/`getW`/`getE`, and `IsoObject`/`IsoThumpable` fence damage/sound/hoppable helpers. Measured across 13 sections loading real `BrokenFences.lua` and `BentFences.lua` via Kahlua on a 16x16 sandbox grid: `broken_dirs`, `broken_no_floor`, `broken_cascade_n`, `broken_cascade_w`, `broken_nw_corner`, `broken_materials` (8 fence tiles + all 7 materials), `broken_thumpable`, `bent_stages_collapse` (stage 0->1->2->3 collapse, `getThumpData`, `unbendFence`, `resetFence`), `bent_opposite_smash`, `bent_blocked_collapse`, `bent_wood_debris`, `bent_west_corner`, `bent_disabled`. NOT PORTED / UNKNOWN: `BentFences.collapse` knocking down live `IsoGameCharacter`/`IsoZombie` entities standing inside the collapse footprint and removing `IsoLightSwitch`/`IsoGenerator` objects or vehicles in the collapse area.
 
-E65o, zombie obstacle branches and `BrokenFences`/`BentFences` wiring (2026-12-23; `sh tools/oracle.sh zombieobstacles` -> `OK   zombieobstacles: 12729 lines identical`, 14 scenarios; golden `tests/golden/engine/zombieobstacles.sha256`, test `oracle_hashes.rs::zombieobstacles_matches_original`; sibling `zombiethump`, `zombieclimb`, `zombieattack`, `fences` unchanged). Ported 1:1 from decompiled 42.21.0 (`iso_zombie_thump.rs`, `iso_zombie_climb.rs`, `iso_zombie_move.rs`, `iso_zombie_sp.rs`, `iso_grid_square.rs`): `IsoDoor.ToggleDoorActual` for `cognition == 1` zombies (locked door `Locked` sound + double `Hit_Door` render-effect draw falling through to thump damage, obstructed door `Blocked` sound, unlocked open with `Open` sound + `RecalcAllWithNeighbours` + vanilla 42.21.0 line 1626 `player.isLocalPlayer()` NPE aborting `ThumpState.execute` for that tick), `IsoWindow.ToggleWindow` for `cognition == 1` zombies (same-tick `ClimbThroughWindowState`), `ThumpState.lungeThroughDoor` with `LosUtil.lineClearCollide` (`line_clear_collide` + `IsoGridSquare.isDoorBlockedTo`) and `lastTargetSeenX` pathing, `IsoBarricade.Thump`/`Damage`/`chooseSprite` for sheet metal (`metalHealth` 5000) and metal bars (`metalBarHealth` 3000) in vanilla sheet -> bars -> planks precedence, sprinter (`speedType == 1`) `ClimbOverFenceState` (matching Java's shadowed `IsoZombie.running` vs `IsoGameCharacter.isRunning()` always false for zombies), broken-glass blood in `ClimbThroughWindowState.execute` (5x `Head`, 4x `Neck`, 3x `Torso_Upper` via `addBlood`), and live `OverlaySquares` wiring of `BrokenFences.destroyFence`, `BentFences.bendFence`, and `BentFences.checkDamageHoppableFence` into `IsoObject.Thump`, `IsoObject.getThumpableFor`, `ThumpState` (`slideAwayFromEdge`, `ThumpSound` flag mapping), `checkBreakHoppable`, `checkBreakBendableFence`, and `climbOverFence`. Measured across 14 Rosewood scenarios (`zai:401`..`410`, `zai:301`, `zai:412`..`414`): unlocked door open + `lungeThroughDoor` (`401`) and idle exit (`402`), locked door + `cognition=1` break (`403`), broken door + `lungeThroughDoor` (`404`), unlocked window open + climb (`405`), sheet metal barricade crossing 2500 (`406`) and breaking (`407`), metal-bar barricade breaking (`408`), sprinter climbing fence (`409`), broken-glass window blood (`410`: `ZBLOOD` + `OUTFIT` identical), crawler colliding with low wooden fence (`checkBreakHoppable` -> `BrokenFences.destroyFence` with left/right sprites, debris, and dropped planks, `301`), tall 6-tile chainlink below-threshold thump + `thumpFlag=6` (`412`) and collision-driven `checkBreakBendableFence` (`414`), and tall 3-tile wooden fence bending (`BentFences.bendFence` mutating all 3 tiles and resetting damage to 100, `413`). NOT PORTED / UNKNOWN: double/garage door toggle by zombies, `IsoThumpable` player-built walls/doors, `IsoWindowFrame` thumping, house alarms, attached window glass, and `IsoMovingObject.separate` against extra non-ticked `sqzombies` on the same square.
+E65o, zombie obstacle branches and `BrokenFences`/`BentFences` wiring (2026-12-23; `sh tools/oracle.sh zombieobstacles` -> `OK   zombieobstacles: 12729 lines identical` on 42.21.0; re-run on Windows against 42.23.0 on 2026-12-28 after the merge with the live zombies: 12799 lines identical; 14 scenarios; golden `tests/golden/engine/zombieobstacles.<os>.sha256`, test `oracle_hashes.rs::zombieobstacles_matches_original`; sibling `zombiethump`, `zombieclimb`, `zombieattack`, `fences` unchanged). Ported 1:1 from decompiled 42.21.0 (`iso_zombie_thump.rs`, `iso_zombie_climb.rs`, `iso_zombie_move.rs`, `iso_zombie_sp.rs`, `iso_grid_square.rs`): `IsoDoor.ToggleDoorActual` for `cognition == 1` zombies (locked door `Locked` sound + double `Hit_Door` render-effect draw falling through to thump damage, obstructed door `Blocked` sound, unlocked open with `Open` sound + `RecalcAllWithNeighbours` + vanilla 42.21.0 line 1626 `player.isLocalPlayer()` NPE aborting `ThumpState.execute` for that tick), `IsoWindow.ToggleWindow` for `cognition == 1` zombies (same-tick `ClimbThroughWindowState`), `ThumpState.lungeThroughDoor` with `LosUtil.lineClearCollide` (`line_clear_collide` + `IsoGridSquare.isDoorBlockedTo`) and `lastTargetSeenX` pathing, `IsoBarricade.Thump`/`Damage`/`chooseSprite` for sheet metal (`metalHealth` 5000) and metal bars (`metalBarHealth` 3000) in vanilla sheet -> bars -> planks precedence, sprinter (`speedType == 1`) `ClimbOverFenceState` (matching Java's shadowed `IsoZombie.running` vs `IsoGameCharacter.isRunning()` always false for zombies), broken-glass blood in `ClimbThroughWindowState.execute` (5x `Head`, 4x `Neck`, 3x `Torso_Upper` via `addBlood`), and live `OverlaySquares` wiring of `BrokenFences.destroyFence`, `BentFences.bendFence`, and `BentFences.checkDamageHoppableFence` into `IsoObject.Thump`, `IsoObject.getThumpableFor`, `ThumpState` (`slideAwayFromEdge`, `ThumpSound` flag mapping), `checkBreakHoppable`, `checkBreakBendableFence`, and `climbOverFence`. Measured across 14 Rosewood scenarios (`zai:401`..`410`, `zai:301`, `zai:412`..`414`): unlocked door open + `lungeThroughDoor` (`401`) and idle exit (`402`), locked door + `cognition=1` break (`403`), broken door + `lungeThroughDoor` (`404`), unlocked window open + climb (`405`), sheet metal barricade crossing 2500 (`406`) and breaking (`407`), metal-bar barricade breaking (`408`), sprinter climbing fence (`409`), broken-glass window blood (`410`: `ZBLOOD` + `OUTFIT` identical), crawler colliding with low wooden fence (`checkBreakHoppable` -> `BrokenFences.destroyFence` with left/right sprites, debris, and dropped planks, `301`), tall 6-tile chainlink below-threshold thump + `thumpFlag=6` (`412`) and collision-driven `checkBreakBendableFence` (`414`), and tall 3-tile wooden fence bending (`BentFences.bendFence` mutating all 3 tiles and resetting damage to 100, `413`). NOT PORTED / UNKNOWN: double/garage door toggle by zombies, `IsoThumpable` player-built walls/doors, `IsoWindowFrame` thumping, house alarms, attached window glass, and `IsoMovingObject.separate` against extra non-ticked `sqzombies` on the same square. LIVE GAME: not wired yet. The client passes no fence tables, so there zombies do not thump, bend or break fences, and a `cognition == 1` zombie that would open a door or window stops with "not ported" instead of opening it.

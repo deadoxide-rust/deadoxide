@@ -1,0 +1,2 @@
+# IsoGameCharacter.getPerkInfo, for the laziness of XpUpdate.lua (branch feat/oficios)
+zombie.characters.IsoGameCharacter$PerkInfo

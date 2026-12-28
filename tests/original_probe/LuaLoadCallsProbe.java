@@ -48,7 +48,7 @@ public class LuaLoadCallsProbe {
         System.setOut(System.err);
         ZomboidFileSystem.instance.setCacheDir(a[0]);
         ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         LuaManager.init();
         wrapTable(LuaManager.env, "", 1);
         KahluaTable mts = KahluaUtil.getClassMetatables(LuaManager.platform, LuaManager.env);

@@ -1,0 +1,11 @@
+# vision memory: one pose per scenario, same render settings (a clear day, no lights, no sky colour); see tests/vision_memory_walk.txt
+# name walkPos rmod gmod bmod ambient night viewDist viewDistMax skyLight lightSourceUpdate
+mem_street_e street_e 1.0 1.0 1.0 0.8 0.0 42 42 0 100
+mem_street_w street_w 1.0 1.0 1.0 0.8 0.0 42 42 0 100
+mem_street_e2 street_e2 1.0 1.0 1.0 0.8 0.0 42 42 0 100
+mem_street_n street_n 1.0 1.0 1.0 0.8 0.0 42 42 0 100
+mem_street_s street_s 1.0 1.0 1.0 0.8 0.0 42 42 0 100
+mem_room_n room_n 1.0 1.0 1.0 0.8 0.0 42 42 0 100
+mem_room_s room_s 1.0 1.0 1.0 0.8 0.0 42 42 0 100
+mem_room_e room_e 1.0 1.0 1.0 0.8 0.0 42 42 0 100
+mem_room_n2 room_n2 1.0 1.0 1.0 0.8 0.0 42 42 0 100

@@ -1,0 +1,4 @@
+# moveables: the info window, radios and televisions, the generator update after placing
+zombie.radio.devices.DeviceData
+zombie.ui.TextDrawObject
+zombie.iso.objects.IsoGenerator

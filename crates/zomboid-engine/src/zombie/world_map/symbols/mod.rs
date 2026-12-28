@@ -1,2 +1,9 @@
 pub mod map_symbol_definitions;
+pub mod symbol_layout;
+pub mod symbols_layout_data;
+pub mod symbols_render_data;
+pub mod symbols_state;
+pub mod text_layout;
+pub mod world_map_base_symbol;
+pub mod world_map_symbol_collisions;
 pub mod world_map_symbols;

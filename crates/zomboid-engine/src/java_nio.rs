@@ -316,14 +316,10 @@ impl ByteBufferWriter {
     }
 
     fn put_slice(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            if self.position < self.data.len() {
-                self.data[self.position] = b;
-            } else {
-                self.data.push(b);
-            }
-            self.position += 1;
-        }
+        let over = bytes.len().min(self.data.len() - self.position);
+        self.data[self.position..self.position + over].copy_from_slice(&bytes[..over]);
+        self.data.extend_from_slice(&bytes[over..]);
+        self.position += bytes.len();
     }
 
     /// ByteBuffer.put(byte)
@@ -377,6 +373,25 @@ pub fn write_string(w: &mut ByteBufferWriter, s: Option<&str>) {
         }
         _ => w.put_short(0),
     }
+}
+
+/// java.io.DataOutputStream.writeUTF: an unsigned short byte count, then "modified UTF-8" (see `read_utf`). A string of
+/// more than 65535 bytes is the original's `UTFDataFormatException`; none written here comes near it.
+pub fn write_utf(w: &mut ByteBufferWriter, s: &str) {
+    let mut bytes = Vec::with_capacity(s.len());
+    for c in s.encode_utf16() {
+        match c {
+            1..=0x7F => bytes.push(c as u8),
+            0 | 0x80..=0x7FF => bytes.extend([0xC0 | (c >> 6) as u8, 0x80 | (c & 0x3F) as u8]),
+            _ => bytes.extend([
+                0xE0 | (c >> 12) as u8,
+                0x80 | ((c >> 6) & 0x3F) as u8,
+                0x80 | (c & 0x3F) as u8,
+            ]),
+        }
+    }
+    w.put_short(bytes.len() as i16);
+    w.put_bytes(&bytes);
 }
 
 /// zombie.GameWindow.WriteString(DataOutputStream, String): an int UTF-16 code-unit count, then each `char` big-endian.

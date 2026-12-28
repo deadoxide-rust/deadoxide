@@ -1,0 +1,38 @@
+# Several game hours of a single-player character (BodyProbe scenarios, see tests/body_cases.txt): every tick is the
+# original's nutrition.update() and then the whole IsoGameCharacter.updateInternal, at 60 FPS (mult=1) on a 60 minute
+# day unless mult says faster. 9000 ticks of mult=1 are one hour.
+# -- no trait that changes the needs, outdoors on a mild day: 8 hours at 60 FPS
+1:72000:nutrition+update:9000:stats+nut+moodles+thermo+parts+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,daylight=0.6,lastsq=1
+# -- the traits of the needs, the same 8 hours
+2:72000:nutrition+update:9000:stats+nut+moodles+thermo+parts+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,daylight=0.6,trait=highthirst+heartyappetite+needsmoresleep+smoker+agoraphobic
+3:72000:nutrition+update:9000:stats+nut+moodles+thermo+parts+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,daylight=0.6,trait=lowthirst+lighteater+needslesssleep+resilient+outdoorsman
+# -- a whole day and a half until hunger and thirst hurt
+4:81000:nutrition+update:9000:stats+nut+moodles+parts+bodyst+effects+draws:mult=4,mpd=60,sp=1,clock=1,sqfield=1,temp=18,daylight=0.5
+5:81000:nutrition+update:9000:stats+nut+moodles+parts+bodyst+effects+draws:mult=4,mpd=60,sp=1,clock=1,sqfield=1,temp=18,daylight=0.5,trait=highthirst+heartyappetite+needsmoresleep+cowardly+pronetoillness
+# -- indoors: idleness, boredom and unhappiness; the small room of the claustrophobic
+6:36000:nutrition+update:9000:stats+moodles+bodyst+effects+draws:mult=2,mpd=60,sp=1,clock=1,sqfield=1,lastsq=1,room=1,roomsize=20,inroom=1,roof=1,building=1,temp=20,daylight=0.5
+7:36000:nutrition+update:9000:stats+moodles+bodyst+effects+draws:mult=2,mpd=60,sp=1,clock=1,sqfield=1,lastsq=1,room=1,roomsize=20,inroom=1,roof=1,building=1,temp=20,daylight=0.5,trait=claustrophobic+smoker
+# -- running, sneaking and sitting
+8:36000:nutrition+update:9000:stats+nut+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,moving=1,running=1,ch.currentSpeed=0.06,fitness=5,strength=5
+9:36000:nutrition+update:9000:stats+nut+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,lastsq=1,temp=22,sit=1,stat.Endurance=0.4
+# -- panic: zombies in sight, the months survived, the discomfort it hides; the calm of the desensitized
+10:9000:nutrition+update:1500:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,zombies=8,stat.Panic=60
+11:9000:nutrition+update:1500:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,zombies=8,stat.Panic=60,ch.hoursSurvived=2400,trait=cowardly
+12:9000:nutrition+update:1500:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=0,wind=0.6,rain=0.8,stat.Wetness=90,stat.Discomfort=60,stat.Panic=100,trait=brave
+13:9000:nutrition+update:1500:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,zombies=8,stat.Panic=60,trait=desensitized
+# -- a bleeding wound: the fear of it, with and without hemophobia (flagged as bleeding there, with no bleeding time: the blood
+#    an open wound adds is OutfitRNG's)
+14:18000:nutrition+update:3000:stats+moodles+parts+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,bp.2.scratched=1,bp.2.scratchTime=9,bp.2.bleeding=1,bp.2.bleedingTime=3,bp.4.health=60
+15:18000:nutrition+update:3000:stats+moodles+parts+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,bp.2.bleeding=1,bp.4.health=60,trait=hemophobic,blood=0.4
+# -- the medicines wear off
+16:18000:nutrition+update:3000:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,ch.betaEffect=6600,ch.betaDelta=0.3,stat.Panic=80,ch.depressFirstTakeTime=3000,ch.depressEffect=6600,stat.Unhappiness=70
+17:18000:nutrition+update:3000:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=22,ch.sleepingTabletEffect=6600,ch.sleepingTabletDelta=0.1,ch.painEffect=5400,ch.painDelta=0.45,stat.Fatigue=0.7
+# -- a cold: sneezes, coughs and the recovery indoors
+18:36000:nutrition+update:6000:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=5,rain=0.6,humidity=0.9,bd.hasACold=1,bd.coldStrength=35
+19:36000:nutrition+update:6000:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,lastsq=1,room=1,roomsize=20,inroom=1,roof=1,building=1,temp=20,bd.hasACold=1,bd.coldStrength=70,bd.coldReduction=50
+20:36000:nutrition+update:6000:stats+moodles+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=20,trait=smoker,bd.timeToSneezeOrCough=600
+# -- clothes in the rain and in the sun: layers, a waterproof coat, a hole, an umbrella, sweat; a cold caught in the rain
+21:36000:nutrition+update:4000:stats+moodles+thermo+parts+bodyst+worn+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=8,wind=0.4,rain=0.7,humidity=0.9,wear=Base.Hat_BaseballCap+Base.Tshirt_PoloStripedTINT+Base.Socks_Ankle+Base.Shoes_Black+Base.Trousers_Denim+Base.Jacket_Leather
+22:36000:nutrition+update:4000:stats+moodles+thermo+parts+bodyst+worn+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=8,wind=0.4,rain=0.7,humidity=0.9,wear=Base.Tshirt_PoloStripedTINT+Base.Shoes_ArmyBoots+Base.Trousers_Denim+Base.PonchoYellow,umbrella=1,trait=pronetoillness
+23:36000:nutrition+update:4000:stats+moodles+thermo+parts+bodyst+worn+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=38,daylight=0.9,wear=Base.Hat_Beany+Base.Tshirt_PoloStripedTINT+Base.Gloves_LeatherGloves+Base.Trousers_Denim+Base.Jumper_RoundNeck+Base.Jacket_Leather
+24:36000:nutrition+update:4000:stats+moodles+thermo+parts+bodyst+worn+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,lastsq=1,room=1,roomsize=20,inroom=1,roof=1,building=1,temp=20,wear=Base.Tshirt_PoloStripedTINT+Base.Shoes_Black+Base.Trousers_Denim+Base.Jacket_Padded,wet.0=90,wet.1=100,wet.2=70,wet.3=30,cond.2=4,hole.1.6=1,hole.2.11=1,stat.Wetness=80,bp.6.wetness=80,trait=outdoorsman

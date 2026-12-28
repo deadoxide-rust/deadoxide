@@ -1,0 +1,2 @@
+# The radio (ZomboidRadio, RadioScriptManager, RadioChannel/Script/BroadCast/Line, RadioData.xml, RADIO_SAVE.txt, RadioTranslationData): the commands of tests/radio_cases.txt on the original and on the port; crafted files are in tests/radio_crafted, the 4th argument is the player's own save (its RADIO_SAVE.txt is read as @real)
+sel radio && server_case radio RadioProbe "$HERE/tests/radio_cases.txt" "$HERE/tests/radio_crafted" "$PZ_SAVE"

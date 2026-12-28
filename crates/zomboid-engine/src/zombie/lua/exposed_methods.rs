@@ -10,6 +10,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::zombie::core::display_mode::DisplayMode;
+
 use super::exposer::{is_instance, Fail, Imp, JavaEnum, JavaObject, JavaStatics, Ret};
 use crate::java_formatter::FormatArg;
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTableImpl;
@@ -35,11 +37,172 @@ use crate::zombie::world_map::symbols::map_symbol_definitions::{
     MapSymbolDefinition, MapSymbolDefinitions,
 };
 
+/// The installed clothing registry (by registry index) and decals behind the main menu's `instanceItem`.
+pub type MenuClothingAssets = (
+    Vec<Option<crate::zombie::core::skinnedmodel::population::clothing_item::ClothingItem>>,
+    Option<crate::zombie::core::skinnedmodel::population::clothing_decals::ClothingDecals>,
+);
+
+/// The `vis` byte of a square by its x, y, z
+pub type SquareVis = Rc<dyn Fn(i32, i32, i32) -> u8>;
+
 /// The Java state behind the exposed classes (statics in the original).
 #[derive(Default)]
 pub struct State {
+    /// zombie.worldMap.WorldMapImages.s_filenameToImages
+    pub world_map_images: RefCell<crate::zombie::world_map::world_map_images::WorldMapImagesCache>,
+    /// zombie.worldMap.WorldMapData.s_fileNameToData
+    pub world_map_data: RefCell<crate::zombie::world_map::world_map_data::WorldMapDataCache>,
+    /// zombie.iso.MapFiles.getCurrentMapFiles of the loaded world, without their lot headers
+    pub map_files: RefCell<Vec<crate::zombie::iso::map_files::MapFiles>>,
+    /// zombie.worldMap.WorldMapSettings.instance
+    pub map_settings: RefCell<Option<Rc<super::exposed_map_windows::SettingsObject>>>,
+    /// zombie.core.Core.blinkAlpha
+    pub blink: RefCell<super::exposed_map_windows::Blink>,
+    /// UIManager.clock, once the client made it
+    pub clock: RefCell<Option<Rc<super::exposed_window_methods::ClockObject>>>,
+    /// IsoWorld.drawWorld (`true` in the original's field; the Lua sets it before it is ever read)
+    pub draw_world: std::cell::Cell<bool>,
+    /// zombie.GameWindow.closeRequested, set by Core.quitToDesktop.
+    pub close_requested: std::cell::Cell<bool>,
+    /// Lua or the waking up called GameWindow.save(true): the window saves after the frame
+    pub save_requested: std::cell::Cell<bool>,
+    /// zombie.core.Core.exiting, set by Core.quit in a game and by Core.exitToMenu.
+    pub exiting: std::cell::Cell<bool>,
+    /// The sound of a client with sound (None: `Core.soundDisabled`, the Dummy classes)
+    pub audio: RefCell<Option<Rc<super::sound_host::AudioHost>>>,
+    /// SoundManager.pauseSoundAndMusic during the main menu's shutdown.
+    pub menu_audio_paused: std::cell::Cell<bool>,
+    /// The installed clothing registry and decals used by main-menu `instanceItem` choices.
+    pub menu_clothing_assets: RefCell<Option<MenuClothingAssets>>,
+    pub menu_outfit_rng:
+        RefCell<crate::zombie::core::skinnedmodel::population::outfit_rng::OutfitRng>,
+    /// Which game is being played (Core.gameMode and the like).
+    pub game: RefCell<super::exposed_savefile::CoreGame>,
+    pub(super) character_spawn: RefCell<super::character_spawn::CharacterSpawn>,
+    /// zombie.modding.ActiveMods' statics, and the Lua value of each list.
+    pub active_mods: RefCell<crate::zombie::modding::active_mods::ActiveModsState>,
+    pub active_mods_objects: RefCell<HashMap<usize, Rc<super::exposed_savefile::ActiveModsObject>>>,
+    /// The Lua value of each `ChooseGameInfo.Mod`, by its handle
+    pub mod_objects: RefCell<HashMap<usize, Rc<super::exposed_mods::ModObject>>>,
+    /// Lua called forceChangeState(LoadingQueueState.new()); the host takes it.
+    pub forced_loading: std::cell::Cell<bool>,
     /// Live UI command recording and input state (inactive in headless boot probes).
     pub ui_runtime: RefCell<super::ui_runtime::RuntimeState>,
+    /// IsoPlayer.players (the Lua object of each local player; None is null) and IsoPlayer.instance.
+    pub iso_players: RefCell<[Option<Object>; 4]>,
+    pub iso_player_instance: RefCell<Option<Object>>,
+    /// IsoWorld.instance.currentCell (= IsoCell.instance), the Lua object of the cell IsoWorld.init loaded.
+    pub iso_cell: RefCell<Option<Object>>,
+    /// IsoWorld.weather once Lua set it ("sunny" before)
+    pub weather: RefCell<Option<Object>>,
+    /// IsoCell.drag of that cell: each player's dragged building item (a Lua table), null until setDrag
+    pub iso_cell_drag: RefCell<[Option<crate::se::krka::kahlua::vm::object::TableRef>; 4]>,
+    /// IsoObjectPicker.Instance, UIManager.picked and the squares seen
+    pub pick: RefCell<crate::zombie::iso::iso_object_picker::Picking>,
+    /// The loaded cell's chunks and chunk maps (set with `iso_cell`), and the IsoGridSquare object of each square
+    /// handed to Lua (one per square, as Lua compares them by identity)
+    pub world_grid: RefCell<Option<Rc<RefCell<super::world_init_host::WorldGrid>>>>,
+    pub squares: RefCell<HashMap<(i32, i32, i32), Rc<super::exposed_player::GridSquareObject>>>,
+    /// `IsoGridSquare.staticMovingObjects` of the squares near the player
+    pub corpses: RefCell<super::corpse_object::NearCorpses>,
+    /// UIManager.PickedTile and the player's build button
+    pub build: super::building::BuildState,
+    /// The live vehicles (IsoCell.vehicles and what is around them)
+    pub vehicles: super::vehicles::VehicleWorld,
+    /// The systems of zombie.globalObjects, their objects and messages
+    pub global_objects: RefCell<super::exposed_global_objects::GlobalObjects>,
+    /// ZomboidRadio.instance and its RecordedMedia
+    pub radio: RefCell<super::exposed_radio::RadioState>,
+    /// VirtualZombieManager.instance
+    pub virtual_zombies: RefCell<crate::zombie::virtual_zombie_manager::VirtualZombieManager>,
+    /// AnimalDefinitions' and AnimalGenomeDefinitions' statics
+    pub animals: RefCell<super::exposed_animals::AnimalState>,
+    pub live_animals: super::animals::AnimalSession,
+    /// The statics of zombie.chat.ChatUtility, and ChatManager's instance
+    pub chat_icons: RefCell<crate::zombie::chat::chat_utility::ChatIcons>,
+    pub chat_manager: RefCell<crate::zombie::chat::chat_manager::ChatManager>,
+    /// The world load's tables (the sprites the squares' objects use), set with `world_grid`
+    pub world_tables: RefCell<Option<super::world_init_host::SharedTables>>,
+    /// The same of a new game until its WorldDictionary.bin is written
+    pub new_world_tables: RefCell<Option<super::world_init_host::NewGameTables>>,
+    /// The Lua values of those sprites and of their PropertyContainers, by class
+    pub sprites: RefCell<
+        HashMap<
+            (
+                crate::zombie::iso::sprite::iso_sprite_manager::SpriteRef,
+                &'static str,
+            ),
+            Rc<super::exposed_sprites::SpriteObject>,
+        >,
+    >,
+    /// The Lua value of each room (exposed_doors)
+    pub rooms: RefCell<HashMap<usize, Rc<super::exposed_doors::RoomObject>>>,
+    /// The Lua value of each IsoSpriteGrid
+    pub sprite_grids: RefCell<
+        HashMap<
+            crate::zombie::iso::sprite::iso_sprite_manager::GridRef,
+            Rc<super::world_object::SpriteGridObject>,
+        >,
+    >,
+    /// The Lua value of each building and of its definition
+    pub buildings: RefCell<HashMap<(usize, &'static str), Rc<super::world_object::BuildingObject>>>,
+    /// Render3DItem's item of the last frame, until the host takes it
+    pub cursor_item: RefCell<Option<super::placement::CursorItem>>,
+    /// What Lua changed in the world, until the host gives it to the world scene
+    pub world_requests: RefCell<Vec<super::exposed_doors::WorldRequest>>,
+    /// The stoves and the foods that change with the clock
+    pub appliances: super::appliances::Appliances,
+    /// testHelicopter (true) or endHelicopter (false), until the next frame
+    pub helicopter_request: std::cell::Cell<Option<bool>>,
+    pub traps: super::iso_trap::Traps,
+    pub chargers: super::battery_charger::Chargers,
+    pub attached_lists: super::wall_corner::AttachedLists,
+    pub mannequins: super::mannequin::Mannequins,
+    pub seating: RefCell<Option<Rc<crate::zombie::seating::SeatingManager>>>,
+    /// ZomboidRadio.devices, the televisions' screens and lights, and the radio the player carries
+    pub radio_devices: super::radio_devices::RadioDevices,
+    /// IsoGenerator.AllGenerators
+    pub generators: super::generator::Generators,
+    /// IsoCell.processIsoObject, its washers and dryers
+    pub machines: super::laundry::Machines,
+    pub fires: super::fire::Fires,
+    /// The `getModData` tables of items that Lua holds
+    pub item_mod_data: RefCell<
+        Vec<(
+            Rc<dyn crate::se::krka::kahlua::vm::object::Userdata>,
+            crate::se::krka::kahlua::vm::object::TableRef,
+        )>,
+    >,
+    /// The items whose changes could not be written, each told once (`container_follow`)
+    pub unsaved_items: RefCell<std::collections::BTreeSet<String>>,
+    /// What the `OnLoadMapZones` handlers register into
+    pub map_zones: RefCell<super::exposed_map_zones::MapZones>,
+    pub live_zones: super::live_zones::LiveZones,
+    /// IsoMarkers.instance and WorldMarkers.instance
+    pub markers: super::foraging::Markers,
+    /// FishSchoolManager.INSTANCE
+    pub fish: RefCell<crate::zombie::iso::fish_school_manager::FishSchoolManager>,
+    /// GlobalModData.instance, and the statics of TemplateText and StashSystem
+    pub world_state: RefCell<super::world_state::WorldState>,
+    /// zombie.characters.HaloTextHelper's statics
+    pub halo_text: RefCell<super::new_game_player::HaloText>,
+    /// What is over the player's head (`overhead_text`)
+    pub overhead: RefCell<super::overhead_text::Overhead>,
+    /// zombie.entity.components.fluids.Fluid's objects
+    pub fluids: super::fluid_container::Fluids,
+    /// ErosionMain.instance
+    pub erosion: RefCell<Option<crate::zombie::erosion::erosion_main::ErosionMain>>,
+    /// WorldMapVisited.instance
+    pub map_visited: RefCell<super::exposed_map_visited::MapVisitedState>,
+    /// LightingJNI's `vis` byte (1 seen, 2 can see, 4 could see) of a square x, y, z: the world window gives it
+    pub square_vis: RefCell<Option<SquareVis>>,
+    /// SearchMode.instance (made by getInstance, null again after reset)
+    pub search_mode: RefCell<Option<Rc<super::exposed_search_mode::SearchModeObject>>>,
+    /// The crafting recipes as Lua sees them, with what their lines take
+    pub crafting: super::crafting::CraftingState,
+    /// The static methods of ISWorldObjectContextMenuLogic, once loaded (`context_menu_logic`)
+    pub context_menu_logic: RefCell<Option<TableRef>>,
     /// SandboxOptions.instance, made when the exposer reads the field.
     pub sandbox_options: RefCell<Option<Rc<SandboxOptionsObject>>>,
     /// Core.getInstance()
@@ -60,13 +223,36 @@ pub struct State {
     /// What the client's startup (GameWindow.init, initShared) left, when the host ran it before LuaManager.init;
     /// `None` for a Lua state made on its own (the translations, fonts and scripts not loaded).
     pub client: RefCell<Option<Rc<crate::zombie::game_window::ClientStartup>>>,
+    /// What Lua set on an item script (setCanBeForaged; forageFocusCategories), by item index
+    pub forage_items: RefCell<HashMap<usize, (bool, std::collections::BTreeSet<String>)>>,
+    /// `Item.actualWeight` of the Moveable scripts an InstanceItem changed, by item index
+    pub item_weights: RefCell<HashMap<usize, f32>>,
+    /// The global `Hook`'s events (LuaHookManager)
+    pub hooks: RefCell<Option<Rc<super::lua_event_manager::EventRegistry>>>,
+    pub player_extra: super::player_extra::PlayerExtra,
+    pub flies: super::square_extra::Flies,
+    pub ui_blink: super::small_extra::BlinkInfo,
+    pub sat_chairs: super::wall_extra::SatChairs,
+    /// InventoryItem.setReplaceOnUse (false) and DrainableComboItem.setReplaceOnDeplete (true), by item id
+    pub item_replacements: RefCell<HashMap<(i32, bool), Option<String>>>,
+    /// IsoWorld.instance.metaGrid's minX, minY, maxX and maxY (None: before CreateStep1)
+    pub meta_grid_bounds: std::cell::Cell<Option<[i32; 4]>>,
     /// The Item objects handed to Lua, by item index.
     pub items: RefCell<HashMap<usize, Rc<super::exposed_game::ItemObject>>>,
-    /// The option objects of SandboxOptions.instance handed to Lua, by option index.
+    /// The option objects handed to Lua, by (their SandboxOptions value's address, option index).
     pub sandbox_option_objects:
-        RefCell<HashMap<usize, Rc<super::exposed_game::SandboxOptionObject>>>,
+        RefCell<HashMap<(usize, usize), Rc<super::exposed_game::SandboxOptionObject>>>,
     /// The Texture objects handed to Lua, by texture.
     pub textures: RefCell<HashMap<usize, Rc<super::exposed_game::TextureObject>>>,
+    /// GameWindow.averageFPS
+    pub frame_rate: RefCell<super::window_globals::FrameRate>,
+    /// Core.offscreenBuffer's zoom and IsoCamera.cameras[0], as the world scene drew its last frame (None: no world).
+    pub offscreen_buffer:
+        RefCell<crate::zombie::core::textures::multi_texture_fbo2::MultiTextureFbo2>,
+    pub camera: RefCell<Option<crate::zombie::iso::player_camera::PlayerCamera>>,
+    /// IsoWater's and IsoPuddles' `instance` (None until getInstance)
+    pub iso_water: RefCell<Option<crate::zombie::iso::iso_water::IsoWater>>,
+    pub iso_puddles: RefCell<Option<crate::zombie::iso::iso_puddles::IsoPuddles>>,
     /// zombie.SystemDisabler's switches.
     pub system_disabler: RefCell<crate::zombie::system_disabler::SystemDisabler>,
     /// zombie.core.PerformanceSettings' statics.
@@ -74,19 +260,54 @@ pub struct State {
         RefCell<crate::zombie::core::performance_settings::PerformanceSettings>,
     /// TextureID.useFiltering (`useTextureFiltering(bool)`).
     pub use_texture_filtering: std::cell::Cell<bool>,
+    /// VoiceManager.instance.testingMicrophone (setTestingMicrophone). Its `testingMicrophoneMs` (the wall clock) is
+    /// read only by the voice thread, which nothing on the menu path starts (VoiceInitClient), so it is not kept.
+    pub voice_testing_microphone: std::cell::Cell<bool>,
+    /// ChooseGameInfo.Maps as getMapInfo fills it: map folder name â†’ its details (failures are not kept).
+    pub map_details: RefCell<
+        std::collections::HashMap<String, crate::zombie::game_states::choose_game_info::Map>,
+    >,
     /// GameWindow.doRenderEvent (private: whether a frame fires OnRenderTick/OnPostRender).
     pub do_render_event: std::cell::Cell<bool>,
     /// The Language objects handed to Lua (a Language is one object in Java: found again by identity) and
     /// `Translator.availableLanguage`, the list `getAvailableLanguage` returns.
     pub language_objects: RefCell<
         Vec<(
-            Rc<crate::zombie::core::language::Language>,
+            std::sync::Arc<crate::zombie::core::language::Language>,
             Rc<super::exposed_game::LanguageObject>,
         )>,
     >,
     pub available_language: RefCell<Option<Rc<ArrayListObject>>>,
+    /// SurvivorDesc.idCount (the next descriptor's id).
+    pub survivor_desc_id_count: std::cell::Cell<i32>,
+    /// IsoMovingObject.idCount and IsoGameCharacter.instanceId.
+    pub character_ids: RefCell<crate::zombie::characters::iso_survivor::CharacterIds>,
+    /// OutfitRNG's LocationRNG (one per thread in the original): all zero until something seeds it (each
+    /// InventoryItemFactory.CreateItem does, see zombie::inventory::inventory_item_factory::create_item).
+    pub outfit_rng: RefCell<crate::zombie::core::skinnedmodel::population::outfit_rng::OutfitRng>,
+    /// The HumanVisual objects handed to Lua, by their SurvivorDesc value's address.
+    pub human_visual_objects:
+        RefCell<HashMap<usize, Rc<super::exposed_creation::HumanVisualObject>>>,
+    /// The HairStyles/BeardStyles objects handed to Lua.
+    pub style_objects: RefCell<super::exposed_creation::StyleObjects>,
+    /// The VoiceStyle objects handed to Lua, by index in VoiceStyles.instance.styles.
+    pub voice_style_objects: RefCell<HashMap<usize, Rc<super::exposed_boot::VoiceStyleObject>>>,
+    /// ObjectTooltip's statics.
+    pub tooltip: RefCell<super::object_tooltip::TooltipStatics>,
+    /// VideoTexture.successfullyLoaded: the video objects by media path.
+    pub video_textures: RefCell<HashMap<String, Rc<super::exposed_io::VideoTextureObject>>>,
+    /// The trait (false) and profession (true) definition objects handed to Lua, by index.
+    pub definition_objects:
+        RefCell<HashMap<(bool, usize), Rc<super::exposed_definitions::DefinitionObject>>>,
     /// UIManager's element lists.
     pub ui_manager: RefCell<crate::zombie::ui::ui_manager::UIManager>,
+    /// SpriteRenderer.instance: the sprites the UI frame queues (see zombie::core::sprite_renderer).
+    pub sprite_renderer: RefCell<crate::zombie::core::sprite_renderer::SpriteRenderer>,
+    /// zombie.input.Mouse's statics (fed by the host).
+    pub mouse: RefCell<crate::zombie::input::mouse::Mouse>,
+    /// zombie.input.GameKeyboard's statics and its KeyboardState (fed by the host).
+    pub keyboard: RefCell<crate::zombie::input::game_keyboard::GameKeyboard>,
+    pub clipboard: RefCell<super::text_entry::Clipboard>,
     /// The AngelCodeFont objects handed to Lua, by font.
     pub fonts: RefCell<
         Vec<(
@@ -94,6 +315,14 @@ pub struct State {
             Rc<super::exposed_game::AngelCodeFontObject>,
         )>,
     >,
+    /// Item.usedInRecipes and isUsedInBuildRecipes, made by the first question (item_menu)
+    pub recipe_uses: RefCell<Option<Rc<super::item_menu::RecipeUses>>>,
+    /// MapItem.worldMapInstance and the symbols of the other map items Lua showed on a map
+    pub map_items: RefCell<super::exposed_map_symbols::MapItems>,
+    /// zombie.core.Colors' tables and their Lua objects (made by the first use, see `exposed_colors`).
+    pub colors: RefCell<Option<super::exposed_colors::ColorsState>>,
+    /// AccountDBHelper.instance (getInstance makes it; it holds the server list database's connection).
+    pub account_db_helper: RefCell<crate::zombie::savefile::account_db_helper::AccountDBHelper>,
 }
 
 /// zombie.SandboxOptions as a Lua value.
@@ -130,12 +359,73 @@ pub struct CoreObject {
     pub mp_text_color: RefCell<Option<Rc<ColorInfo>>>,
     /// `isAzerty` (false).
     pub is_azerty: std::cell::Cell<bool>,
+    /// Core.isSelectingAll (false)
+    pub is_selecting_all: std::cell::Cell<bool>,
     /// `iPerfSkybox` (1), `perfReflections` (true) and `iPerfPuddles` (0): what the options file held at load.
     pub i_perf_skybox: std::cell::Cell<i32>,
     pub perf_reflections: std::cell::Cell<bool>,
     pub i_perf_puddles: std::cell::Cell<i32>,
     /// `keyMaps` and `keyBindingByKeyValue`.
     pub key_maps: RefCell<crate::zombie::core::core::KeyMaps>,
+    /// `optionModsEnabled` (a static, true; only setOptionModsEnabled and IngameState change it, not the options
+    /// file).
+    pub option_mods_enabled: std::cell::Cell<bool>,
+    /// `modsPopupDone` (false; only setModsPopupDone changes it)
+    pub mods_popup_done: std::cell::Cell<bool>,
+    /// `Core.width` / `Core.height` (public statics, 1280 x 720 until GameWindow.InitDisplay's Core.init sets them to
+    /// the display's size; Core.setScreenSize after)
+    pub width: std::cell::Cell<i32>,
+    pub height: std::cell::Cell<i32>,
+    /// `optionsOnStartup` (a static HashMap<String, Object>: an option's value when the game started, kept by
+    /// GameOption.restartRequired)
+    pub options_on_startup: RefCell<HashMap<Option<String>, Object>>,
+    /// `displayCursor` (true until setDisplayCursor)
+    pub display_cursor: std::cell::Cell<bool>,
+    /// `delayResetLuaActiveMods` / `delayResetLuaReason` (Core.DelayResetLua), and what Core.ResetLua
+    /// asked for: the client boots the session again once the script is done
+    pub delay_reset_lua: RefCell<Option<(Option<String>, Option<String>)>>,
+    /// The display Core.setDisplayModeInternal works on (org.lwjglx.opengl.Display, owned by the window client)
+    pub display: DisplayHost,
+}
+
+/// org.lwjglx.opengl.Display as the window client reports it, and the Core.setDisplayMode calls the window has yet to
+/// carry out (the original runs them on the render thread, `RenderThread.invokeOnRenderContext`; here the client takes
+/// them from `pending` and changes its window).
+pub struct DisplayHost {
+    /// Display.getWidth/getHeight/isFullscreen/isBorderlessWindow: the mode the last setDisplayModeInternal set (the
+    /// client's window as made at boot until then)
+    pub current: std::cell::Cell<super::client_boot::DisplayRequest>,
+    /// Display.getDesktopDisplayMode
+    pub desktop: std::cell::Cell<DisplayMode>,
+    /// Display.getAvailableDisplayModes (glfwGetVideoModes of the primary monitor; empty with no display)
+    pub modes: RefCell<Vec<DisplayMode>>,
+    /// The modes set and not yet carried out by the window
+    pub pending: RefCell<Vec<super::client_boot::DisplayRequest>>,
+    /// DebugLog lines of setDisplayModeInternal / setScreenSize (and OnResolutionChange callback errors), for the
+    /// window client to print
+    pub log: RefCell<Vec<String>>,
+}
+
+impl Default for DisplayHost {
+    fn default() -> DisplayHost {
+        DisplayHost {
+            current: std::cell::Cell::new(super::client_boot::DisplayRequest {
+                width: CORE_WIDTH,
+                height: CORE_HEIGHT,
+                fullscreen: false,
+                borderless: false,
+            }),
+            desktop: std::cell::Cell::new(DisplayMode {
+                width: CORE_WIDTH,
+                height: CORE_HEIGHT,
+                bpp: 32,
+                freq: 60,
+            }),
+            modes: RefCell::new(Vec::new()),
+            pending: RefCell::new(Vec::new()),
+            log: RefCell::new(Vec::new()),
+        }
+    }
 }
 
 /// zombie.core.Core.height (public static, 720 until the display is created).
@@ -157,17 +447,26 @@ impl CoreObject {
             no_target_color: Rc::new(ColorInfo::new(1.0, 1.0, 1.0, 1.0)),
             mp_text_color: RefCell::new(None),
             is_azerty: std::cell::Cell::new(false),
+            is_selecting_all: std::cell::Cell::new(false),
             i_perf_skybox: std::cell::Cell::new(1),
             perf_reflections: std::cell::Cell::new(true),
             i_perf_puddles: std::cell::Cell::new(0),
             key_maps: RefCell::new(Default::default()),
+            option_mods_enabled: std::cell::Cell::new(true),
+            mods_popup_done: std::cell::Cell::new(false),
+            width: std::cell::Cell::new(CORE_WIDTH),
+            height: std::cell::Cell::new(CORE_HEIGHT),
+            options_on_startup: RefCell::new(HashMap::new()),
+            display_cursor: std::cell::Cell::new(true),
+            delay_reset_lua: RefCell::new(None),
+            display: DisplayHost::default(),
         }
     }
 
     /// zombie.core.Core.getOptionFontSizeReal, with `getScreenHeight()` = Core.height.
     pub fn get_option_font_size_real(&self) -> i32 {
         let size = self.options.borrow().get("optionFontSize").int_value();
-        crate::zombie::core::core::get_option_font_size_real(size, CORE_HEIGHT)
+        crate::zombie::core::core::get_option_font_size_real(size, self.height.get())
     }
 
     /// zombie.core.Core.getOptionControllerButtonStyleString
@@ -232,6 +531,9 @@ impl Userdata for ArrayListObject {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
+    fn as_any_rc(self: Rc<Self>) -> Option<Rc<dyn std::any::Any>> {
+        Some(self)
+    }
 }
 
 /// zombie.iso.Vector2 as a Lua value.
@@ -261,12 +563,13 @@ fn fmt_f(f: f32) -> String {
     format!("{:.6}", f64::from(f))
 }
 
-pub(super) fn hash<T>(t: &T) -> usize {
+pub(crate) fn hash<T>(t: &T) -> usize {
     (t as *const T as usize >> 4) & 0x7fff_ffff
 }
 
 /// Classes whose registry constants print as their ResourceLocation (`Registries.X.getLocation(this).toString()`).
-const LOCATION_REGISTRIES: [&str; 4] = [
+const LOCATION_REGISTRIES: [&str; 5] = [
+    "zombie.scripting.objects.AmmoType",
     "zombie.scripting.objects.CharacterTrait",
     "zombie.scripting.objects.CharacterProfession",
     "zombie.scripting.objects.ItemBodyLocation",
@@ -284,6 +587,7 @@ pub fn object_to_string(o: &JavaObject) -> Option<String> {
         // GameMode.toString: its id
         "zombie.input.KeybindId"
         | "zombie.characters.skills.PerkFactory$Perk"
+        | "zombie.scripting.objects.ModelKey"
         | "zombie.core.GameMode" => Some(o.id.to_string()),
         "zombie.scripting.objects.ItemKey" => Some(format!("Base.{}", o.id)),
         _ => None,
@@ -300,6 +604,15 @@ pub fn static_object(
     class: &'static JavaClass,
     id: &'static str,
 ) -> R<Object> {
+    if owner == class.name && owner == "zombie.entity.components.fluids.Fluid" {
+        return Ok(super::fluid_container::static_field(statics, field));
+    }
+    // Colors' Color fields: the colour instances of its tables
+    if owner == "zombie.core.Colors" {
+        if let Some(o) = super::exposed_colors::static_field(statics, field, id) {
+            return Ok(o);
+        }
+    }
     Ok(match (owner, field, class.name) {
         ("zombie.SandboxOptions", "instance", _) => {
             Object::Userdata(sandbox_options_instance(statics, thread)?)
@@ -331,6 +644,8 @@ pub fn singleton(statics: &Rc<JavaStatics>, class: &'static JavaClass) -> Object
         "zombie.scripting.ScriptManager" => ud(Rc::new(ScriptManagerObject::default())),
         name => super::exposed_world::make_singleton(name)
             .or_else(|| super::exposed_client::make_singleton(name))
+            .or_else(|| super::exposed_server_settings::make_singleton(name))
+            .or_else(|| super::exposed_game_time::make_singleton(name))
             .unwrap_or_else(|| Object::Userdata(Rc::new(JavaObject { class, id: "" }))),
     })
 }
@@ -453,6 +768,18 @@ pub(super) fn string_arg(cf: &FrameRef, i: i32) -> Result<Option<String>, Fail> 
     }
 }
 
+/// zombie.iso.IsoWorld.setGameMode accepts a registered GameMode as well as a legacy string.
+pub(super) fn mode_arg(cf: &FrameRef, i: i32) -> Result<String, Fail> {
+    if let Object::Userdata(u) = cf.get(i) {
+        if let Some(m) = u.as_any().downcast_ref::<JavaObject>() {
+            if m.class.name == "zombie.core.GameMode" {
+                return Ok(m.id.to_owned());
+            }
+        }
+    }
+    string_arg_nn(cf, i)
+}
+
 /// A String parameter the method dereferences: null is a NullPointerException.
 pub(super) fn string_arg_nn(cf: &FrameRef, i: i32) -> Result<String, Fail> {
     string_arg(cf, i)?.ok_or_else(npe)
@@ -554,6 +881,69 @@ pub(super) use with_this;
 
 /// The written ones of LuaManager.GlobalObject's `@LuaMethod(global = true)` functions.
 pub fn global(name: &str) -> Option<Imp> {
+    if name == "callLuaBool" {
+        return Some(super::crafting::call_lua_bool);
+    }
+    if let Some(f) = super::single_player::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::object_extra::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::misc_extra::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::vehicles::extra::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::vehicles::exposed::global(name) {
+        return Some(f);
+    }
+    if let Some(method) = super::character_spawn::global(name) {
+        return Some(method);
+    }
+    if let Some(f) = super::exposed_search_mode::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_mods::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_savefile::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::animals::animal::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::animals::tracks::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_map_zones::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_xp::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::new_game_player::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_spawn_select::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_server_settings::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_game_time::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_input::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_animals::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_radio::global(name) {
+        return Some(f);
+    }
     if let Some(f) = super::exposed_io::global(name) {
         return Some(f);
     }
@@ -563,7 +953,55 @@ pub fn global(name: &str) -> Option<Imp> {
     if let Some(f) = super::exposed_world::global(name) {
         return Some(f);
     }
+    if let Some(f) = super::world_click::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::live_zones::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::foraging::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::fishing::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::floor_blood::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::traps::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::building::global_method(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::moveables::global_method(name) {
+        return Some(f);
+    }
     if let Some(f) = super::exposed_boot::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_creation::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_definitions::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::evolved_recipe::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::placement::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::window_globals::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::timed_action::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::sleep::global(name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_role::global(name) {
         return Some(f);
     }
     if let Some(f) = super::exposed_client::global(name) {
@@ -575,8 +1013,22 @@ pub fn global(name: &str) -> Option<Imp> {
             ret(cf, ud(o))
         },
         "getCore" => |s, _, cf, _| ret(cf, ud(core(s))),
-        "getDebug" => |s, _, cf, _| ret_bool(cf, s.debug),
-        "isClient" | "isServer" | "isCoopHost" => |_, _, cf, _| ret_bool(cf, false),
+        // getDebug / isDebugEnabled: `Core.debug`
+        "getDebug" | "isDebugEnabled" => |s, _, cf, _| ret_bool(cf, s.debug),
+        // isAdmin: `GameClient.client && ...`, false in single player
+        // isMultiplayer: `GameClient.client || GameServer.server`, both false in this single-player state
+        // isSteamRunningOnSteamDeck: `SteamUtils.isSteamModeEnabled() ? ... : false`; the port runs without Steam
+        "isAdmin"
+        | "isClient"
+        | "isServer"
+        | "isCoopHost"
+        | "isMultiplayer"
+        | "isSteamRunningOnSteamDeck" => |_, _, cf, _| ret_bool(cf, false),
+        // getServerAddressFromArgs / getServerPasswordFromArgs: the system properties a `-connect`/`-password` launch
+        // argument sets; the port takes no such argument, so null
+        "getServerAddressFromArgs" | "getServerPasswordFromArgs" => {
+            |_, _, cf, _| ret(cf, Object::Nil)
+        }
         // System.getProperty("os.name").contains("OS X") / startsWith("Win") / contains("Linux")
         "isSystemMacOS" => |_, _, cf, _| ret_bool(cf, cfg!(target_os = "macos")),
         "isSystemWindows" => |_, _, cf, _| ret_bool(cf, cfg!(target_os = "windows")),
@@ -614,6 +1066,20 @@ pub fn global(name: &str) -> Option<Imp> {
             };
             ret(cf, Object::Table(t))
         },
+        // to the chat of a multiplayer client only
+        "showDebugInfoInChat" => |_, _, cf, _| {
+            string_arg(cf, 0)?;
+            Ok(0)
+        },
+        // a PZNetKahluaTableImpl, whose own load and save of the network are not needed here
+        "convertToPZNetTable" => |_, _, cf, _| {
+            let of = table_arg(cf, 0)?.ok_or_else(npe)?;
+            let t = KahluaTableImpl::new_ref();
+            for (k, v) in KahluaTableImpl::iterate_snapshot(&of) {
+                KahluaTableImpl::rawset(&t, k, v);
+            }
+            ret(cf, Object::Table(t))
+        },
         // DebugType.debugln: the game's debug log, kept with the loader's log here.
         "log" => |s, _, cf, n| {
             want_args(n, false, 2)?;
@@ -622,7 +1088,9 @@ pub fn global(name: &str) -> Option<Imp> {
             s.loader.borrow_mut().log.push(format!("{ty}: {msg}"));
             Ok(0)
         },
-        _ => return None,
+        // the desktop Lua UI runtime's globals (from upstream) only where no ported module above answers the name:
+        // a ported, oracle-checked one (getSoundManager in exposed_boot) wins
+        _ => return super::ui_runtime::global_method(name),
     })
 }
 
@@ -723,6 +1191,113 @@ pub(super) fn core(s: &Rc<JavaStatics>) -> Rc<CoreObject> {
         .clone()
 }
 
+/// `(Core.width, Core.height)`: Core.getInstance().getScreenWidth() / getScreenHeight()
+pub fn core_size(s: &Rc<JavaStatics>) -> (i32, i32) {
+    let c = core(s);
+    (c.width.get(), c.height.get())
+}
+
+/// zombie.core.Core.setDisplayModeInternal: nothing when the display already has that size, fullscreen flag and
+/// `optionBorderlessWindow`; else `fullScreen` takes `fullscreen` and the target mode is the primary monitor's desktop
+/// size (borderless window), the size asked (window) or `choose_fullscreen`'s mode (fullscreen; none: "Failed to find
+/// value mode", the display unchanged). Display.setDisplayMode / setDisplayModeAndFullscreen are the window client's
+/// (`DisplayHost.pending`); `Display` reports the new mode at once, as lwjglx does after glfwSetWindowSize.
+pub fn set_display_mode(
+    c: &CoreObject,
+    width: i32,
+    height: i32,
+    fullscreen: bool,
+    log: &mut Vec<String>,
+) {
+    use crate::zombie::core::core_options::Opt;
+    let borderless =
+        matches!(c.options.borrow().get("optionBorderlessWindow"), Opt::Bool(b) if b.value);
+    let cur = c.display.current.get();
+    if cur.width == width
+        && cur.height == height
+        && cur.fullscreen == fullscreen
+        && cur.borderless == borderless
+    {
+        return;
+    }
+    if let Opt::Bool(b) = c.options.borrow_mut().get_mut("fullScreen") {
+        b.value = fullscreen;
+    }
+    let desktop = c.display.desktop.get();
+    let target = if !fullscreen {
+        Some(if borderless {
+            (desktop.width, desktop.height)
+        } else {
+            (width, height)
+        })
+    } else {
+        let modes = c.display.modes.borrow();
+        crate::zombie::core::display_mode::choose_fullscreen(&modes, width, height, desktop)
+            .map(|i| (modes[i].width, modes[i].height))
+    };
+    let Some((w, h)) = target else {
+        log.push(format!(
+            "Failed to find value mode: {width}x{height} fs={fullscreen}"
+        ));
+        return;
+    };
+    let next = super::client_boot::DisplayRequest {
+        width: w,
+        height: h,
+        fullscreen,
+        borderless,
+    };
+    c.display.current.set(next);
+    c.display.pending.borrow_mut().push(next);
+    log.push(format!(
+        "Display mode changed to {w}x{h} fullScreen={fullscreen}"
+    ));
+}
+
+/// zombie.core.Core.setScreenSize: when the size changes, `Core.width/height` take it and
+/// `LuaEventManager.triggerEvent("OnResolutionChange", oldWidth, oldHeight, width, height)` runs. NOT PORTED: the
+/// debug context, the offscreen buffer's re-creation (none in the menu) and the players' `dirtyRecalcGridStackTime`.
+/// Returns the log lines and each callback's error.
+pub fn set_screen_size(
+    s: &Rc<JavaStatics>,
+    thread: &mut KahluaThread,
+    width: i32,
+    height: i32,
+) -> Vec<String> {
+    let c = core(s);
+    let (old_width, old_height) = (c.width.get(), c.height.get());
+    let mut log = Vec::new();
+    if old_width == width && old_height == height {
+        return log;
+    }
+    let full = matches!(
+        c.options.borrow().get("fullScreen"),
+        crate::zombie::core::core_options::Opt::Bool(b) if b.value
+    );
+    log.push(format!(
+        "Screen resolution changed from {old_width}x{old_height} to {width}x{height} fullScreen={full}"
+    ));
+    c.width.set(width);
+    c.height.set(height);
+    let params = [old_width, old_height, width, height].map(|v| Object::Number(f64::from(v)));
+    let fired = s.env().and_then(|env| {
+        s.events
+            .trigger_event("OnResolutionChange", &env, thread, &params)
+    });
+    match fired {
+        Ok(results) => {
+            for (_, r) in results {
+                if !matches!(r.first(), Some(Object::Boolean(true))) {
+                    let msg = r.get(1).map(Object::java_to_string).unwrap_or_default();
+                    log.push(format!("OnResolutionChange: {msg}"));
+                }
+            }
+        }
+        Err(e) => log.push(format!("OnResolutionChange: {e:?}")),
+    }
+    log
+}
+
 // ---- methods ----
 
 /// The written method `name` of class `class` (instance or static), if any.
@@ -741,8 +1316,11 @@ pub fn method(class: &str, name: &str, has_self: bool) -> Option<Imp> {
 fn common_instance_method(class: &str, name: &str) -> Option<Imp> {
     let registry = LOCATION_REGISTRIES.contains(&class)
         || class == "zombie.input.KeybindId"
+        || class == "zombie.scripting.objects.ModelKey"
         || class == "zombie.scripting.objects.ItemKey";
     Some(match name {
+        // a plain class with a `name()` of its own, not an enum (zombie.core.Language)
+        "name" if class == "zombie.core.Language" => return None,
         "name" => |_, _, cf, _| match cf.get(0) {
             Object::Userdata(u) => match u.as_any().downcast_ref::<JavaEnum>() {
                 Some(e) => ret_str(cf, Some(e.name)),
@@ -802,7 +1380,176 @@ pub(super) fn registry_id(cf: &FrameRef) -> Result<&'static str, Fail> {
 }
 
 fn static_method(class: &str, name: &str) -> Option<Imp> {
+    if let Some(f) = super::foraging::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::fishing::static_method(class, name) {
+        return Some(f);
+    }
+    if class == super::battery_charger::CLASS {
+        return super::battery_charger::static_method(name);
+    }
+    if class == super::iso_trap::CLASS {
+        return super::iso_trap::static_method(name);
+    }
+    if class == super::generator::CLASS {
+        return super::generator::static_method(name);
+    }
+    if let Some(f) = super::vehicles::exposed_player::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::window_items::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::barricades::static_method(class, name)
+        .or_else(|| super::item_extra::static_method(class, name))
+        .or_else(|| super::small_extra::static_method(class, name))
+        .or_else(|| super::misc_extra::static_method(class, name))
+        .or_else(|| super::seats::static_method(class, name))
+        .or_else(|| super::wall_corner::static_method(class, name))
+        .or_else(|| super::mannequin::static_method(class, name))
+        .or_else(|| super::square_extra::static_method(class, name))
+    {
+        return Some(f);
+    }
+    if let Some(f) = super::trees::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::building::static_method(class, name)
+        .or_else(|| super::fire::static_method(class, name))
+    {
+        return Some(f);
+    }
+    if let Some(f) = super::vehicles::device::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::moveables::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::crafting::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::animals::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_role::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::item_fields::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_global_objects::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_forecaster::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_animals::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_radio::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_map_zones::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::world_state::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::fluid_container::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::new_game_player::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_spawn_select::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_character::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_sprites::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_doors::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::world_click::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::world_object::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::context_menu_logic::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exercise::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::sleep::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::floor_items::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::transfer::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::timed_action::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_health_panel::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_radial_menu::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_atom_ui::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_vehicle_gauge::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_designation_zone::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_survival_guide::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_item_container::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_moodles_ui::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_map_symbols::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_map_visited::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::evolved_recipe::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::item_repair::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::item_weapon_parts::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_window_methods::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_map_windows::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_search_mode::static_method(class, name) {
+        return Some(f);
+    }
     if let Some(f) = static_sandbox_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_inventory_item::static_method(class, name) {
         return Some(f);
     }
     if let Some(f) = super::exposed_ui::static_method(class, name) {
@@ -815,6 +1562,27 @@ fn static_method(class: &str, name: &str) -> Option<Imp> {
         return Some(f);
     }
     if let Some(f) = super::exposed_boot::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_definitions::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_credits::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_colors::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_world_map::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_savefile::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_calendar::static_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_game_time::static_method(class, name) {
         return Some(f);
     }
     if let Some(f) = super::exposed_client::static_method(class, name) {
@@ -844,7 +1612,7 @@ fn static_method(class: &str, name: &str) -> Option<Imp> {
         },
         ("zombie.core.Core", "getInstance") => |s, _, cf, _| ret(cf, ud(core(s))),
         // ArrayList(), ArrayList(int), ArrayList(Collection)
-        ("java.util.ArrayList", "new") => |_, _, cf, n| {
+        ("java.util.ArrayList", "new") => |s, _, cf, n| {
             let list = ArrayListObject::default();
             if n == 1 {
                 match cf.get(0) {
@@ -858,7 +1626,23 @@ fn static_method(class: &str, name: &str) -> Option<Imp> {
                     Object::Number(_) => {}
                     Object::Userdata(u) => match u.as_any().downcast_ref::<ArrayListObject>() {
                         Some(other) => *list.0.borrow_mut() = other.0.borrow().clone(),
-                        None => return Err(type_error("Collection", &Object::Userdata(u.clone()))),
+                        // a set gives its elements in the table's order (HashSet read back in the saved order; bins
+                        // of 8 and more may differ, `java::hash_map_order`)
+                        None => match u
+                            .as_any()
+                            .downcast_ref::<super::instance_item::HashSetObject>()
+                        {
+                            Some(set) => {
+                                let names: Vec<String> = set.elements(s)?.into_iter().collect();
+                                let keys: Vec<&str> = names.iter().map(String::as_str).collect();
+                                let order = crate::java::hash_map_order(&keys);
+                                *list.0.borrow_mut() =
+                                    order.into_iter().map(|i| Object::str(&names[i])).collect();
+                            }
+                            None => {
+                                return Err(type_error("Collection", &Object::Userdata(u.clone())))
+                            }
+                        },
                     },
                     o => return Err(type_error("int", &o)),
                 }
@@ -904,6 +1688,231 @@ fn location_arg(cf: &FrameRef, i: i32) -> Object {
 }
 
 fn instance_method(class: &str, name: &str) -> Option<Imp> {
+    if let Some(f) = super::radio_devices::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::animals::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::live_zones::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::foraging::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::fishing::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::floor_blood::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::traps::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::vehicles::extra::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::vehicles::exposed::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::trees::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::wall_corner::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::building::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::moveables::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::corpse_object::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_xp::perk_info_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::crafting::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::sound_host::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(method) = super::character_spawn::instance_method(class, name) {
+        return Some(method);
+    }
+    if let Some(f) = super::instance_item::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::world_state::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_sprites::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_doors::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::world_object::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::object_picker::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::mannequin::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_inventory_item::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_item_container::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_stats::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_map_visited::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::evolved_recipe::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::item_repair::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::firearm::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::window_items::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::placement::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::item_menu::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::item_garment::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_window_methods::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_map_windows::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_search_mode::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::overhead_text::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_player::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::timed_action::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::sleep::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::fluid_container::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_body::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_character::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_health_panel::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_radial_menu::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_atom_ui::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_vehicle_gauge::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_survival_guide::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_speed_controls::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_world_map::instance_method(class, name)
+        .or_else(|| super::exposed_map_symbols::instance_method(class, name))
+        .or_else(|| super::exposed_map_style::instance_method(class, name))
+        .or_else(|| super::exposed_map_streets::instance_method(class, name))
+    {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_mods::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_savefile::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_map_zones::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::new_game_player::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_spawn_select::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_calendar::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::barricades::instance_method(class, name)
+        .or_else(|| super::object_state::instance_method(class, name))
+        .or_else(|| super::item_extra::instance_method(class, name))
+        .or_else(|| super::player_extra::instance_method(class, name))
+        .or_else(|| super::small_extra::instance_method(class, name))
+        .or_else(|| super::misc_extra::instance_method(class, name))
+        .or_else(|| super::seats::instance_method(class, name))
+        .or_else(|| super::force_open::instance_method(class, name))
+        .or_else(|| super::item_swap::instance_method(class, name))
+        .or_else(|| super::corpse_drag::container_method(class, name))
+        .or_else(|| super::object_extra::instance_method(class, name))
+        .or_else(|| super::fire::instance_method(class, name))
+        .or_else(|| super::square_extra::instance_method(class, name))
+        .or_else(|| super::wall_extra::instance_method(class, name))
+    {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_server_settings::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_role::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::item_fields::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_global_objects::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_animals::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_radio::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_forecaster::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_climate::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_game_time::instance_method(class, name) {
+        return Some(f);
+    }
     if let Some(f) = super::exposed_io::instance_method(class, name) {
         return Some(f);
     }
@@ -920,6 +1929,18 @@ fn instance_method(class: &str, name: &str) -> Option<Imp> {
         return Some(f);
     }
     if let Some(f) = super::exposed_boot::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_creation::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_definitions::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_credits::instance_method(class, name) {
+        return Some(f);
+    }
+    if let Some(f) = super::exposed_colors::instance_method(class, name) {
         return Some(f);
     }
     if let Some(f) = super::exposed_client::instance_method(class, name) {
@@ -939,6 +1960,104 @@ fn instance_method(class: &str, name: &str) -> Option<Imp> {
                 o,
                 o.0.borrow_mut().init_sandbox_vars(&vars)
             )?;
+            Ok(0)
+        },
+        // zombie.SandboxOptions.copyValuesFrom(other): a null `other` is a NullPointerException; else every option
+        // takes `other`'s getValueAsObject through setValueFromObject, in order
+        ("zombie.SandboxOptions", "copyValuesFrom") => |_, _, cf, n| {
+            want_args(n, true, 1)?;
+            let other: Vec<Object> = match cf.get(1) {
+                Object::Userdata(u) => match u.as_any().downcast_ref::<SandboxOptionsObject>() {
+                    Some(o) => {
+                        let o = o.0.borrow();
+                        (0..o.get_num_options())
+                            .map(|i| o.value_as_object(i))
+                            .collect()
+                    }
+                    None => {
+                        return Err(type_error(
+                            "zombie.SandboxOptions",
+                            &Object::Userdata(u.clone()),
+                        ))
+                    }
+                },
+                Object::Nil => return Err(npe()),
+                o => return Err(type_error("zombie.SandboxOptions", &o)),
+            };
+            with_this!(cf, SandboxOptionsObject, o, {
+                let mut o = o.0.borrow_mut();
+                for (i, v) in other.iter().enumerate() {
+                    o.set_value_from_object(i, v);
+                }
+            });
+            Ok(0)
+        },
+        // zombie.SandboxOptions.randomWaterShut(modifier): Rand.Next(0, 30 / 60 / 180 / 360 / 1800) for 2..6,
+        // Rand.Next(60, 180) for 7, Rand.Next(180, 360) for 8, Integer.MAX_VALUE for 9, -1 otherwise
+        ("zombie.SandboxOptions", "randomWaterShut") => |s, _, cf, n| random_shut(s, cf, n, 0, -1),
+        // zombie.SandboxOptions.randomElectricityShut(modifier): the same with 14 as the low bound of 2..6
+        ("zombie.SandboxOptions", "randomElectricityShut") => {
+            |s, _, cf, n| random_shut(s, cf, n, 14, -1)
+        }
+        // zombie.SandboxOptions.set(name, o): a null name or value is an IllegalArgumentException, an unknown name too
+        // ("unknown SandboxOption \"name\""); else the option's setValueFromObject
+        ("zombie.SandboxOptions", "set") => |_, _, cf, n| {
+            want_args(n, true, 2)?;
+            let name = match cf.get(1) {
+                Object::String(s) => crate::se::krka::kahlua::vm::object::rstr(&s),
+                Object::Nil => {
+                    return Err(Fail::Java(Throwable::Java {
+                        class: "java.lang.IllegalArgumentException",
+                        message: None,
+                    }))
+                }
+                o => return Err(type_error("String", &o)),
+            };
+            let v = cf.get(2);
+            if v.is_nil() {
+                return Err(Fail::Java(Throwable::Java {
+                    class: "java.lang.IllegalArgumentException",
+                    message: None,
+                }));
+            }
+            with_this!(cf, SandboxOptionsObject, o, {
+                let mut o = o.0.borrow_mut();
+                match o.get_option_by_name(&name) {
+                    Some(i) => {
+                        o.set_value_from_object(i, &v);
+                        Ok(())
+                    }
+                    None => Err(Fail::Java(Throwable::Java {
+                        class: "java.lang.IllegalArgumentException",
+                        message: Some(format!("unknown SandboxOption \"{name}\"")),
+                    })),
+                }
+            })?;
+            Ok(0)
+        },
+        ("zombie.SandboxOptions", "resetToDefault") => |_, _, cf, n| {
+            want_args(n, true, 0)?;
+            with_this!(
+                cf,
+                SandboxOptionsObject,
+                o,
+                o.0.borrow_mut().reset_to_default()
+            );
+            Ok(0)
+        },
+        // zombie.SandboxOptions.toLua: every option writes its value to SandboxVars
+        ("zombie.SandboxOptions", "toLua") => |s, _, cf, n| {
+            want_args(n, true, 0)?;
+            let env = s.env()?;
+            let vars = match KahluaTableImpl::rawget(&env, &Object::str("SandboxVars"))? {
+                Object::Table(t) => t,
+                Object::Nil => return Err(npe()),
+                o => return Err(Throwable::class_cast(&o, "se.krka.kahlua.vm.KahluaTable").into()),
+            };
+            with_this!(cf, SandboxOptionsObject, o, {
+                let o = o.0.borrow();
+                (0..o.get_num_options()).try_for_each(|i| o.to_table(i, &vars))
+            })?;
             Ok(0)
         },
         // ---- BodyLocationGroup ----
@@ -1266,11 +2385,6 @@ fn instance_method(class: &str, name: &str) -> Option<Imp> {
         ("zombie.worldMap.symbols.MapSymbolDefinitions$MapSymbolDefinition", "getTab") => {
             |_, _, cf, _| with_this!(cf, MapSymbolDefinition, d, ret_str(cf, d.tab.as_deref()))
         }
-        // ---- ScriptManager (no scripts in this state) ----
-        ("zombie.scripting.ScriptManager", "FindItem" | "getItem") => |_, _, cf, _| {
-            string_arg(cf, 1)?;
-            ret(cf, Object::Nil)
-        },
         // ---- Core ----
         // ---- ColorInfo ----
         ("zombie.core.textures.ColorInfo", "getR") => {
@@ -1285,6 +2399,59 @@ fn instance_method(class: &str, name: &str) -> Option<Imp> {
         ("zombie.core.textures.ColorInfo", "getA") => {
             |_, _, cf, _| with_this!(cf, ColorInfo, c, ret_float(cf, c.a.get()))
         }
+        // equals: the four channels of another ColorInfo
+        ("zombie.core.textures.ColorInfo", "equals") => |_, _, cf, n| {
+            want_args(n, true, 1)?;
+            let b = with_this!(
+                cf,
+                ColorInfo,
+                c,
+                match cf.get(1) {
+                    Object::Userdata(u) =>
+                        u.as_any().downcast_ref::<ColorInfo>().is_some_and(|o| {
+                            c.r.get() == o.r.get()
+                                && c.g.get() == o.g.get()
+                                && c.b.get() == o.b.get()
+                                && c.a.get() == o.a.get()
+                        }),
+                    _ => false,
+                }
+            );
+            ret_bool(cf, b)
+        },
+        // toColor: `new Color(r, g, b, a)` (clamped to [0, 1])
+        ("zombie.core.textures.ColorInfo", "toColor") => |_, _, cf, n| {
+            want_args(n, true, 0)?;
+            let c = with_this!(cf, ColorInfo, c, c.to_color());
+            ret(
+                cf,
+                ud(Rc::new(super::exposed_boot::ColorObject(RefCell::new(c)))),
+            )
+        },
+        // set(ColorInfo) and set(float, float, float, float): the channels, then `this`
+        ("zombie.core.textures.ColorInfo", "set") => |_, _, cf, n| {
+            match n - 1 {
+                1 => {
+                    let Object::Userdata(o) = cf.get(1) else {
+                        return Err(npe());
+                    };
+                    let other = o.as_any().downcast_ref::<ColorInfo>().ok_or_else(npe)?;
+                    let (r, g, b, a) = (other.r.get(), other.g.get(), other.b.get(), other.a.get());
+                    with_this!(cf, ColorInfo, c, c.set(r, g, b, a));
+                }
+                4 => {
+                    let (r, g) = (float_arg(cf, 1)?, float_arg(cf, 2)?);
+                    let (b, a) = (float_arg(cf, 3)?, float_arg(cf, 4)?);
+                    with_this!(cf, ColorInfo, c, c.set(r, g, b, a));
+                }
+                _ => {
+                    return Err(Fail::Lua(Throwable::runtime(
+                        "not ported: ColorInfo.set with these arguments",
+                    )))
+                }
+            }
+            ret(cf, cf.get(0))
+        },
         ("zombie.core.textures.ColorInfo", "interp") => |_, _, cf, n| {
             want_args(n, true, 3)?;
             let to = cf.get(1);
@@ -1373,6 +2540,63 @@ fn instance_method(class: &str, name: &str) -> Option<Imp> {
                 ret_bool(cf, l.0.borrow().iter().any(|y| java_equals(y, &x)))
             )
         },
+        // AbstractCollection.containsAll, of another ArrayList
+        ("java.util.ArrayList", "containsAll") => |_, _, cf, n| {
+            want_args(n, true, 1)?;
+            let of = match cf.get(1) {
+                Object::Userdata(u) => match u.as_any().downcast_ref::<ArrayListObject>() {
+                    Some(l) => l.0.borrow().clone(),
+                    None => {
+                        return Err(Fail::Lua(Throwable::runtime(
+                            "not ported: java.util.ArrayList.containsAll of another collection",
+                        )))
+                    }
+                },
+                _ => return Err(npe()),
+            };
+            with_this!(cf, ArrayListObject, l, {
+                let l = l.0.borrow();
+                ret_bool(cf, of.iter().all(|x| l.iter().any(|y| java_equals(y, x))))
+            })
+        },
+        // ArrayList.addAll(Collection): whether anything was added; the argument may be the list itself
+        ("java.util.ArrayList", "addAll") => |_, _, cf, n| {
+            want_args(n, true, 1)?;
+            let of = match cf.get(1) {
+                Object::Userdata(u) => match u.as_any().downcast_ref::<ArrayListObject>() {
+                    Some(l) => l.0.borrow().clone(),
+                    None => {
+                        return Err(Fail::Lua(Throwable::runtime(
+                            "not ported: java.util.ArrayList.addAll of another collection",
+                        )))
+                    }
+                },
+                _ => return Err(npe()),
+            };
+            with_this!(cf, ArrayListObject, l, {
+                let added = !of.is_empty();
+                l.0.borrow_mut().extend(of);
+                ret_bool(cf, added)
+            })
+        },
+        // ArrayList.remove(Object): the first element `equals` to it removed, true; false when none. A number
+        // argument would also match remove(int), whose choice by MultiLuaJavaInvoker is not measured: not ported
+        ("java.util.ArrayList", "remove") => |_, _, cf, n| {
+            want_args(n, true, 1)?;
+            let x = cf.get(1);
+            if matches!(x, Object::Number(_)) {
+                return Err(Fail::Lua(Throwable::runtime(
+                    "not ported: java.util.ArrayList.remove of a number (remove(int) or remove(Object))",
+                )));
+            }
+            with_this!(cf, ArrayListObject, l, {
+                let i = l.0.borrow().iter().position(|y| java_equals(y, &x));
+                if let Some(i) = i {
+                    l.0.borrow_mut().remove(i);
+                }
+                ret_bool(cf, i.is_some())
+            })
+        },
         ("java.util.ArrayList", "indexOf") => |_, _, cf, _| {
             let x = cf.get(1);
             with_this!(cf, ArrayListObject, l, {
@@ -1435,4 +2659,35 @@ fn java_equals(a: &Object, b: &Object) -> bool {
 /// `clazz.isInstance` for argument checks the methods above do not make themselves.
 pub fn instance_of(o: &Object, class: &str) -> bool {
     is_instance(o, class_named(class))
+}
+
+/// zombie.SandboxOptions.randomWaterShut / randomElectricityShut: `low` is the lower bound of modifiers 2..6.
+fn random_shut(s: &Rc<JavaStatics>, cf: &FrameRef, n: i32, low: i32, default: i32) -> Ret {
+    want_args(n, true, 1)?;
+    with_this!(cf, SandboxOptionsObject, _o, ());
+    let m = int_arg(cf, 1)?;
+    let range = match m {
+        2 => Some((low, 30)),
+        3 => Some((low, 60)),
+        4 => Some((low, 180)),
+        5 => Some((low, 360)),
+        6 => Some((low, 1800)),
+        7 => Some((60, 180)),
+        8 => Some((180, 360)),
+        _ => None,
+    };
+    let v = match (m, range) {
+        (_, Some((a, b))) => {
+            let client = s.state.client.borrow().clone().ok_or_else(|| {
+                Fail::Lua(Throwable::runtime(
+                    "not ported: zombie.SandboxOptions.randomWaterShut without the client's RandStandard",
+                ))
+            })?;
+            let v = client.rand_standard.borrow_mut().next_range(a, b);
+            v
+        }
+        (9, None) => i32::MAX,
+        _ => default,
+    };
+    ret_int(cf, v)
 }

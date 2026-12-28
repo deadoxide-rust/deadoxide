@@ -13,7 +13,7 @@ public class FishingEventProbe {
     }
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-event-probe"); ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init(); LuaManager.init(); LuaEventManager.AddEvent("EveryDays");
+        LuaManager.init(); LuaEventManager.AddEvent("EveryDays");
         run("updates=0; local manager={}; function manager:updateSeed() updates=updates+1 end; FishSchoolManager={getInstance=function() return manager end}","stub");
         run(Files.readString(Path.of(args[0])),"FishingUtils.lua");
         System.out.println("FISH before="+LuaManager.env.rawget("updates"));

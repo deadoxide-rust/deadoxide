@@ -1,0 +1,2 @@
+# copying and pasting text (the text boxes' tests, the debug windows)
+zombie.core.Clipboard

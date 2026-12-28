@@ -11,7 +11,7 @@ import zombie.core.random.RandStandard;
 public class ClockSavedTraceProbe {
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-time-probe"); ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init(); LuaManager.init(); PerformanceSettings.setLockFPS(30);
+        LuaManager.init(); PerformanceSettings.setLockFPS(30);
         SandboxOptions.instance.load(ByteBuffer.wrap(Files.readAllBytes(Path.of(args[1]))));
         GameTime t=new GameTime(); GameTime.setInstance(t);
         try(var in=new DataInputStream(new BufferedInputStream(new FileInputStream(args[0])))){t.load(in);}

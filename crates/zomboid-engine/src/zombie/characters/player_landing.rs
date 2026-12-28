@@ -268,10 +268,14 @@ pub fn apply_landing_impact<R: JavaRandom>(
             0
         };
         let part = rand.next_range(start, 17) as usize;
-        result.injuries.push(apply_injury(player, part, chance, inputs, rand));
+        result
+            .injuries
+            .push(apply_injury(player, part, chance, inputs, rand));
         if severe {
             let part = rand.next_range(0, 17) as usize;
-            result.injuries.push(apply_injury(player, part, chance, inputs, rand));
+            result
+                .injuries
+                .push(apply_injury(player, part, chance, inputs, rand));
         }
     }
     if result.fatal {
@@ -298,7 +302,9 @@ fn apply_injury<R: JavaRandom>(
     let kind = if rand.next(100) < chance && inputs.bone_fracture {
         let time = rand.next_range(50, 80) as f32;
         // The original generateFracture plays FirstAidFracture only for a new fracture.
-        if part.fracture_time <= 0.0 { let _ = rand.next(i32::MAX); }
+        if part.fracture_time <= 0.0 {
+            let _ = rand.next(i32::MAX);
+        }
         part.generate_fracture_new(time, fast, slow, inputs.injury_severity);
         LandingInjuryKind::Fracture
     } else if rand.next(100) < chance.wrapping_add(10) {

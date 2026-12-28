@@ -11,9 +11,13 @@ use crate::se::krka::kahlua::luaj::compiler::lua_compiler::loadstring;
 const SOURCE: &str = "media/lua/client/ISUI/ISInventoryPaneContextMenu.lua";
 
 fn section<'a>(source: &'a str, start: &str, end: &str) -> R<&'a str> {
-    let offset = source.find(start).ok_or_else(|| unsupported("context menu source start"))?;
+    let offset = source
+        .find(start)
+        .ok_or_else(|| unsupported("context menu source start"))?;
     let tail = &source[offset..];
-    let end = tail.find(end).ok_or_else(|| unsupported("context menu source end"))?;
+    let end = tail
+        .find(end)
+        .ok_or_else(|| unsupported("context menu source end"))?;
     Ok(&tail[..end])
 }
 
@@ -34,28 +38,29 @@ fn guard(source: &mut String, anchor: &str, capability: &str) -> R<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn capability_gates_both_fluid_menu_branches() {
-        let mut source = "if tests.fluidContainer or tests.waterContainer then\n    openMenu()\nend".to_owned();
-        guard(&mut source, "if tests.fluidContainer or tests.waterContainer then", "fluid_management").unwrap();
-        assert_eq!(source, "if capabilities.fluid_management and (tests.fluidContainer or tests.waterContainer) then\n    openMenu()\nend");
-    }
-}
-
 pub(super) fn install(manager: &mut LuaManager, state: &Rc<RefCell<State>>) -> R<()> {
-    let client = manager.statics.state.client.borrow().clone().ok_or_else(|| unsupported("context menu client"))?;
-    let bytes = std::fs::read(client.root.join(SOURCE)).map_err(|e| Throwable::runtime(format!("original context menu source: {e}")))?;
+    let client = manager
+        .statics
+        .state
+        .client
+        .borrow()
+        .clone()
+        .ok_or_else(|| unsupported("context menu client"))?;
+    let bytes = std::fs::read(client.root.join(SOURCE))
+        .map_err(|e| Throwable::runtime(format!("original context menu source: {e}")))?;
     let source = rstr(&crate::java::utf8_decode_jdk(&bytes));
-    let mut create = section(&source,
+    let mut create = section(
+        &source,
         "ISInventoryPaneContextMenu.createMenu = function(",
-        "ISInventoryPaneContextMenu.createMenuNoItems = function(")?.to_owned();
-    let mut more = section(&source,
+        "ISInventoryPaneContextMenu.createMenuNoItems = function(",
+    )?
+    .to_owned();
+    let mut more = section(
+        &source,
         "ISInventoryPaneContextMenu.doMoreContextMenu = function(",
-        "ISInventoryPaneContextMenu.doDebugContextMenu = function(")?.to_owned();
+        "ISInventoryPaneContextMenu.doDebugContextMenu = function(",
+    )?
+    .to_owned();
 
     // These guards skip *queries/options*, not underlying game state.
     for (anchor, capability) in [
@@ -87,88 +92,149 @@ pub(super) fn install(manager: &mut LuaManager, state: &Rc<RefCell<State>>) -> R
         ("if tests.fluidContainer or tests.waterContainer then", "fluid_management"),
     ] { guard(&mut create, anchor, capability)?; }
     guard(&mut more, "if tests.inventoryItem then", "crafting")?;
-    guard(&mut more, "if c == 1 and tests.scriptChecks and tests.scriptChecks:isUsedInBuildRecipes", "building")?;
+    guard(
+        &mut more,
+        "if c == 1 and tests.scriptChecks and tests.scriptChecks:isUsedInBuildRecipes",
+        "building",
+    )?;
 
     let weak = Rc::downgrade(state);
     let can_grab = function("InventorySession.canGrab", move |thread, cf, n| {
-        if n != 1 { return Err(unsupported("context Grab target")); }
+        if n != 1 {
+            return Err(unsupported("context Grab target"));
+        }
         let env = thread.get_environment();
         let pane = get(&env, "ISInventoryPane")?;
         let actual = thread.tableget(&pane, &Object::str("getActualItems"))?;
-        let Object::Table(items) = thread.call_args(&actual, &[cf.get(0)])? else { return Err(unsupported("context Grab items")); };
-        let state = weak.upgrade().ok_or_else(|| unsupported("expired context session"))?;
+        let Object::Table(items) = thread.call_args(&actual, &[cf.get(0)])? else {
+            return Err(unsupported("context Grab items"));
+        };
+        let state = weak
+            .upgrade()
+            .ok_or_else(|| unsupported("expired context session"))?;
         let s = state.borrow();
         let snapshot = s.snapshot()?;
         let count = Table::len(&items)?;
         let mut supported = count > 0 && snapshot.square.is_some();
         for index in 1..=count {
             let item = Table::rawget_int(&items, index)?;
-            let Some(Kind::Item(id)) = proxy_kind(&item) else { return Err(unsupported("context Grab non-item")); };
+            let Some(Kind::Item(id)) = proxy_kind(&item) else {
+                return Err(unsupported("context Grab non-item"));
+            };
             let owner = s.owner(id)?;
             // Same supported scope as inventory_timed::begin. This is
             // execution capability, not the Java isItemAllowed predicate.
             let c = s.container(owner)?;
-            supported &= owner != snapshot.player && snapshot.accessible.contains(&owner)
+            supported &= owner != snapshot.player
+                && snapshot.accessible.contains(&owner)
                 && !timed::heavy_item(s.item(id)?)
-                && !matches!(c.type_name.as_str(), "floor" | "TradeUI" | "inventoryfemale" | "inventorymale" | "microwave" | "stonefurnace" | "trough");
+                && !matches!(
+                    c.type_name.as_str(),
+                    "floor"
+                        | "TradeUI"
+                        | "inventoryfemale"
+                        | "inventorymale"
+                        | "microwave"
+                        | "stonefurnace"
+                        | "trough"
+                );
         }
         cf.push(Object::Boolean(supported))
     });
     let weak = Rc::downgrade(state);
     let can_eat = function("InventorySession.canEat", move |thread, cf, n| {
-        if n != 1 { return Err(unsupported("context Eat target")); }
+        if n != 1 {
+            return Err(unsupported("context Eat target"));
+        }
         let env = thread.get_environment();
         let pane = get(&env, "ISInventoryPane")?;
         let actual = thread.tableget(&pane, &Object::str("getActualItems"))?;
-        let Object::Table(items) = thread.call_args(&actual, &[cf.get(0)])? else { return Err(unsupported("context Eat items")); };
-        let state = weak.upgrade().ok_or_else(|| unsupported("expired context session"))?;
+        let Object::Table(items) = thread.call_args(&actual, &[cf.get(0)])? else {
+            return Err(unsupported("context Eat items"));
+        };
+        let state = weak
+            .upgrade()
+            .ok_or_else(|| unsupported("expired context session"))?;
         let s = state.borrow();
         let snapshot = s.snapshot()?;
         let allowed = if Table::len(&items)? > 0 {
             if let Some(Kind::Item(id)) = proxy_kind(&Table::rawget_int(&items, 1)?) {
                 s.owner(id).ok() == Some(snapshot.player)
                     && s.item(id)?.food.as_ref().is_some_and(|f| f.eligible)
-                    && snapshot.context.food_eaten < 3 && snapshot.square.is_some()
+                    && snapshot.context.food_eaten < 3
+                    && snapshot.square.is_some()
                     && s.timed.current.is_none()
-            } else { false }
-        } else { false };
+            } else {
+                false
+            }
+        } else {
+            false
+        };
         cf.push(Object::Boolean(allowed))
     });
     let weak = Rc::downgrade(state);
-    let can_drink = function("InventorySession.canDrink", move |_,cf,n| {
-        if n != 1 { return Err(unsupported("context Drink target")); }
-        let state = weak.upgrade().ok_or_else(|| unsupported("expired context session"))?;
+    let can_drink = function("InventorySession.canDrink", move |_, cf, n| {
+        if n != 1 {
+            return Err(unsupported("context Drink target"));
+        }
+        let state = weak
+            .upgrade()
+            .ok_or_else(|| unsupported("expired context session"))?;
         let s = state.borrow();
         let snap = s.snapshot()?;
         let allowed = match proxy_kind(&cf.get(0)) {
-            Some(Kind::Item(id)) => s.owner(id).ok() == Some(snap.player)
-                && s.item(id)?.fluid.as_ref().is_some_and(|f| f.eligible && f.amount>0.0)
-                && snap.context.food_eaten < 3 && snap.square.is_some() && s.timed.current.is_none(),
+            Some(Kind::Item(id)) => {
+                s.owner(id).ok() == Some(snap.player)
+                    && s.item(id)?
+                        .fluid
+                        .as_ref()
+                        .is_some_and(|f| f.eligible && f.amount > 0.0)
+                    && snap.context.food_eaten < 3
+                    && snap.square.is_some()
+                    && s.timed.current.is_none()
+            }
             _ => false,
         };
         cf.push(Object::Boolean(allowed))
     });
-    let weak=Rc::downgrade(state);
-    let can_equip=function("InventorySession.canEquip",move |thread,cf,n|{
-        if n!=2{return Err(unsupported("equipment menu args"));}
-        let env=thread.get_environment();
-        let pane=get(&env,"ISInventoryPane")?;
-        let actual=thread.tableget(&pane,&Object::str("getActualItems"))?;
-        let Object::Table(items)=thread.call_args(&actual,&[cf.get(0)])? else{return Err(unsupported("equipment selection"));};
-        let mode=str_obj(&cf.get(1))?;
-        let state=weak.upgrade().ok_or_else(||unsupported("expired equipment session"))?;
-        let s=state.borrow();let snap=s.snapshot()?;
-        let allowed=Table::len(&items)?==1 && if let Some(Kind::Item(id))=proxy_kind(&Table::rawget_int(&items,1)?){
-            let i=s.item(id)?;
-            s.owner(id).ok()==Some(snap.player)&&s.timed.current.is_none()&&match mode.as_str(){
-                "wear"=>i.wear_location.is_some()&&i.condition>0,
-                "unequip"=>snap.context.primary_hand==Some(id)||snap.context.secondary_hand==Some(id)||snap.context.worn.iter().any(|(_,i)|*i==id),
-                _=>i.hand_equip_eligible,
-            }
-        }else{false};
+    let weak = Rc::downgrade(state);
+    let can_equip = function("InventorySession.canEquip", move |thread, cf, n| {
+        if n != 2 {
+            return Err(unsupported("equipment menu args"));
+        }
+        let env = thread.get_environment();
+        let pane = get(&env, "ISInventoryPane")?;
+        let actual = thread.tableget(&pane, &Object::str("getActualItems"))?;
+        let Object::Table(items) = thread.call_args(&actual, &[cf.get(0)])? else {
+            return Err(unsupported("equipment selection"));
+        };
+        let mode = str_obj(&cf.get(1))?;
+        let state = weak
+            .upgrade()
+            .ok_or_else(|| unsupported("expired equipment session"))?;
+        let s = state.borrow();
+        let snap = s.snapshot()?;
+        let allowed = Table::len(&items)? == 1
+            && if let Some(Kind::Item(id)) = proxy_kind(&Table::rawget_int(&items, 1)?) {
+                let i = s.item(id)?;
+                s.owner(id).ok() == Some(snap.player)
+                    && s.timed.current.is_none()
+                    && match mode.as_str() {
+                        "wear" => i.wear_location.is_some() && i.condition > 0,
+                        "unequip" => {
+                            snap.context.primary_hand == Some(id)
+                                || snap.context.secondary_hand == Some(id)
+                                || snap.context.worn.iter().any(|(_, i)| *i == id)
+                        }
+                        _ => i.hand_equip_eligible,
+                    }
+            } else {
+                false
+            };
         cf.push(Object::Boolean(allowed))
     });
-    let code = format!(r#"
+    let code = format!(
+        r#"
 local canGrab, canEat, canDrink, canEquip = ...
 local capabilities = {{
     crafting=false, building=false, research=false, evolved=false,
@@ -246,12 +312,45 @@ ISInventoryPaneContextMenu.createMenu = function(...)
     if not ok then error(result) end
     return result
 end
-"#);
+"#
+    );
     let files = manager.platform.compile_files.borrow().clone();
-    let closure = loadstring(&code.encode_utf16().collect::<Vec<_>>(), Some("InventorySessionContextCapabilities"), manager.env.clone(), &files)?;
-    let result = manager.thread.pcall_args(&Object::Closure(closure), &[can_grab, can_eat, can_drink,can_equip])?;
+    let closure = loadstring(
+        &code.encode_utf16().collect::<Vec<_>>(),
+        Some("InventorySessionContextCapabilities"),
+        manager.env.clone(),
+        &files,
+    )?;
+    let result = manager.thread.pcall_args(
+        &Object::Closure(closure),
+        &[can_grab, can_eat, can_drink, can_equip],
+    )?;
     if !matches!(result.first(), Some(Object::Boolean(true))) {
-        return Err(Throwable::runtime(format!("context capability install: {}", result.get(1).map(Object::java_to_string).unwrap_or_default())));
+        return Err(Throwable::runtime(format!(
+            "context capability install: {}",
+            result
+                .get(1)
+                .map(Object::java_to_string)
+                .unwrap_or_default()
+        )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capability_gates_both_fluid_menu_branches() {
+        let mut source =
+            "if tests.fluidContainer or tests.waterContainer then\n    openMenu()\nend".to_owned();
+        guard(
+            &mut source,
+            "if tests.fluidContainer or tests.waterContainer then",
+            "fluid_management",
+        )
+        .unwrap();
+        assert_eq!(source, "if capabilities.fluid_management and (tests.fluidContainer or tests.waterContainer) then\n    openMenu()\nend");
+    }
 }

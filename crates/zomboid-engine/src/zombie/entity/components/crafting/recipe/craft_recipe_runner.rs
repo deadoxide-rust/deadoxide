@@ -51,10 +51,7 @@ fn full_type_matches(item_full_type: &str, candidate: &str) -> bool {
         return true;
     }
     if !candidate.contains('.') {
-        let short = item_full_type
-            .rsplit('.')
-            .next()
-            .unwrap_or(item_full_type);
+        let short = item_full_type.rsplit('.').next().unwrap_or(item_full_type);
         return short.eq_ignore_ascii_case(candidate);
     }
     false
@@ -265,9 +262,9 @@ pub fn available_recipes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zombie::core::translator::Translator;
     use crate::zombie::entity::components::crafting::recipe::output_mapper::OutputMapper;
     use crate::zombie::scripting::entity::components::crafting::craft_recipe::LoadContext;
-    use crate::zombie::core::translator::Translator;
 
     fn sample_recipe(body: &str) -> CraftRecipe {
         let tr = Translator::default();
@@ -284,8 +281,12 @@ mod tests {
         };
         let mut r = CraftRecipe::new("Base");
         r.script_object_name = "TestRecipe".into();
-        r.load("TestRecipe", &format!("craftRecipe TestRecipe {body}"), &ctx)
-            .expect("load recipe");
+        r.load(
+            "TestRecipe",
+            &format!("craftRecipe TestRecipe {body}"),
+            &ctx,
+        )
+        .expect("load recipe");
         // Resolve output mapper default/entrees like OnPostWorldDictionaryInit.
         for io in &mut r.io_lines {
             if let IoScript::Output(o) = io {

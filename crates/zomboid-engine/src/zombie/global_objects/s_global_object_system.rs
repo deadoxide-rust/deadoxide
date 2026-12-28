@@ -167,7 +167,7 @@ impl SGlobalObjects {
     }
 
     /// `SGlobalObjectSystem.load()` over the bytes of `gos_<name>.bin` (`None` is a missing file): the "GLOS" magic, a
-    /// world version of at most 249, then `load(ByteBuffer, int)`. The original logs a failure and keeps what was
+    /// world version of at most 253, then `load(ByteBuffer, int)`. The original logs a failure and keeps what was
     /// loaded; this returns the error text the log would carry.
     pub fn load_file(&mut self, system: usize, data: Option<&[u8]>) -> Result<(), String> {
         let Some(data) = data else {
@@ -184,7 +184,7 @@ impl SGlobalObjects {
             );
         }
         let world_version = bb.get_int()?;
-        if world_version > 249 {
+        if world_version > 253 {
             return Err(format!(
                 "java.io.IOException: file is from a newer version {world_version} of the game"
             ));

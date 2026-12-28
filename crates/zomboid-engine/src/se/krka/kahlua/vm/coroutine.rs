@@ -39,12 +39,28 @@ impl UpValue {
         }
     }
 
+    /// `get_value` for code that has `stack`, the object stack of `me`, borrowed.
+    pub(super) fn get_value_in(&self, me: &CoroutineRef, stack: &[Object]) -> Object {
+        match &self.coroutine {
+            Some(c) if Rc::ptr_eq(c, me) => {
+                stack.get(self.index as usize).cloned().unwrap_or_default()
+            }
+            _ => self.get_value(),
+        }
+    }
+
     /// se.krka.kahlua.vm.UpValue.setValue
     pub fn set_value(&mut self, o: Object) {
         match &self.coroutine {
             None => self.value = o,
             Some(c) => c.borrow_mut().stack_set(self.index, o),
         }
+    }
+
+    /// Not in the original: the value moved out, and the coroutine let go (`vm::release`).
+    pub(crate) fn take(&mut self) -> Object {
+        self.coroutine = None;
+        std::mem::take(&mut self.value)
     }
 }
 
@@ -97,6 +113,21 @@ impl Coroutine {
             parent: None,
             has_thread,
         }))
+    }
+
+    /// Not in the original: moves what the stacks hold to `out` and leaves the coroutine empty (`vm::release`).
+    pub(crate) fn take_references(&mut self, out: &mut Vec<Object>) {
+        out.append(&mut self.object_stack);
+        out.extend(self.environment.take().map(Object::Table));
+        out.extend(self.parent.take().map(Object::Coroutine));
+        for f in std::mem::take(&mut self.call_frame_stack) {
+            out.extend(f.closure.map(Object::Closure));
+        }
+        for u in std::mem::take(&mut self.live_upvalues) {
+            if let Ok(mut u) = u.try_borrow_mut() {
+                out.push(u.take());
+            }
+        }
     }
 
     pub fn stack_get(&self, i: i32) -> Object {
@@ -228,18 +259,27 @@ impl Coroutine {
 
     /// se.krka.kahlua.vm.Coroutine.stackCopy (the `Core.debug` local-name bookkeeping is off in the game).
     pub fn stack_copy(&mut self, start: i32, dest: i32, len: i32) {
-        if len > 0 && start != dest {
-            let tmp: Vec<Object> = (0..len).map(|i| self.stack_get(start + i)).collect();
-            for (i, o) in tmp.into_iter().enumerate() {
-                self.stack_set(dest + i as i32, o);
+        // System.arraycopy: overlapping ranges copy as if through a temporary array
+        if start > dest {
+            for i in 0..len {
+                self.stack_set(dest + i, self.stack_get(start + i));
+            }
+        } else if start < dest {
+            for i in (0..len).rev() {
+                self.stack_set(dest + i, self.stack_get(start + i));
             }
         }
     }
 
     /// se.krka.kahlua.vm.Coroutine.stackClear
     pub fn stack_clear(&mut self, start: i32, end: i32) {
-        for i in start..=end {
-            self.stack_set(i, Object::Nil);
+        let slots = start.max(0) as usize..self.object_stack.len().min((end + 1).max(0) as usize);
+        if let Some(slots) = self.object_stack.get_mut(slots) {
+            for o in slots {
+                if !o.is_nil() {
+                    *o = Object::Nil;
+                }
+            }
         }
     }
 
@@ -299,6 +339,11 @@ impl Coroutine {
 
     pub fn frame(&self, idx: usize) -> &LuaCallFrame {
         &self.call_frame_stack[idx]
+    }
+
+    /// The call frame `idx` and the object stack, borrowed together.
+    pub(super) fn frame_and_stack(&mut self, idx: usize) -> (&mut LuaCallFrame, &mut [Object]) {
+        (&mut self.call_frame_stack[idx], &mut self.object_stack)
     }
 
     pub fn frame_mut(&mut self, idx: usize) -> &mut LuaCallFrame {
@@ -513,9 +558,7 @@ impl FrameRef {
     pub fn stack_clear(&self, start: i32, end: i32) {
         let mut c = self.coroutine.borrow_mut();
         let lb = c.frame(self.idx).local_base;
-        for i in start..=end {
-            c.stack_set(lb + i, Object::Nil);
-        }
+        c.stack_clear(lb + start, lb + end);
     }
 
     /// se.krka.kahlua.vm.LuaCallFrame.clearFromIndex
@@ -561,8 +604,10 @@ impl FrameRef {
             return Ok(());
         };
         let p = &closure.prototype;
-        self.with_mut(|f| f.pc = 0);
-        let n_arguments = self.n_arguments();
+        let n_arguments = self.with_mut(|f| {
+            f.pc = 0;
+            f.n_arguments
+        });
         if p.is_vararg {
             self.with_mut(|f| f.local_base += n_arguments);
             self.set_top(p.max_stacksize)?;
@@ -614,5 +659,28 @@ impl FrameRef {
     /// se.krka.kahlua.vm.LuaCallFrame.isLua
     pub fn is_lua(&self) -> bool {
         self.with(|f| f.is_lua())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// System.arraycopy of a range over itself, both ways.
+    #[test]
+    fn stack_copy_of_overlapping_ranges_keeps_the_values() {
+        for (start, dest) in [(2, 4), (4, 2)] {
+            let co = Coroutine::new(None, true);
+            let mut co = co.borrow_mut();
+            for i in 0..8 {
+                co.stack_set(i, Object::Number(f64::from(i)));
+            }
+            co.stack_copy(start, dest, 4);
+            for i in 0..4 {
+                assert!(co
+                    .stack_get(dest + i)
+                    .same(&Object::Number(f64::from(start + i))));
+            }
+        }
     }
 }

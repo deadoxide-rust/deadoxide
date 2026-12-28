@@ -1,0 +1,2 @@
+Manufacturer   Product    Version  
+ASUSTeK        PRIME B360 

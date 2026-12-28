@@ -2,7 +2,9 @@
 //! (`sandbox_options_table.rs`); this module holds values, parsing and the `map_sand.bin` reader.
 use std::collections::HashMap;
 
+use super::config::config_file::ConfigFile;
 use super::core::translator::Translator;
+use super::game_time::GameTime;
 use super::sandbox_options_table::OPTIONS;
 use crate::java;
 use crate::java_formatter::{self, FormatArg};
@@ -69,7 +71,7 @@ pub enum Value {
 
 /// java.lang.Double.parseDouble for the forms the game writes (decimal and exponent notation, surrounding blanks,
 /// an optional f/d suffix); `None` is NumberFormatException. Hexadecimal floats, "NaN" and "Infinity" are not handled.
-fn parse_double(s: &str) -> Option<f64> {
+pub fn parse_double(s: &str) -> Option<f64> {
     let t = java::trim(s);
     let t = t.strip_suffix(['f', 'F', 'd', 'D']).unwrap_or(t);
     if t.is_empty()
@@ -153,6 +155,56 @@ impl SandboxOptions {
             by_name,
             preset: String::new(),
             log: Vec::new(),
+        }
+    }
+
+    /// zombie.SandboxOptions.getCurrentRatIndex: `world_age_days_since_begin` is
+    /// `GameTime.getInstance().getWorldAgeDaysSinceBegin()` (the original truncates it to int).
+    pub fn get_current_rat_index(&self, world_age_days_since_begin: f64) -> i32 {
+        let max_rat = self.get_int("MaximumRatIndex").unwrap_or(0);
+        let days_until_max = self.get_int("DaysUntilMaximumRatIndex").unwrap_or(0);
+        if max_rat <= 0 {
+            0
+        } else if days_until_max <= 0 {
+            max_rat
+        } else {
+            let mut days = world_age_days_since_begin as i32;
+            if days <= 0 {
+                days = 1;
+            }
+            if days > days_until_max {
+                days = days_until_max;
+            }
+            let mut current_rat_factor = max_rat.wrapping_mul(days) / days_until_max;
+            if current_rat_factor <= 0 {
+                current_rat_factor = 1;
+            }
+            current_rat_factor
+        }
+    }
+
+    /// zombie.SandboxOptions.getCurrentLootedChance(IsoGridSquare) with a null square (`getCurrentLootedChance()`):
+    /// the square's region and "Rich" zombie type factors do not apply.
+    pub fn get_current_looted_chance(&self, world_age_days_since_begin: f64) -> i32 {
+        let max_looted = self.get_int("MaximumLooted").unwrap_or(0);
+        let days_until_max = self.get_int("DaysUntilMaximumLooted").unwrap_or(0);
+        if max_looted <= 0 {
+            0
+        } else if days_until_max <= 0 {
+            max_looted
+        } else {
+            let mut days = world_age_days_since_begin as i32;
+            if days <= 0 {
+                days = 1;
+            }
+            if days > days_until_max {
+                days = days_until_max;
+            }
+            let mut current_looted_chance = max_looted.wrapping_mul(days) / days_until_max;
+            if current_looted_chance <= 0 {
+                current_looted_chance = 1;
+            }
+            current_looted_chance
         }
     }
 
@@ -390,9 +442,20 @@ impl SandboxOptions {
                     )),
                 }
             }
-            // Length limits of string options are not applied yet.
+            // setValueFromObject: no length limit here
             Kind::Str { .. } => self.values[i] = Value::Str(s.to_string()),
         }
+    }
+
+    /// zombie.config.StringConfigOption.setValue for option `i`: cut at the option's length (UTF-16 units)
+    pub fn set_string(&mut self, i: usize, value: &str) {
+        let mut units: Vec<u16> = value.encode_utf16().collect();
+        if let Kind::Str { max_length, .. } = OPTIONS[i].kind {
+            if max_length > 0 {
+                units.truncate(max_length as usize);
+            }
+        }
+        self.values[i] = Value::Str(String::from_utf16_lossy(&units));
     }
 
     /// zombie.config.DoubleConfigOption.setValue / IntegerConfigOption.setValue (EnumConfigOption is an integer
@@ -531,6 +594,11 @@ impl SandboxOptions {
         Ok(())
     }
 
+    /// zombie.SandboxOptions.resetToDefault
+    pub fn reset_to_default(&mut self) {
+        self.values = self.default_values.clone();
+    }
+
     /// zombie.SandboxOptions.setDefaultsToCurrentValues
     pub fn set_defaults_to_current_values(&mut self) {
         self.default_values = self.values.clone();
@@ -616,13 +684,74 @@ impl SandboxOptions {
         Ok(())
     }
 
-    /// zombie.SandboxOptions.save (ByteBuffer): `"SAND"`, world version 249, options version 6,
+    /// zombie.SandboxOptions.updateFromLua: every option takes its value of the Lua `SandboxVars`, then the settings go
+    /// to GameTime. `multiplierBias` follows the field `speed`, which nothing changes from 3: 1.0. The original also
+    /// sets `VirtualZombieManager.maxRealZombies` (always to 1 in the end); the port has no such object.
+    pub fn update_from_lua(&mut self, sandbox_vars: &TableRef, time: &mut GameTime) -> R<()> {
+        for i in 0..self.get_num_options() {
+            self.from_table(i, sandbox_vars)?;
+        }
+        time.multiplier_bias = 1.0;
+        self.apply_settings(time);
+        Ok(())
+    }
+
+    /// zombie.SandboxOptions.applySettings: the start date, the day length and the start time of day.
+    pub fn apply_settings(&self, time: &mut GameTime) {
+        let int = |name: &str| self.get_int(name).unwrap_or(1);
+        // getFirstYear() is 1993
+        time.start_year = 1993 + int("StartYear") - 1;
+        time.start_month = int("StartMonth") - 1;
+        time.start_day = int("StartDay") - 1;
+        time.minutes_per_day = self.get_day_length_minutes() as f32;
+        time.start_time_of_day = match int("StartTime") {
+            1 => 7.0,
+            3 => 12.0,
+            4 => 14.0,
+            5 => 17.0,
+            6 => 21.0,
+            7 => 0.0,
+            8 => 2.0,
+            9 => 5.0,
+            _ => 9.0,
+        };
+    }
+
+    /// zombie.SandboxOptions.getDayLengthMinutes
+    pub fn get_day_length_minutes(&self) -> i32 {
+        match self.get_int("DayLength").unwrap_or(1) {
+            1 => 15,
+            2 => 30,
+            3 => 60,
+            4 => 90,
+            28 => 1,
+            29 => 2,
+            30 => 5,
+            value => (value - 3) * 60,
+        }
+    }
+
+    /// zombie.SandboxOptions.handleOldZombiesFile1: the options of an old save's `zombies.ini`, each parsed into the
+    /// `ZombieConfig` option of that name.
+    pub fn handle_old_zombies_file1(&mut self, file_name: &str) {
+        let mut file = ConfigFile::default();
+        if file.read(file_name) {
+            for option in file.get_options() {
+                let name = format!("ZombieConfig.{}", option.get_name());
+                if let Some(i) = self.get_option_by_name(&name) {
+                    self.parse(i, option.get_value_as_string());
+                }
+            }
+        }
+    }
+
+    /// zombie.SandboxOptions.save (ByteBuffer): `"SAND"`, world version 253, options version 6,
     /// option count, `(name, value)` string pairs, and preset name.
     pub fn save(&self) -> Vec<u8> {
         use crate::java_nio::{write_string, ByteBufferWriter};
         let mut w = ByteBufferWriter::new();
         w.put_bytes(b"SAND");
-        w.put_int(249);
+        w.put_int(253);
         w.put_int(6);
         let defs = self.defs();
         w.put_int(defs.len() as i32);

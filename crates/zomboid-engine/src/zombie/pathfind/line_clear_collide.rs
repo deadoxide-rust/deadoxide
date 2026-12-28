@@ -170,28 +170,28 @@ pub fn is_not_clear(
     let perp_y = -(to_x - from_x);
     let (x0, y0, x1, y1, x2, y2, x3, y3);
     if mover.native {
-        // libPZPathFind (arm64 slice): `Vector2::normalize` inlined as `len = sqrt(fmadd(px, px, py * py))`, a vector
+        // libPZPathFind (x86-64): `Vector2::normalize` inlined as `len = sqrt(px * px + py * py)`, a vector
         // shorter than 0.001 becomes zero and any other is divided by `len` (no "already unit length" shortcut), and
-        // each corner is one fused `fmadd(n, RADIUS_DIAGONAL, base)`
-        let len = perp_x.mul_add(perp_x, perp_y * perp_y).sqrt();
+        // each corner is rounded after multiplication and again after addition
+        let len = (perp_x * perp_x + perp_y * perp_y).sqrt();
         let (nx, ny) = if len < 0.001 {
             (0.0, 0.0)
         } else {
             (perp_x / len, perp_y / len)
         };
-        x0 = nx.mul_add(rd, from_x);
-        y0 = ny.mul_add(rd, from_y);
-        x1 = nx.mul_add(rd, to_x);
-        y1 = ny.mul_add(rd, to_y);
+        x0 = nx * rd + from_x;
+        y0 = ny * rd + from_y;
+        x1 = nx * rd + to_x;
+        y1 = ny * rd + to_y;
         let (mx, my) = if len < 0.001 {
             (0.0, 0.0)
         } else {
             (-perp_x / len, -perp_y / len)
         };
-        x2 = mx.mul_add(rd, from_x);
-        y2 = my.mul_add(rd, from_y);
-        x3 = mx.mul_add(rd, to_x);
-        y3 = my.mul_add(rd, to_y);
+        x2 = mx * rd + from_x;
+        y2 = my * rd + from_y;
+        x3 = mx * rd + to_x;
+        y3 = my * rd + to_y;
     } else {
         let mut perp = Vector2::new(perp_x, perp_y);
         perp.normalize();

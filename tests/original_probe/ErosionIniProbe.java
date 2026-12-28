@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import zombie.ZomboidFileSystem;
 import zombie.erosion.ErosionConfig;
 
 // Inside the booted original (ServerHarness): ErosionConfig.readFile on the save's erosion.ini and on the hand-made
@@ -37,14 +36,20 @@ public class ErosionIniProbe {
 
     static void one(PrintStream out, String label, File file, int n) throws Exception {
         ErosionConfig cfg = new ErosionConfig();
-        boolean ret = cfg.readFile(file.getAbsolutePath());
+        // 42.23: stage the input and output in the isolated save root required by ErosionConfig.
+        var root = zombie.FileRoot.SAVES.directory();
+        Files.createDirectories(root);
+        var input = root.resolve("erosion_probe_input_" + n + ".ini");
+        Files.deleteIfExists(input);
+        if (file.isFile()) Files.copy(file.toPath(), input);
+        boolean ret = cfg.readFile(input.toAbsolutePath().toString());
         out.println("ERO " + label + " ret=" + ret);
         for (String sec : new String[] {"seeds", "time", "debug", "season"}) {
             Field f = ErosionConfig.class.getDeclaredField(sec);
             f.setAccessible(true);
             fields(out, label, sec, f.get(cfg));
         }
-        File w = new File(ZomboidFileSystem.instance.getCacheDir() + File.separator + "erosion_probe_" + n + ".ini");
+        File w = root.resolve("erosion_probe_" + n + ".ini").toAbsolutePath().toFile();
         w.delete();
         cfg.writeFile(w.getAbsolutePath());
         if (!w.exists()) {
@@ -64,7 +69,8 @@ public class ErosionIniProbe {
             one(out, "none", new File(a[0] + "-no-such-file.ini"), n++);
             one(out, "real", new File(save, "erosion.ini"), n++);
             File[] fs = crafted.listFiles((d, name) -> name.endsWith(".ini"));
-            Arrays.sort(fs);
+            // by name as a String (File.compareTo ignores case on Windows only): the same order on every OS
+            Arrays.sort(fs, java.util.Comparator.comparing(File::getName));
             for (File f : fs) one(out, f.getName().replace(".ini", ""), f, n++);
         });
     }

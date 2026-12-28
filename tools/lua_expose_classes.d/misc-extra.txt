@@ -1,0 +1,16 @@
+# How fluids are written and moved, turning a direction, how often a recipe was built
+zombie.entity.components.fluids.FluidUtil
+zombie.iso.IsoDirectionSet
+zombie.iso.IsoChunkMap
+zombie.inventory.types.Clothing$ClothingPatchFabricType
+zombie.characters.PlayerCraftHistory
+# A place, a building's key, Java's own arithmetic
+zombie.characters.Position3D
+zombie.iso.BuildingDef
+java.lang.Math
+# What hangs on a belt
+zombie.characters.AttachedItems.AttachedItems
+# A car battery on its charger
+zombie.iso.objects.IsoCarBatteryCharger
+# Where a character sits on furniture
+zombie.seating.SeatingManager

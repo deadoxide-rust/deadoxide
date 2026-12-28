@@ -1,6 +1,6 @@
 //! zombie.characters.BodyDamage.Nutrition: calories, macronutrients and body weight, as a save stores them.
 use super::body_sim::{BodyWorld, CharCtx};
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 use crate::zombie::inventory::inventory_item::not_ported;
 
 /// zombie.characters.BodyDamage.Nutrition: the saved fields and what `update` keeps between ticks.
@@ -20,6 +20,15 @@ pub struct Nutrition {
 }
 
 impl Nutrition {
+    /// zombie.characters.BodyDamage.Nutrition.save: five floats in getter order.
+    pub fn save(&self, output: &mut ByteBufferWriter) {
+        output.put_float(self.calories);
+        output.put_float(self.proteins);
+        output.put_float(self.lipids);
+        output.put_float(self.carbohydrates);
+        output.put_float(self.weight as f32);
+    }
+
     /// zombie.characters.BodyDamage.Nutrition.load through the clamping setters. A weight below 35 also damages the
     /// character (`setWeight`), which is not ported.
     pub fn load(b: &mut ByteBuffer) -> Result<Self, String> {
@@ -110,21 +119,36 @@ impl Nutrition {
     }
 
     /// `Nutrition.update`
-    pub fn update(&mut self, c: &mut CharCtx, w: &BodyWorld, energy_multiplier: Option<f64>) {
-        if !w.sandbox_bool("Nutrition") || c.is_dead || c.god_mode {
+    pub fn update<G: crate::java::JavaRandom>(
+        &mut self,
+        c: &mut CharCtx,
+        w: &BodyWorld<G>,
+        energy_multiplier: Option<f64>,
+    ) {
+        let secs = w.game_time.get_game_world_seconds_since_last_update();
+        self.update_for(c, w.sandbox_bool("Nutrition"), secs, energy_multiplier);
+    }
+
+    /// `Nutrition.update` with `SandboxOptions.instance.nutrition` and `getGameWorldSecondsSinceLastUpdate()` given.
+    pub fn update_for(
+        &mut self,
+        c: &mut CharCtx,
+        enabled: bool,
+        secs: f32,
+        energy_multiplier: Option<f64>,
+    ) {
+        if !enabled || c.is_dead || c.god_mode {
             return;
         }
-        let secs = w.game_time.get_game_world_seconds_since_last_update();
         self.set_carbohydrates(self.carbohydrates - 0.0035f32 * secs);
         self.set_lipids(self.lipids - 0.00113f32 * secs);
         self.set_proteins(self.proteins - 8.6E-4f32 * secs);
-        self.update_calories(c, w, energy_multiplier);
-        self.update_weight(c, w);
+        self.update_calories(c, secs, energy_multiplier);
+        self.update_weight(c, secs);
     }
 
     /// `Nutrition.updateCalories`
-    fn update_calories(&mut self, c: &CharCtx, w: &BodyWorld, energy_multiplier: Option<f64>) {
-        let secs = w.game_time.get_game_world_seconds_since_last_update();
+    fn update_calories(&mut self, c: &CharCtx, secs: f32, energy_multiplier: Option<f64>) {
         let mut modifier = 1.0f32;
         if let Some(m) = c.first_action_calories_modifier {
             modifier = m;
@@ -164,8 +188,7 @@ impl Nutrition {
     }
 
     /// `Nutrition.updateWeight`
-    fn update_weight(&mut self, c: &mut CharCtx, w: &BodyWorld) {
-        let secs = w.game_time.get_game_world_seconds_since_last_update();
+    fn update_weight(&mut self, c: &mut CharCtx, secs: f32) {
         self.inc_weight = false;
         self.inc_weight_lot = false;
         self.dec_weight = false;
@@ -183,8 +206,8 @@ impl Nutrition {
         if calories_to_lose_weight > 0.0 {
             calories_to_lose_weight = 0.0;
         }
-        let weight: f64;
-        if self.calories > calories_to_gain_weight {
+
+        let weight: f64 = if self.calories > calories_to_gain_weight {
             self.inc_weight = true;
             let mut delta = self.calories / calories_to_gain_weight_max;
             if delta > 1.0 {
@@ -198,17 +221,17 @@ impl Nutrition {
                 real_weight_gain *= 2.0;
                 self.inc_weight_lot = true;
             }
-            weight = self.weight + f64::from(real_weight_gain * delta * secs);
+            self.weight + f64::from(real_weight_gain * delta * secs)
         } else if self.calories < calories_to_lose_weight {
             self.dec_weight = true;
             let mut delta = self.calories.abs() / 2500.0;
             if delta > 1.0 {
                 delta = 1.0;
             }
-            weight = self.weight - f64::from(8.5E-6f32 * delta * secs);
+            self.weight - f64::from(8.5E-6f32 * delta * secs)
         } else {
-            weight = self.weight;
-        }
+            self.weight
+        };
         if self.set_weight(weight) {
             c.low_weight_damage_due = true;
         }

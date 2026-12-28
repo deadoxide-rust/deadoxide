@@ -1,0 +1,6 @@
+# what the OnLoadMapZones handlers call (metazoneHandler.lua, the maps' basements.lua) and the zones they get back
+zombie.basements.Basements
+zombie.basements.BasementsV1
+zombie.iso.IsoMetaGrid
+zombie.iso.zones.Zone
+zombie.iso.zones.VehicleZone

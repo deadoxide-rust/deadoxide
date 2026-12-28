@@ -77,7 +77,9 @@ impl ClosestSelectionType {
 fn list_get(distances: &[f64], index: usize) -> Result<f64, String> {
     distances.get(index).copied().ok_or_else(|| {
         let length = distances.len();
-        format!("java.lang.IndexOutOfBoundsException: Index {index} out of bounds for length {length}")
+        format!(
+            "java.lang.IndexOutOfBoundsException: Index {index} out of bounds for length {length}"
+        )
     })
 }
 

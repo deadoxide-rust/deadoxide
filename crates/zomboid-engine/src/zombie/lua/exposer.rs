@@ -100,6 +100,9 @@ pub struct JavaStatics {
     /// ZomboidFileSystem.getCacheDir(): the folder the host gave (`-cachedir=`, the probe's setCacheDir); `None`
     /// until it is set.
     pub cache_dir: RefCell<Option<String>>,
+    /// zombie.gameStates.MainScreenState.instance: null until MainScreenState.enter runs (the windowed client's
+    /// `MenuSession`; the oracles' probes never enter it).
+    pub main_screen_state: RefCell<Object>,
 }
 
 impl JavaStatics {
@@ -119,7 +122,41 @@ impl JavaStatics {
             state: Default::default(),
             debug: false,
             cache_dir: RefCell::new(None),
+            main_screen_state: RefCell::new(Object::Nil),
         })
+    }
+
+    /// Not in the original: takes the Lua objects and the heavy Java state these statics hold (`LuaManager::release`).
+    pub(super) fn take_references(&self, out: &mut Vec<Object>) {
+        let st = &self.state;
+        out.extend(self.fields.take().into_values());
+        out.extend(self.singletons.take().into_values());
+        out.extend(st.clutter.take().into_values());
+        out.push(self.main_screen_state.take());
+        out.extend(st.iso_players.take().into_iter().flatten());
+        out.extend(st.iso_player_instance.take());
+        out.extend(st.iso_cell.take());
+        out.extend(
+            st.iso_cell_drag
+                .take()
+                .into_iter()
+                .flatten()
+                .map(Object::Table),
+        );
+        for e in self.events.event_list.borrow().iter() {
+            out.extend(e.callbacks.take().into_iter().map(Object::Closure));
+        }
+        st.audio.take();
+        st.squares.take();
+        st.items.take();
+        st.textures.take();
+        st.ui_manager.take();
+        st.world_grid.take();
+        st.world_tables.take();
+        st.new_world_tables.take();
+        st.sprites.take();
+        st.erosion.take();
+        st.client.take();
     }
 
     /// LuaManager.env
@@ -193,8 +230,30 @@ impl Userdata for JavaEnum {
     fn class(&self) -> &'static JavaClass {
         self.class
     }
-    /// Enum.toString: the constant's name.
+    /// Enum.toString: the constant's name (IsoPropertyType's own: its property's; ActionSoundTime's, WeaponReloadType's, WallCoveringType's and CraftRecipeGroup's: its id).
     fn java_to_string(&self) -> String {
+        if self.class.name == "zombie.core.properties.IsoPropertyType" {
+            use crate::zombie::core::properties::iso_property_type::name_of;
+            return name_of(self.name).unwrap_or(self.name).to_string();
+        }
+        if self.class.name == "zombie.scripting.objects.CraftRecipeGroup" {
+            return "OpenBox".into(); // OPEN_BOX, the only one
+        }
+        if self.class.name == "zombie.scripting.objects.WeaponReloadType" {
+            return super::item_fields::reload_type_id(self.name).into();
+        }
+        if self.class.name == "zombie.scripting.objects.ActionSoundTime" {
+            return self.name.to_lowercase();
+        }
+        if self.class.name == "zombie.scripting.objects.WallCoveringType" {
+            return match self.name {
+                "PAINT_THUMP" => "paintThump",
+                "PAINT_SIGN" => "paintSign",
+                "PLASTER" => "plaster",
+                _ => "wallpaper",
+            }
+            .into();
+        }
         self.name.to_string()
     }
     fn as_any(&self) -> &dyn std::any::Any {
@@ -287,10 +346,16 @@ impl Invoker {
     }
 }
 
-/// `clazz.isInstance(o)` for the classes the port models: a userdata of that class (by name).
+/// `clazz.isInstance(o)` for the classes the port models: a userdata whose class, a superclass or an interface of
+/// them is that class (by name).
 pub fn is_instance(o: &Object, class: &JavaClass) -> bool {
+    fn assignable(c: &JavaClass, target: &str) -> bool {
+        c.name == target
+            || c.superclass.is_some_and(|s| assignable(s, target))
+            || c.interfaces.iter().any(|i| assignable(i, target))
+    }
     match o {
-        Object::Userdata(u) => u.class().name == class.name,
+        Object::Userdata(u) => assignable(u.class(), class.name),
         _ => false,
     }
 }
@@ -298,6 +363,7 @@ pub fn is_instance(o: &Object, class: &JavaClass) -> bool {
 impl JavaFunction for Invoker {
     /// se.krka.kahlua.integration.expose.LuaJavaInvoker.call
     fn call(&self, thread: &mut KahluaThread, cf: &FrameRef, n: i32) -> R<i32> {
+        let mut implementation = self.imp;
         if self.has_self {
             let s = if n <= 0 { Object::Nil } else { cf.get(0) };
             if !is_instance(&s, self.class) {
@@ -306,8 +372,23 @@ impl JavaFunction for Invoker {
                     self.name
                 )));
             }
+            // The menu has descriptor-owned Clothing userdata. The same Java metatable normally
+            // dispatches to the saved-player inventory facade, which needs an actual player handle.
+            if self.class.name == "zombie.inventory.types.Clothing"
+                && matches!(s, Object::Userdata(value)
+                    if value.as_any().is::<super::exposed_boot::MenuClothingItemObject>())
+            {
+                implementation = super::exposed_boot::instance_method(self.class.name, self.name)
+                    .or(implementation);
+            }
+            // likewise an item `instanceItem` made, whose other methods are not ported
+            if matches!(cf.get(0), Object::Userdata(value)
+                if value.as_any().is::<super::instance_item::InstancedItemObject>())
+            {
+                implementation = super::instance_item::instanced_method(self.name);
+            }
         }
-        match self.imp {
+        match implementation {
             Some(f) => match f(&self.statics, thread, cf, n) {
                 Ok(results) => Ok(results),
                 Err(Fail::Lua(t)) => Err(t),
@@ -372,6 +453,14 @@ pub fn expose_all(statics: &Rc<JavaStatics>, thread: &mut KahluaThread) -> R<()>
             Object::str("__index"),
             Object::Table(index.clone()),
         );
+        // Core.isTutorial is called by 42.23 CharacterCreationProfession.initWorld.
+        if class.name == "zombie.core.Core" {
+            KahluaTableImpl::rawset(
+                &index,
+                Object::str("isTutorial"),
+                Object::Function(Rc::new(Invoker::new(class, "isTutorial", 1, true, statics))),
+            );
+        }
         for (name, overloads) in c.methods {
             KahluaTableImpl::rawset(
                 &index,
@@ -387,12 +476,48 @@ pub fn expose_all(statics: &Rc<JavaStatics>, thread: &mut KahluaThread) -> R<()>
             Object::Table(metatable),
         );
     }
+    // setExposed(HashMap.class) is not in the measured CLASSES: BaseVehicle.getChoosenParts needs its get and put
+    {
+        let class = class_named("java.util.HashMap");
+        let (metatable, index) = (platform.new_table(), platform.new_table());
+        for name in ["get", "put"] {
+            let f = Invoker::new(class, name, 1, true, statics);
+            KahluaTableImpl::rawset(&index, Object::str(name), Object::Function(Rc::new(f)));
+        }
+        KahluaTableImpl::rawset(&metatable, Object::str("__index"), Object::Table(index));
+        KahluaTableImpl::rawset(
+            &metatables,
+            platform.class_object(class),
+            Object::Table(metatable),
+        );
+    }
     for c in CLASSES.iter() {
         let class = &JAVA_CLASSES[usize::from(c.class)];
         let container = create_table_structure(&env, class.name)?;
         if let Some(g) = c.global {
             if KahluaTableImpl::rawget(&env, &Object::str(g))?.is_nil() {
                 KahluaTableImpl::rawset(&env, Object::str(g), Object::Table(container.clone()));
+            }
+        }
+        // the zombie.core.GameMode constants added after the original exposure snapshot
+        if class.name == "zombie.core.GameMode" {
+            for (field, id) in [
+                ("TUTORIAL", "Tutorial"),
+                ("MULTIPLAYER", "Multiplayer"),
+                ("A_REALLY_CDDA", "A Really CD DA"),
+                ("WINTER_IS_COMING", "Winter is Coming"),
+                ("TWENTY_HEIGHT_MINUTES_LATER", "28 Minutes Later"),
+                ("TOP_OF_THE_WORLD", "Top Of The World"),
+                ("IN_THE_WOODS", "In The Woods"),
+                ("THE_BUNKER", "The Bunker"),
+            ] {
+                let mode =
+                    exposed_methods::static_object(statics, thread, class.name, field, class, id)?;
+                statics
+                    .fields
+                    .borrow_mut()
+                    .insert((class.name, field), mode.clone());
+                KahluaTableImpl::rawset(&container, Object::str(field), mode);
             }
         }
         for (key, s) in c.statics {
@@ -442,6 +567,11 @@ pub fn expose_all(statics: &Rc<JavaStatics>, thread: &mut KahluaThread) -> R<()>
                 ))),
             );
         }
+    }
+    // LuaManager.exposeLuaCalendar: Calendar's int constants (in the measured PZCalendar statics) and the global
+    // `Calendar`, the same table as `PZCalendar`
+    if let Object::Table(t) = KahluaTableImpl::rawget(&env, &Object::str("PZCalendar"))? {
+        KahluaTableImpl::rawset(&env, Object::str("Calendar"), Object::Table(t));
     }
     Ok(())
 }

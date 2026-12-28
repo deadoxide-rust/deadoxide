@@ -83,8 +83,11 @@ pub struct Material {
     pub shading: String,
     pub multilayer: bool,
     pub props: Rc<PropertyTable>,
-    /// `textures`: property name -> texture, in `std::map` order.
+    /// `textures`: property name -> texture.
     pub textures: BTreeMap<String, Rc<Object>>,
+    /// the names of `textures` in the order the library's `TextureMap` iterates them: `std::map` order (by name) in
+    /// the Linux library, MSVC `std::unordered_map` order (from the order of the connections) in the Windows one
+    pub texture_order: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -730,6 +733,7 @@ impl Document {
         };
         let props = self.props(template, sc)?;
         let mut textures = BTreeMap::new();
+        let mut linked = Vec::new();
         for con in self.conns_by_dest(id, None) {
             if con.prop.is_empty() {
                 continue;
@@ -739,6 +743,7 @@ impl Document {
             };
             match &ob.kind {
                 Kind::Texture(_) => {
+                    linked.push(con.prop.clone());
                     textures.insert(con.prop.clone(), ob);
                 }
                 Kind::LayeredTexture => {
@@ -747,11 +752,17 @@ impl Document {
                 _ => {}
             }
         }
+        let texture_order = if cfg!(windows) {
+            crate::native::assimp::msvc_map::iteration_order(linked)
+        } else {
+            textures.keys().cloned().collect()
+        };
         Ok(Material {
             shading,
             multilayer,
             props,
             textures,
+            texture_order,
         })
     }
 

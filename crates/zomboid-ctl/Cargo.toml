@@ -4,7 +4,10 @@ version = "0.1.0"
 edition = "2021"
 [dependencies]
 zomboid-content = { path = "../zomboid-content" }
-zomboid-game = { path = "../zomboid-game" }
-serde_json = "1"
 anyhow = "1"
 png = "0.17"
+
+# the live-state/live-cmd commands talk to the client over a Unix socket
+[target.'cfg(unix)'.dependencies]
+zomboid-game = { path = "../zomboid-game" }
+serde_json = "1"

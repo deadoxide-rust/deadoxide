@@ -1,0 +1,205 @@
+# WorldInitProbe / pz-dump worldinit: the ORIGINAL IsoWorld.init. After reset: a world with empty lists, no save files,
+# every flag false, every number 0, every string empty (getCurrentSaveDir: <save>), every object null.
+# file <name> <hex>: a file of the save. int/flag/string <label> <value>: an answer (a call with its arguments, or
+# without them for every call of that member). object <label>: that call answers a new object. fail <label>: it throws.
+
+# a new single-player game: no save files, no player
+reset
+init
+
+# Continue: map_ver.bin (249, "Muldraugh, KY"), the id manager and important areas, a live player read for info
+reset
+file map_ver.bin 000000f90000000d004d0075006c006400720061007500670068002c0020004b0059
+file id_manager_data.bin 000000f9
+file important_area_data.bin 000000f9000000010000000200000003
+int iso.worldgen.WorldGenParams.load 2
+flag savefile.PlayerDBHelper.isPlayerAlive true
+flag iso.IsoWorld.LoadPlayerForInfo true
+int characters.IsoPlayer.getPlayerIndex 0
+flag SandboxOptions.doesPowerGridExist true
+flag savefile.PlayerDB.isAllow true
+object characters.IsoPlayer.getInstance
+flag SystemDisabler.doPlayerCreation true
+int characters.IsoPlayer.getPlayerIndex 2
+init
+
+# a live player whose info does not load: init stops there
+reset
+file map_ver.bin 000000f900000000
+flag savefile.PlayerDBHelper.isPlayerAlive true
+init
+
+# map_ver.bin cut short: readWorldVersion logs it, the map read throws
+reset
+file map_ver.bin 0000
+init
+
+# map_ver.bin with only the version: the map read throws
+reset
+file map_ver.bin 000000f0
+init
+
+# a version-error save: init skips everything after WorldConverter.convert
+reset
+file map_ver.bin 000000c800000000
+flag gameStates.GameLoadingState.worldVersionError true
+init
+
+# tutorial: no randomized lists
+reset
+flag core.Core.tutorial true
+init
+
+# new game with a character: spawn square in a room, a player made from the Lua descriptor
+reset
+flag SystemDisabler.doPlayerCreation true
+int iso.IsoWorld.getLuaPosX 10645
+int iso.IsoWorld.getLuaPosY 9573
+int iso.IsoWorld.getLuaPosZ 1
+object iso.IsoCell.getGridSquare
+object iso.IsoGridSquare.getRoom
+flag iso.IsoGridSquare.isFree true
+object iso.IsoWorld.getLuaPlayerDesc
+object iso.LotHeader.getRoom
+int iso.IsoGridSquare.getX 10645
+int iso.IsoGridSquare.getY 9573
+int iso.IsoGridSquare.getZ 1
+flag savefile.PlayerDB.isAllow true
+object characters.IsoPlayer.getInstance
+init
+
+# new game, player creation on, no square: the player is not made
+reset
+flag SystemDisabler.doPlayerCreation true
+object iso.IsoWorld.getLuaPlayerDesc
+init
+
+# a throwing WeatherFxMask.init is logged and init goes on; script errors end it
+reset
+fail iso.weather.fx.WeatherFxMask.init
+flag scripting.ScriptManager.hasLoadErrors true
+init
+
+# sprite config errors in a debug build
+reset
+flag core.Core.debug true
+flag entity.components.spriteconfig.SpriteConfigManager.HasLoadErrors true
+init
+
+# a client: checksum already valid, a spawn point from the server options, the mp position kept
+reset
+flag network.GameClient.client true
+flag ServerOptions.doLuaChecksum.getValue true
+flag network.GameClient.checksumValid true
+string ServerOptions.spawnPoint.getValue 100, 200 ,1
+player0
+int characters.IsoPlayer.getXi 12
+int characters.IsoPlayer.getYi 34
+object iso.IsoCell.getGridSquare
+object iso.IsoGridSquare.getRoom
+int SandboxOptions.lore.playerSpawnZombieRemoval.getValue 2
+init
+
+# a client whose server disconnects during the checksum wait
+reset
+flag network.GameClient.client true
+flag ServerOptions.doLuaChecksum.getValue true
+flag GameWindow.serverDisconnected true
+init
+
+# a client with a malformed and a two-part spawn point
+reset
+flag network.GameClient.client true
+string ServerOptions.spawnPoint.getValue 1,x,2
+init
+reset
+flag network.GameClient.client true
+string ServerOptions.spawnPoint.getValue 1,2
+player0
+init
+
+# a dedicated server: new save folder, seed from the server, soft reset off
+reset
+flag network.GameServer.server true
+string network.GameServer.serverName srv
+string network.GameServer.seed s33d
+int iso.worldgen.WorldGenParams.load 1
+init
+
+# a server soft reset
+reset
+flag network.GameServer.server true
+flag network.GameServer.softReset true
+init
+
+# a client with a live network player: loaded from the save, its name set, its floor searched down from z 3
+reset
+flag network.GameClient.client true
+object savefile.ClientPlayerDB.getInstance
+flag savefile.ClientPlayerDB.clientLoadNetworkPlayer true
+flag savefile.ClientPlayerDB.isAliveMainNetworkPlayer true
+flag iso.IsoWorld.LoadPlayerForInfo true
+flag SystemDisabler.doPlayerCreation true
+string network.GameClient.username bob
+object characters.IsoPlayer.getInstance
+int characters.IsoPlayer.getX 101
+int characters.IsoPlayer.getY 202
+int characters.IsoPlayer.getZ 3
+object iso.IsoCell.getGridSquare(101, 202, 1)
+flag iso.IsoGridSquare.TreatAsSolidFloor true
+init
+
+# a client whose network player is dead; respawn in safehouses allowed, no spawn point
+reset
+flag network.GameClient.client true
+flag savefile.ClientPlayerDB.clientLoadNetworkPlayer true
+flag ServerOptions.safehouseAllowRespawn.getValue true
+player0
+init
+
+# the player index past the 4 slots
+reset
+flag savefile.PlayerDBHelper.isPlayerAlive true
+flag iso.IsoWorld.LoadPlayerForInfo true
+int characters.IsoPlayer.getPlayerIndex 4
+init
+
+# save files cut short or empty
+reset
+file id_manager_data.bin 0000f9
+init
+reset
+file important_area_data.bin 00f9
+init
+reset
+file important_area_data.bin
+init
+
+# a server's world version from map_t.bin: GMTM 249, another magic, cut short
+reset
+flag network.GameServer.server true
+file map_t.bin 474d544d000000f9
+init
+reset
+flag network.GameServer.server true
+file map_t.bin 474d5458000000f9
+init
+reset
+flag network.GameServer.server true
+file map_t.bin 474d54
+init
+reset
+flag network.GameServer.server true
+file map_t.bin 474d544d0000
+init
+
+# WorldGenParams not present in single player and on a server; native pathfinding
+reset
+int iso.worldgen.WorldGenParams.load 1
+flag DebugOptions.pathfindUseNativeCode.getValue true
+init
+reset
+flag network.GameServer.server true
+int iso.worldgen.WorldGenParams.load 1
+string ServerOptions.seed.getValue abc
+init

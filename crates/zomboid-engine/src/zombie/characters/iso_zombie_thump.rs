@@ -116,6 +116,16 @@ pub const DOOR_DROPS: [&str; 10] = [
     "Base.Hinge",
 ];
 
+/// The item of an `AddWorldItem`, as the zombie's `Rand` made it: its id, its turn on the ground and its place on the tile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DroppedItem {
+    pub full_type: &'static str,
+    pub id: i32,
+    pub rotation: i32,
+    pub xoff: f32,
+    pub yoff: f32,
+}
+
 /// The item scripts `BrokenFences.addItems` can drop by material property.
 pub const FENCE_DROPS: [&str; 9] = [
     "Base.UnusableWood",
@@ -135,7 +145,12 @@ pub enum SquareEdit {
     /// `IsoGridSquare.RemoveTileObject` of a destroyed door or barricade, with the recalculation of the squares around it
     RemoveObject(ThumpTarget),
     /// `IsoGridSquare.AddWorldInventoryItem`: an `IsoWorldInventoryObject` on the floor
-    AddWorldItem { x: i32, y: i32, z: i32 },
+    AddWorldItem {
+        x: i32,
+        y: i32,
+        z: i32,
+        item: DroppedItem,
+    },
     /// `IsoWindow.smashWindow`: `destroyed`, and the smashed sprite
     SmashWindow(ThumpTarget),
     /// `IsoDoor.ToggleDoorActual`: `open = true`, `locked = false`, `openSprite`, `RecalcAllWithNeighbours(true)`
@@ -184,7 +199,7 @@ impl SquareEdit {
             | SquareEdit::OpenWindow(t)
             | SquareEdit::SetBarricade { target: t, .. }
             | SquareEdit::SetObjectDamage { target: t, .. } => (t.x, t.y, t.z),
-            SquareEdit::AddWorldItem { x, y, z }
+            SquareEdit::AddWorldItem { x, y, z, .. }
             | SquareEdit::AddBrokenGlass { x, y, z, .. }
             | SquareEdit::ReplaceSquare { x, y, z, .. } => (*x, *y, *z),
         };
@@ -421,7 +436,12 @@ pub fn add_barricade(
     // `placeWallAndDoorCheck`: the barricade has no sprite yet
     let mut plank_health = [0; 4];
     let mut o = IsoObject::new(
-        ObjectKind::IsoBarricade(IsoBarricade { direction: dir, plank_health, metal_health: 0, metal_bar_health: 0 }),
+        ObjectKind::IsoBarricade(IsoBarricade {
+            direction: dir,
+            plank_health,
+            metal_health: 0,
+            metal_bar_health: 0,
+        }),
         None,
     );
     o.special = true;
@@ -440,7 +460,12 @@ pub fn add_barricade(
         .get_grid_square_mut(x, y, to.z)
         .ok_or("IsoBarricade.addPlank: no square")?;
     let o = &mut sq.objects[index];
-    o.kind = ObjectKind::IsoBarricade(IsoBarricade { direction: dir, plank_health, metal_health: 0, metal_bar_health: 0 });
+    o.kind = ObjectKind::IsoBarricade(IsoBarricade {
+        direction: dir,
+        plank_health,
+        metal_health: 0,
+        metal_bar_health: 0,
+    });
     o.sprite = Some(sprite);
     sq.recalc_properties(sm);
     Ok(ThumpTarget {
@@ -536,8 +561,22 @@ pub struct ThumpWorld {
     /// the destroyed doors/barricades that left their square, as they were
     removed: Vec<(ThumpTarget, IsoObject)>,
     pub edits: Vec<SquareEdit>,
+    /// `setRenderEffect(Hit_Door, true)` of a live world, for the scene that draws
+    pub shaken: Vec<ThumpTarget>,
+    /// `WorldSoundManager.addSound` of a live world, for who hears it
+    pub sounds: Vec<ThumpSound>,
     /// Live owner must publish native changes before another simulation tick.
     live_scene_bridge: bool,
+}
+
+/// `WorldSoundManager.instance.addSound(thumper, x, y, z, radius, 20, true, 4.0F, 15.0F)` of a thump (radius 20) or,
+/// without a source, of a window that breaks (10)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThumpSound {
+    /// `zombie_object_id` of the thumper
+    pub source: Option<i32>,
+    pub at: [i32; 3],
+    pub radius: i32,
 }
 
 pub type SharedThumpWorld = Rc<RefCell<ThumpWorld>>;
@@ -547,9 +586,31 @@ pub type SharedThumpWorld = Rc<RefCell<ThumpWorld>>;
 /// stable tile IDs and ordinary value fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LiveThumpState {
-    Door { north: bool, open: bool, locked: bool, locked_by_key: bool, key_id: i32, health: i32, max_health: i32 },
-    Window { north: bool, open: bool, locked: bool, perma_locked: bool, smashed: bool, glass_removed: bool, health: i32, max_health: i32 },
-    Barricade { direction: IsoDirections, planks: [i32; 4], metal_health: i32, metal_bar_health: i32 },
+    Door {
+        north: bool,
+        open: bool,
+        locked: bool,
+        locked_by_key: bool,
+        key_id: i32,
+        health: i32,
+        max_health: i32,
+    },
+    Window {
+        north: bool,
+        open: bool,
+        locked: bool,
+        perma_locked: bool,
+        smashed: bool,
+        glass_removed: bool,
+        health: i32,
+        max_health: i32,
+    },
+    Barricade {
+        direction: IsoDirections,
+        planks: [i32; 4],
+        metal_health: i32,
+        metal_bar_health: i32,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -571,35 +632,92 @@ pub struct LiveThumpSquareIdentity {
 pub struct LiveThumpBatch {
     pub changes: Vec<LiveThumpChange>,
     pub glass: Vec<((i32, i32, i32), i32)>,
+    /// What a destroyed door left on the floor: the scene that owns the save makes the items.
+    pub items: Vec<((i32, i32, i32), DroppedItem)>,
+    /// `GameTime`'s nights survived and time of day at the tick: the items' drop time
+    pub clock: (i32, f32),
     pub identities: Vec<LiveThumpSquareIdentity>,
 }
 
-fn live_square_identity(sq: &IsoGridSquare, sm: &IsoSpriteManager) -> Vec<(String, Option<i32>, bool)> {
-    sq.objects.iter().map(|o| (o.kind.class_name().to_owned(), o.sprite.map(|s| sm.sprite(s).id), o.special)).collect()
+fn live_square_identity(
+    sq: &IsoGridSquare,
+    sm: &IsoSpriteManager,
+) -> Vec<(String, Option<i32>, bool)> {
+    sq.objects
+        .iter()
+        .map(|o| {
+            (
+                o.kind.class_name().to_owned(),
+                o.sprite.map(|s| sm.sprite(s).id),
+                o.special,
+            )
+        })
+        .collect()
 }
 
-fn live_thump_state(o: &IsoObject, sm: &IsoSpriteManager, alias: &TilePropertyAliasMap) -> Result<LiveThumpState, String> {
+fn live_thump_state(
+    o: &IsoObject,
+    sm: &IsoSpriteManager,
+    alias: &TilePropertyAliasMap,
+) -> Result<LiveThumpState, String> {
     match &o.kind {
         ObjectKind::IsoDoor(d) => {
             let (health, max_health) = match o.save.as_ref().map(|s| &s.class) {
-                Some(ClassSave::Door { health, max_health, .. }) => (*health, *max_health),
+                Some(ClassSave::Door {
+                    health, max_health, ..
+                }) => (*health, *max_health),
                 None | Some(ClassSave::None) => {
                     let sprite = o.sprite.ok_or("IsoDoor: a door without a sprite")?;
-                    let mut health = if d.closed_sprite.is_some_and(|c| sm.sprite(c).properties.has_str(alias, "forceLocked")) { 2000 } else { 500 };
-                    if sm.sprite(sprite).name.as_deref().is_some_and(|n| n.contains("fences")) { health = 100; }
+                    let mut health = if d
+                        .closed_sprite
+                        .is_some_and(|c| sm.sprite(c).properties.has_str(alias, "forceLocked"))
+                    {
+                        2000
+                    } else {
+                        500
+                    };
+                    if sm
+                        .sprite(sprite)
+                        .name
+                        .as_deref()
+                        .is_some_and(|n| n.contains("fences"))
+                    {
+                        health = 100;
+                    }
                     (health, health)
                 }
                 _ => return Err("IsoDoor: incompatible saved class".into()),
             };
-            Ok(LiveThumpState::Door { north: d.north, open: d.open, locked: d.locked, locked_by_key: d.locked_by_key, key_id: d.key_id, health, max_health })
+            Ok(LiveThumpState::Door {
+                north: d.north,
+                open: d.open,
+                locked: d.locked,
+                locked_by_key: d.locked_by_key,
+                key_id: d.key_id,
+                health,
+                max_health,
+            })
         }
         ObjectKind::IsoWindow(w) => Ok(LiveThumpState::Window {
-            north: w.north, open: w.open, locked: w.locked, perma_locked: w.perma_locked, smashed: w.smashed,
-            glass_removed: w.glass_removed, health: w.health, max_health: w.max_health,
+            north: w.north,
+            open: w.open,
+            locked: w.locked,
+            perma_locked: w.perma_locked,
+            smashed: w.smashed,
+            glass_removed: w.glass_removed,
+            health: w.health,
+            max_health: w.max_health,
         }),
-        ObjectKind::IsoBarricade(b) => Ok(LiveThumpState::Barricade { direction: b.direction, planks: b.plank_health,
-            metal_health: b.metal_health, metal_bar_health: b.metal_bar_health }),
-        _ => Err(format!("live thump target {} is not ported", o.kind.class_name())),
+        ObjectKind::IsoBarricade(b) => Ok(LiveThumpState::Barricade {
+            direction: b.direction,
+            planks: b.plank_health,
+            metal_health: b.metal_health,
+            metal_bar_health: b.metal_bar_health,
+        }),
+        _ => Err(format!(
+            "live thump target {} is not ported",
+            o.kind.class_name()
+        )),
     }
 }
 
@@ -607,27 +725,76 @@ impl LiveThumpState {
     fn is_removed(&self) -> bool {
         matches!(self, Self::Barricade { planks, metal_health, metal_bar_health, .. }
             if *metal_health <= 0 && *metal_bar_health <= 0 && planks.iter().all(|h| *h <= 0))
+            || matches!(self, Self::Door { health, .. } if *health <= 0)
     }
 
-    fn changed_sprite(&self, before: &Self, o: &IsoObject, sm: &IsoSpriteManager) -> Result<Option<SpriteRef>, String> {
+    fn changed_sprite(
+        &self,
+        before: &Self,
+        o: &IsoObject,
+        sm: &IsoSpriteManager,
+    ) -> Result<Option<SpriteRef>, String> {
         match (before, self) {
-            (Self::Door { health: old, max_health: old_max, .. }, Self::Door { health, max_health, .. })
-                if *health > 0 && *health <= *old && max_health == old_max => Ok(None),
-            (Self::Window { health: old, max_health: old_max, smashed: was_smashed, .. },
-             Self::Window { health, max_health, smashed, .. })
-                if *health >= 0 && *health <= *old && max_health == old_max && (!was_smashed || *smashed)
-                    && (*health != 0 || *smashed) => {
+            (
+                Self::Door {
+                    health: old,
+                    max_health: old_max,
+                    ..
+                },
+                Self::Door {
+                    health, max_health, ..
+                },
+            ) if *health <= *old && max_health == old_max => Ok(None),
+            (
+                Self::Window {
+                    health: old,
+                    max_health: old_max,
+                    smashed: was_smashed,
+                    ..
+                },
+                Self::Window {
+                    health,
+                    max_health,
+                    smashed,
+                    ..
+                },
+            ) if *health >= 0
+                && *health <= *old
+                && max_health == old_max
+                && (!was_smashed || *smashed)
+                && (*health != 0 || *smashed) =>
+            {
                 if *smashed && !was_smashed {
-                    let ObjectKind::IsoWindow(w) = &o.kind else { return Err("window replaced".into()); };
-                    Ok(Some(w.smashed_sprite.ok_or("IsoWindow: no smashed sprite")?))
-                } else { Ok(None) }
+                    let ObjectKind::IsoWindow(w) = &o.kind else {
+                        return Err("window replaced".into());
+                    };
+                    Ok(Some(
+                        w.smashed_sprite.ok_or("IsoWindow: no smashed sprite")?,
+                    ))
+                } else {
+                    Ok(None)
+                }
             }
-            (Self::Barricade { direction: old_dir, planks: old, metal_health: old_m, metal_bar_health: old_b },
-             Self::Barricade { direction, planks, metal_health, metal_bar_health })
-                if direction == old_dir
-                    && *metal_health >= 0 && metal_health <= old_m
-                    && *metal_bar_health >= 0 && metal_bar_health <= old_b
-                    && planks.iter().zip(old).all(|(a,b)| *a >= 0 && a <= b) => {
+            (
+                Self::Barricade {
+                    direction: old_dir,
+                    planks: old,
+                    metal_health: old_m,
+                    metal_bar_health: old_b,
+                },
+                Self::Barricade {
+                    direction,
+                    planks,
+                    metal_health,
+                    metal_bar_health,
+                },
+            ) if direction == old_dir
+                && *metal_health >= 0
+                && metal_health <= old_m
+                && *metal_bar_health >= 0
+                && metal_bar_health <= old_b
+                && planks.iter().zip(old).all(|(a, b)| *a >= 0 && a <= b) =>
+            {
                 let metal_broke = *old_m > 0 && *metal_health == 0;
                 let bar_broke = *old_b > 0 && *metal_bar_health == 0;
                 let count = planks.iter().filter(|p| **p > 0).count();
@@ -650,166 +817,352 @@ impl LiveThumpState {
 }
 
 impl LiveThumpBatch {
-    pub fn is_empty(&self) -> bool { self.changes.is_empty() && self.glass.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty() && self.glass.is_empty()
+    }
     pub fn removed_targets(&self) -> impl Iterator<Item = ThumpTarget> + '_ {
-        self.changes.iter().filter(|c| c.after.is_removed()).map(|c| c.target)
+        self.changes
+            .iter()
+            .filter(|c| c.after.is_removed())
+            .map(|c| c.target)
     }
     pub fn affected_squares(&self) -> impl Iterator<Item = (i32, i32, i32)> + '_ {
         self.identities.iter().map(|id| id.square)
     }
     /// All target identities and every sprite/debris admission are checked
     /// before mutation. No stale ordinal may be interpreted as another object.
-    pub fn apply(&self, squares: &mut dyn SquaresMut, sm: &IsoSpriteManager, alias: &TilePropertyAliasMap) -> Result<(), String> {
+    pub fn apply(
+        &self,
+        squares: &mut dyn SquaresMut,
+        sm: &IsoSpriteManager,
+        alias: &TilePropertyAliasMap,
+    ) -> Result<(), String> {
         for id in &self.identities {
-            let (x,y,z) = id.square;
-            let sq = squares.get_grid_square(x,y,z).ok_or("live thump square no longer resident")?;
-            if live_square_identity(sq,sm) != id.objects { return Err(format!("stale live thump square {x},{y},{z}")); }
+            let (x, y, z) = id.square;
+            let sq = squares
+                .get_grid_square(x, y, z)
+                .ok_or("live thump square no longer resident")?;
+            if live_square_identity(sq, sm) != id.objects {
+                return Err(format!("stale live thump square {x},{y},{z}"));
+            }
         }
         let mut sprites = Vec::with_capacity(self.changes.len());
-        for (i,c) in self.changes.iter().enumerate() {
+        for (i, c) in self.changes.iter().enumerate() {
             let t = c.target;
-            if self.changes[..i].iter().any(|previous| previous.target==t) {
+            if self.changes[..i]
+                .iter()
+                .any(|previous| previous.target == t)
+            {
                 return Err("duplicate live thump target".into());
             }
-            if !self.identities.iter().any(|id| id.square == (t.x,t.y,t.z)) { return Err("live thump missing square identity".into()); }
-            let o = squares.get_grid_square(t.x,t.y,t.z).and_then(|sq| sq.objects.get(t.index)).ok_or("live thump object no longer resident")?;
-            if live_thump_state(o,sm,alias)? != c.before { return Err(format!("stale live thump health/state {t:?}")); }
-            sprites.push(c.after.changed_sprite(&c.before,o,sm)?);
+            if !self
+                .identities
+                .iter()
+                .any(|id| id.square == (t.x, t.y, t.z))
+            {
+                return Err("live thump missing square identity".into());
+            }
+            let o = squares
+                .get_grid_square(t.x, t.y, t.z)
+                .and_then(|sq| sq.objects.get(t.index))
+                .ok_or("live thump object no longer resident")?;
+            if live_thump_state(o, sm, alias)? != c.before {
+                return Err(format!("stale live thump health/state {t:?}"));
+            }
+            sprites.push(c.after.changed_sprite(&c.before, o, sm)?);
         }
         let mut glass_sprites = Vec::with_capacity(self.glass.len());
-        for (i,&((x,y,z),variant)) in self.glass.iter().enumerate() {
-            if self.glass[..i].iter().any(|(at,_)| *at==(x,y,z)) {
+        for (i, &((x, y, z), variant)) in self.glass.iter().enumerate() {
+            if self.glass[..i].iter().any(|(at, _)| *at == (x, y, z)) {
                 return Err("duplicate live broken glass square".into());
             }
-            if !self.identities.iter().any(|id| id.square == (x,y,z)) { return Err("live glass missing square identity".into()); }
-            let sq = squares.get_grid_square(x,y,z).ok_or("live glass square no longer resident")?;
-            if !(0..4).contains(&variant) || sq.objects.iter().any(|o| matches!(o.kind,ObjectKind::IsoBrokenGlass)) {
+            if !self.identities.iter().any(|id| id.square == (x, y, z)) {
+                return Err("live glass missing square identity".into());
+            }
+            let sq = squares
+                .get_grid_square(x, y, z)
+                .ok_or("live glass square no longer resident")?;
+            if !(0..4).contains(&variant)
+                || sq
+                    .objects
+                    .iter()
+                    .any(|o| matches!(o.kind, ObjectKind::IsoBrokenGlass))
+            {
                 return Err("stale or invalid live broken glass".into());
             }
-            if !sq.is_free(false,false) { return Err("live broken glass square no longer free".into()); }
-            glass_sprites.push(*sm.named_map.get(&format!("brokenglass_1_{variant}")).ok_or("missing original broken glass sprite")?);
+            if !sq.is_free(false, false) {
+                return Err("live broken glass square no longer free".into());
+            }
+            glass_sprites.push(
+                *sm.named_map
+                    .get(&format!("brokenglass_1_{variant}"))
+                    .ok_or("missing original broken glass sprite")?,
+            );
         }
         let mut removals = Vec::new();
         // Update surviving objects before any ordinal can shift.
         for (c, sprite) in self.changes.iter().zip(sprites) {
             let t = c.target;
-            if c.after.is_removed() { removals.push(t); continue; }
-            let sq = squares.get_grid_square_mut(t.x,t.y,t.z).expect("preflight square");
+            if c.after.is_removed() {
+                removals.push(t);
+                continue;
+            }
+            let sq = squares
+                .get_grid_square_mut(t.x, t.y, t.z)
+                .expect("preflight square");
             let o = &mut sq.objects[t.index];
-            match (&mut o.kind,&c.after) {
-                (ObjectKind::IsoDoor(d),LiveThumpState::Door { health,max_health,.. }) => {
-                    let save = o.save.get_or_insert_with(|| Box::new(Default::default()));
+            match (&mut o.kind, &c.after) {
+                (
+                    ObjectKind::IsoDoor(d),
+                    LiveThumpState::Door {
+                        health, max_health, ..
+                    },
+                ) => {
+                    let save = o.save.get_or_insert_with(Box::default);
                     match &mut save.class {
-                        ClassSave::Door { health: h,max_health:m,.. } => { *h=*health; *m=*max_health; }
-                        _ => save.class = ClassSave::Door { health:*health,max_health:*max_health,key_id:d.key_id,
-                            has_curtain:false,curtain_open:false,curtain_inside:false },
+                        ClassSave::Door {
+                            health: h,
+                            max_health: m,
+                            ..
+                        } => {
+                            *h = *health;
+                            *m = *max_health;
+                        }
+                        _ => {
+                            save.class = ClassSave::Door {
+                                health: *health,
+                                max_health: *max_health,
+                                key_id: d.key_id,
+                                has_curtain: false,
+                                curtain_open: false,
+                                curtain_inside: false,
+                            }
+                        }
                     }
                 }
-                (ObjectKind::IsoWindow(w),LiveThumpState::Window { health,max_health,smashed,.. }) => {
-                    w.health=*health; w.max_health=*max_health; w.smashed=*smashed;
-                    if let Some(save)=o.save.as_mut() { save.class=ClassSave::Window { health:*health,max_health:*max_health }; }
+                (
+                    ObjectKind::IsoWindow(w),
+                    LiveThumpState::Window {
+                        health,
+                        max_health,
+                        smashed,
+                        ..
+                    },
+                ) => {
+                    w.health = *health;
+                    w.max_health = *max_health;
+                    w.smashed = *smashed;
+                    if let Some(save) = o.save.as_mut() {
+                        save.class = ClassSave::Window {
+                            health: *health,
+                            max_health: *max_health,
+                        };
+                    }
                 }
-                (ObjectKind::IsoBarricade(b),LiveThumpState::Barricade { planks, metal_health, metal_bar_health, .. }) => {
-                    b.plank_health=*planks; b.metal_health=*metal_health; b.metal_bar_health=*metal_bar_health;
+                (
+                    ObjectKind::IsoBarricade(b),
+                    LiveThumpState::Barricade {
+                        planks,
+                        metal_health,
+                        metal_bar_health,
+                        ..
+                    },
+                ) => {
+                    b.plank_health = *planks;
+                    b.metal_health = *metal_health;
+                    b.metal_bar_health = *metal_bar_health;
                 }
                 _ => unreachable!("preflight kind"),
             }
-            if let Some(sprite)=sprite { o.sprite=Some(sprite); sq.recalc_properties(sm); }
+            if let Some(sprite) = sprite {
+                o.sprite = Some(sprite);
+                sq.recalc_properties(sm);
+            }
         }
-        removals.sort_by_key(|t| (t.x,t.y,t.z,std::cmp::Reverse(t.index)));
+        removals.sort_by_key(|t| (t.x, t.y, t.z, std::cmp::Reverse(t.index)));
         for t in removals {
-            let sq=squares.get_grid_square_mut(t.x,t.y,t.z).expect("preflight removal square");
+            let sq = squares
+                .get_grid_square_mut(t.x, t.y, t.z)
+                .expect("preflight removal square");
             sq.remove_object(t.index);
             sq.recalc_properties(sm);
         }
-        for (&((x,y,z),_),sprite) in self.glass.iter().zip(glass_sprites) {
-            let sq=squares.get_grid_square_mut(x,y,z).expect("preflight glass square");
-            let mut o=IsoObject::new(ObjectKind::IsoBrokenGlass,Some(sprite));
-            o.special=true;
+        for (&((x, y, z), _), sprite) in self.glass.iter().zip(glass_sprites) {
+            let sq = squares
+                .get_grid_square_mut(x, y, z)
+                .expect("preflight glass square");
+            let mut o = IsoObject::new(ObjectKind::IsoBrokenGlass, Some(sprite));
+            o.special = true;
             sq.objects.push(o);
             sq.recalc_properties(sm);
         }
-        for at in self.affected_squares() { recalc_all_with_neighbours(squares,at,sm,alias); }
+        for at in self.affected_squares() {
+            recalc_all_with_neighbours(squares, at, sm, alias);
+        }
         Ok(())
     }
 
     /// Rebase ordinal handles after the authoritative batch is accepted.
     pub fn rebase_target(&self, target: ThumpTarget) -> Option<ThumpTarget> {
-        let mut shift=0;
+        let mut shift = 0;
         for t in self.removed_targets() {
-            if (t.x,t.y,t.z)==(target.x,target.y,target.z) {
-                if t.index==target.index { return None; }
-                if t.index<target.index { shift+=1; }
+            if (t.x, t.y, t.z) == (target.x, target.y, target.z) {
+                if t.index == target.index {
+                    return None;
+                }
+                if t.index < target.index {
+                    shift += 1;
+                }
             }
         }
-        Some(ThumpTarget { index: target.index-shift,..target })
+        Some(ThumpTarget {
+            index: target.index - shift,
+            ..target
+        })
     }
 }
-
 
 impl ThumpWorld {
     /// Enable the scene-owned health/mutation path. The headless oracle
     /// retains its original separate overlay and SquareEdit publication.
-    pub fn enable_live_scene_bridge(&mut self) { self.live_scene_bridge=true; }
+    pub fn enable_live_scene_bridge(&mut self) {
+        self.live_scene_bridge = true;
+    }
 
     /// Drain an entire successful live update batch. The owner MUST publish
     /// this batch (or stop the affected simulation) before another tick.
-    pub fn take_live_mutations(&mut self, squares: &dyn GetSquare, sm: &IsoSpriteManager,
-        alias: &TilePropertyAliasMap) -> Result<LiveThumpBatch,String> {
-        if !self.live_scene_bridge { return Err("live thump scene bridge not enabled".into()); }
-        let mut batch=LiveThumpBatch::default();
-        let mut add_identity=|at:(i32,i32,i32)| -> Result<(),String> {
-            if !batch.identities.iter().any(|i| i.square==at) {
-                let sq=squares.get_grid_square(at.0,at.1,at.2).ok_or("live thump square vanished before publication")?;
-                batch.identities.push(LiveThumpSquareIdentity { square:at,objects:live_square_identity(sq,sm) });
+    pub fn take_live_mutations(
+        &mut self,
+        squares: &dyn GetSquare,
+        sm: &IsoSpriteManager,
+        alias: &TilePropertyAliasMap,
+    ) -> Result<LiveThumpBatch, String> {
+        if !self.live_scene_bridge {
+            return Err("live thump scene bridge not enabled".into());
+        }
+        let mut batch = LiveThumpBatch::default();
+        let mut add_identity = |at: (i32, i32, i32)| -> Result<(), String> {
+            if !batch.identities.iter().any(|i| i.square == at) {
+                let sq = squares
+                    .get_grid_square(at.0, at.1, at.2)
+                    .ok_or("live thump square vanished before publication")?;
+                batch.identities.push(LiveThumpSquareIdentity {
+                    square: at,
+                    objects: live_square_identity(sq, sm),
+                });
             }
             Ok(())
         };
-        for &(t,state) in &self.objects {
-            add_identity((t.x,t.y,t.z))?;
-            let o=squares.get_grid_square(t.x,t.y,t.z).and_then(|sq|sq.objects.get(t.index)).ok_or("live thump object vanished before publication")?;
-            let before=live_thump_state(o,sm,alias)?;
-            let mut after=before.clone();
+        for &(t, state) in &self.objects {
+            add_identity((t.x, t.y, t.z))?;
+            let o = squares
+                .get_grid_square(t.x, t.y, t.z)
+                .and_then(|sq| sq.objects.get(t.index))
+                .ok_or("live thump object vanished before publication")?;
+            let before = live_thump_state(o, sm, alias)?;
+            let mut after = before.clone();
             match &mut after {
-                LiveThumpState::Door { health,max_health,.. } => {
-                    if state.destroyed || state.health<=0 { return Err("native door destruction/drop publication is not ported".into()); }
-                    *health=state.health; *max_health=state.max_health;
+                LiveThumpState::Door {
+                    health, max_health, ..
+                } => {
+                    *health = state.health;
+                    *max_health = state.max_health;
                 }
-                LiveThumpState::Window { health,max_health,smashed,.. } => {
-                    *health=state.health; *max_health=state.max_health; *smashed=state.destroyed;
+                LiveThumpState::Window {
+                    health,
+                    max_health,
+                    smashed,
+                    ..
+                } => {
+                    *health = state.health;
+                    *max_health = state.max_health;
+                    *smashed = state.destroyed;
                 }
                 _ => return Err("live thump health target replaced".into()),
             }
-            if before!=after { batch.changes.push(LiveThumpChange { target:t,before,after }); }
+            if before != after {
+                batch.changes.push(LiveThumpChange {
+                    target: t,
+                    before,
+                    after,
+                });
+            }
         }
         for &(t, ref bstate) in &self.barricades {
-            add_identity((t.x,t.y,t.z))?;
-            let o=squares.get_grid_square(t.x,t.y,t.z).and_then(|sq|sq.objects.get(t.index)).ok_or("live barricade vanished before publication")?;
-            let before=live_thump_state(o,sm,alias)?;
-            let mut after=before.clone();
-            let LiveThumpState::Barricade { planks:p, metal_health: mh, metal_bar_health: mbh, .. }=&mut after else { return Err("live barricade target replaced".into()); };
-            *p=bstate.plank_health; *mh=bstate.metal_health; *mbh=bstate.metal_bar_health;
-            if before!=after { batch.changes.push(LiveThumpChange { target:t,before,after }); }
+            add_identity((t.x, t.y, t.z))?;
+            let o = squares
+                .get_grid_square(t.x, t.y, t.z)
+                .and_then(|sq| sq.objects.get(t.index))
+                .ok_or("live barricade vanished before publication")?;
+            let before = live_thump_state(o, sm, alias)?;
+            let mut after = before.clone();
+            let LiveThumpState::Barricade {
+                planks: p,
+                metal_health: mh,
+                metal_bar_health: mbh,
+                ..
+            } = &mut after
+            else {
+                return Err("live barricade target replaced".into());
+            };
+            *p = bstate.plank_health;
+            *mh = bstate.metal_health;
+            *mbh = bstate.metal_bar_health;
+            if before != after {
+                batch.changes.push(LiveThumpChange {
+                    target: t,
+                    before,
+                    after,
+                });
+            }
         }
         for edit in &self.edits {
             match edit {
-                SquareEdit::AddBrokenGlass { x,y,z,variant } => {
-                    add_identity((*x,*y,*z))?;
-                    batch.glass.push(((*x,*y,*z),*variant));
+                SquareEdit::AddBrokenGlass { x, y, z, variant } => {
+                    add_identity((*x, *y, *z))?;
+                    batch.glass.push(((*x, *y, *z), *variant));
                 }
-                SquareEdit::AddWorldItem { .. } => return Err("native zombie door item drop publication is not ported".into()),
-                SquareEdit::OpenDoor(_) | SquareEdit::OpenWindow(_) => return Err("native zombie door/window open publication is not ported".into()),
-                SquareEdit::SetObjectDamage { .. } | SquareEdit::ReplaceSquare { .. } => return Err("native zombie fence damage publication is not ported".into()),
+                SquareEdit::AddWorldItem { x, y, z, item } => {
+                    add_identity((*x, *y, *z))?;
+                    batch.items.push(((*x, *y, *z), *item));
+                }
+                SquareEdit::OpenDoor(_) | SquareEdit::OpenWindow(_) => {
+                    return Err("native zombie door/window open publication is not ported".into())
+                }
+                SquareEdit::SetObjectDamage { .. } | SquareEdit::ReplaceSquare { .. } => {
+                    return Err("native zombie fence damage publication is not ported".into())
+                }
                 _ => {} // represented by full final health/sprite state above
             }
         }
-        self.objects.clear(); self.barricades.clear(); self.fence_objects.clear(); self.removed.clear(); self.edits.clear();
+        self.objects.clear();
+        self.barricades.clear();
+        self.fence_objects.clear();
+        self.removed.clear();
+        self.edits.clear();
         Ok(batch)
     }
 
     /// A door that was destroyed and left its square (`getObjectIndex() == -1`).
     pub fn removed_object(&self, t: ThumpTarget) -> Option<&IsoObject> {
         self.removed.iter().find(|o| o.0 == t).map(|o| &o.1)
+    }
+
+    /// The headless world draws nothing.
+    fn shake(&mut self, t: ThumpTarget) {
+        if self.live_scene_bridge {
+            self.shaken.push(t);
+        }
+    }
+
+    fn sound(&mut self, source: Option<i32>, t: ThumpTarget, radius: i32) {
+        if self.live_scene_bridge {
+            self.sounds.push(ThumpSound {
+                source,
+                at: [t.x, t.y, t.z],
+                radius,
+            });
+        }
     }
 
     fn find(&self, t: ThumpTarget) -> Option<ThumpedObject> {
@@ -866,9 +1219,30 @@ pub fn thumped_state(rd: &SpRead, t: ThumpTarget) -> Result<ThumpedObject, Strin
     }
     let o = object(rd, t).ok_or("Thumpable: the object is not on its square")?;
     if rd.world.thump.borrow().live_scene_bridge {
-        return match live_thump_state(o,&rd.world.sprites,&rd.world.alias)? {
-            LiveThumpState::Door { health,max_health,open,.. } => Ok(ThumpedObject { health,max_health,destroyed:false,open }),
-            LiveThumpState::Window { health,max_health,smashed,open,.. } => Ok(ThumpedObject { health,max_health,destroyed:smashed,open }),
+        return match live_thump_state(o, &rd.world.sprites, &rd.world.alias)? {
+            LiveThumpState::Door {
+                health,
+                max_health,
+                open,
+                ..
+            } => Ok(ThumpedObject {
+                health,
+                max_health,
+                destroyed: false,
+                open,
+            }),
+            LiveThumpState::Window {
+                health,
+                max_health,
+                smashed,
+                open,
+                ..
+            } => Ok(ThumpedObject {
+                health,
+                max_health,
+                destroyed: smashed,
+                open,
+            }),
             _ => Err("live thump health requires door/window".into()),
         };
     }
@@ -942,7 +1316,13 @@ pub fn barricade_planks(rd: &SpRead, t: ThumpTarget) -> Result<[i32; 4], String>
 
 /// The `(damage, partial_thump_dmg)` of a thumped `IsoObject` (fence): overlaid if pending, else the square object's `damage`.
 pub fn fence_object_state(rd: &SpRead, t: ThumpTarget) -> Result<(i16, f32), String> {
-    if let Some(&(_, dmg, partial)) = rd.world.thump.borrow().fence_objects.iter().find(|f| f.0 == t)
+    if let Some(&(_, dmg, partial)) = rd
+        .world
+        .thump
+        .borrow()
+        .fence_objects
+        .iter()
+        .find(|f| f.0 == t)
     {
         return Ok((dmg, partial));
     }
@@ -963,8 +1343,17 @@ fn barricade_feedback(b: &IsoBarricade, claw: bool) -> (i32, f32) {
     } else if b.metal_bar_health > 0 {
         (4, clamp_i32(b.metal_bar_health, 0, 3000) as f32 / 3000.0)
     } else {
-        let health = b.plank_health.iter().rev().find(|p| **p > 0).copied().unwrap_or(0);
-        (if claw && health > 0 { 8 } else { 1 }, clamp_i32(health, 0, 1000) as f32 / 1000.0)
+        let health = b
+            .plank_health
+            .iter()
+            .rev()
+            .find(|p| **p > 0)
+            .copied()
+            .unwrap_or(0);
+        (
+            if claw && health > 0 { 8 } else { 1 },
+            clamp_i32(health, 0, 1000) as f32 / 1000.0,
+        )
     }
 }
 
@@ -1033,7 +1422,8 @@ fn is_barricaded(rd: &SpRead, t: ThumpTarget, north: bool) -> bool {
 
 /// InventoryItemFactory.CreateItem(type) -> Item.InstanceItem: the random draws of making one of a door's drops (the
 /// outfit seed, the model index when the script lists models by index, the item id).
-fn create_item_draws(world: &mut ZombieWorld, rd: &SpRead, name: &str) -> Result<(), String> {
+/// Returns the item's `id`.
+fn create_item_draws(world: &mut ZombieWorld, rd: &SpRead, name: &str) -> Result<i32, String> {
     let items = rd
         .world
         .dropped_items
@@ -1047,18 +1437,23 @@ fn create_item_draws(world: &mut ZombieWorld, rd: &SpRead, name: &str) -> Result
     if let Some(n) = models {
         let _ = world.rand.next(*n);
     }
-    let _ = world.rand.next(2146250223);
-    Ok(())
+    Ok(world.rand.next(2146250223).wrapping_add(1233423))
 }
 
 /// `new IsoWorldInventoryObject(item, square, x, y, 0)`: the item's turn, and a random place for a zero offset.
-fn world_item(world: &mut ZombieWorld, rd: &SpRead, t: ThumpTarget, x: f32, y: f32) {
-    let _ = world.rand.next_range(0, 360);
+fn world_item(
+    world: &mut ZombieWorld,
+    rd: &SpRead,
+    t: ThumpTarget,
+    (full_type, id): (&'static str, i32),
+    (mut x, mut y): (f32, f32),
+) {
+    let rotation = world.rand.next_range(0, 360);
     if x == 0.0 {
-        let _ = world.rand.next(1000);
+        x = world.rand.next(1000) as f32 / 1000.0f32;
     }
     if y == 0.0 {
-        let _ = world.rand.next(1000);
+        y = world.rand.next(1000) as f32 / 1000.0f32;
     }
     rd.world
         .thump
@@ -1068,6 +1463,13 @@ fn world_item(world: &mut ZombieWorld, rd: &SpRead, t: ThumpTarget, x: f32, y: f
             x: t.x,
             y: t.y,
             z: t.z,
+            item: DroppedItem {
+                full_type,
+                id,
+                rotation,
+                xoff: x,
+                yoff: y,
+            },
         });
 }
 
@@ -1076,17 +1478,23 @@ fn drop_item(
     world: &mut ZombieWorld,
     rd: &SpRead,
     t: ThumpTarget,
-    name: &str,
+    name: &'static str,
 ) -> Result<(), String> {
-    create_item_draws(world, rd, name)?;
-    world_item(world, rd, t, 0.0, 0.0);
+    let id = create_item_draws(world, rd, name)?;
+    world_item(world, rd, t, (name, id), (0.0, 0.0));
     Ok(())
 }
 
 impl IsoZombie {
     /// Rebase the ordinal thump handle after the owner publishes a batch.
-    pub fn rebase_live_thump_target(&mut self, batch:&LiveThumpBatch) {
-        self.sp.thump.target.set(self.sp.thump.target.get().and_then(|t|batch.rebase_target(t)));
+    pub fn rebase_live_thump_target(&mut self, batch: &LiveThumpBatch) {
+        self.sp.thump.target.set(
+            self.sp
+                .thump
+                .target
+                .get()
+                .and_then(|t| batch.rebase_target(t)),
+        );
     }
 
     /// zombie.iso.objects.IsoBarricade.GetBarricadeForCharacter, and with `opposite` GetBarricadeOppositeCharacter.
@@ -1363,6 +1771,15 @@ impl IsoZombie {
             if ex * ex + ey * ey < 70.0f32 * 70.0f32 {
                 if let Some(t) = thumpable_for {
                     self.set_thump_flag_for(world, rd, t)?;
+                    let claw = self.sp_variable_string(None, "ThumpType", rd).as_deref()
+                        == Some("DoorClaw");
+                    self.sp
+                        .notes
+                        .push(crate::zombie::audio::zombie_sounds::ZombieCue::Thump {
+                            flag: self.sp.thump.flag,
+                            claw,
+                            condition: self.sp.thump.condition,
+                        });
                 }
             }
             if !self.is_thump_target_valid(rd, self.sp.thump.target.get())? {
@@ -1381,21 +1798,19 @@ impl IsoZombie {
                     if {
                         let st = thumped_state(rd, target)?;
                         d.open || st.open || st.destroyed
-                    } =>
+                    } && self.lunge_through_door(rd, target, d.north) =>
                 {
-                    if self.lunge_through_door(rd, target, d.north) {
-                        return Ok(());
-                    }
+                    return Ok(());
                 }
                 _ => {}
             }
             if self.sp.last_target_seen_x != -1 {
-                self.path_to_location(
+                let (x, y, z) = (
                     self.sp.last_target_seen_x,
                     self.sp.sense.last_target_seen_y,
                     self.sp.sense.last_target_seen_z,
-                    rd,
-                )?;
+                );
+                self.path_to_location(x, y, z, rd)?;
             }
         }
         Ok(())
@@ -1635,9 +2050,10 @@ impl IsoZombie {
         let (north, is_barricade_able) = match object(rd, t).map(|o| &o.kind) {
             Some(ObjectKind::IsoWindow(w)) => (w.north, true),
             Some(ObjectKind::IsoDoor(d)) => (d.north, true),
-            Some(ObjectKind::IsoBarricade(b)) => {
-                (matches!(b.direction, IsoDirections::N | IsoDirections::S), false)
-            }
+            Some(ObjectKind::IsoBarricade(b)) => (
+                matches!(b.direction, IsoDirections::N | IsoDirections::S),
+                false,
+            ),
             Some(ObjectKind::IsoObject) => (false, false),
             _ => return Err("ThumpState.slideAwayFromEdge: unsupported object".into()),
         };
@@ -1701,6 +2117,7 @@ impl IsoZombie {
         }
         // Java IsoBarricade.Thump:354: only plank breaks play "BreakBarricadePlank" (metal breaks play no sound here).
         if before_planks != after_planks {
+            self.note_sound(Some("BreakBarricadePlank"));
             play_sound_impl(
                 rd.world.game_sounds.as_ref(),
                 Some("BreakBarricadePlank"),
@@ -1722,8 +2139,10 @@ impl IsoZombie {
         } else {
             // `setRenderEffect(Hit_Door, true)`
             let _ = world.rand.next_float(15.0, 30.0);
+            rd.world.thump.borrow_mut().shake(t);
         }
-        // WorldSoundManager.addSound
+        let source = Some(rd.world.zombie_object_id);
+        rd.world.thump.borrow_mut().sound(source, t, 20);
         Ok(())
     }
 
@@ -1769,12 +2188,17 @@ impl IsoZombie {
             .is_some_and(|s| !s.has(F::exterior));
         let may_open = !locked || (self.sp.current.is_some() && inside);
         let mut state = thumped_state(rd, t)?;
+        // the live scene does not take over an opened door or window yet: only this zombie stops, not the whole tick
+        if self.cognition == 1
+            && !state.open
+            && may_open
+            && rd.world.thump.borrow().live_scene_bridge
+        {
+            return Err("Thumpable.Thump: the zombie opens the door or window (not ported)".into());
+        }
         if is_window {
             // IsoWindow.Thump:434-442: cognition == 1 opens the window via ToggleWindow
-            if self.cognition == 1
-                && !self.can_climb_through_window(rd, t)?
-                && may_open
-            {
+            if self.cognition == 1 && !self.can_climb_through_window(rd, t)? && may_open {
                 if square(rd, t.x, t.y, t.z).is_some_and(|s| s.has(F::makeWindowInvincible)) {
                     return Err("IsoWindow.isInvincible: an invincible window is not ported".into());
                 }
@@ -1795,8 +2219,8 @@ impl IsoZombie {
             if square(rd, t.x, t.y, t.z).is_some_and(|s| s.has(F::makeWindowInvincible)) {
                 return Err("IsoWindow.isInvincible: an invincible window is not ported".into());
             }
-            let previous=state;
-            let live=rd.world.thump.borrow().live_scene_bridge;
+            let previous = state;
+            let live = rd.world.thump.borrow().live_scene_bridge;
             state.health -= self.strength;
             if state.health < 0 {
                 state.health = 0;
@@ -1808,35 +2232,43 @@ impl IsoZombie {
                 if rd.world.trigger_house_alarm {
                     return Err("IsoWindow.handleAlarm: the house alarm is not ported".into());
                 }
-                let o=object(rd,t).ok_or("IsoWindow.smashWindow: window disappeared")?;
-                let ObjectKind::IsoWindow(w)=&o.kind else { return Err("IsoWindow.smashWindow: not a window".into()); };
+                let o = object(rd, t).ok_or("IsoWindow.smashWindow: window disappeared")?;
+                let ObjectKind::IsoWindow(w) = &o.kind else {
+                    return Err("IsoWindow.smashWindow: not a window".into());
+                };
                 if w.smashed_sprite.is_none() {
                     return Err("IsoWindow.smashWindow: no smashed sprite".into());
                 }
-                self.validate_smash_attachments(rd,t)?;
+                self.validate_smash_attachments(rd, t)?;
             }
             rd.world.thump.borrow_mut().put(t, state);
+            let source = Some(rd.world.zombie_object_id);
+            rd.world.thump.borrow_mut().sound(source, t, 20);
             if !state.destroyed && state.health == 0 {
                 if rd.world.trigger_house_alarm {
                     return Err("IsoWindow.handleAlarm: the house alarm is not ported".into());
                 }
-                if let Err(e)=self.smash_window(world,rd,t) {
-                    if live { rd.world.thump.borrow_mut().put(t,previous); }
+                if let Err(e) = self.smash_window(world, rd, t) {
+                    if live {
+                        rd.world.thump.borrow_mut().put(t, previous);
+                    }
                     return Err(e);
                 }
+                rd.world.thump.borrow_mut().sound(None, t, 10);
                 self.window_add_broken_glass(world, rd, t)?;
             }
-            // WorldSoundManager.addSound: no draw, and no zombie answers a zombie's thump here
             if !thumped_state(rd, t)?.destroyed && state.health <= 0 {
                 return Err("IsoWindow.Thump: a window at no health that is not smashed".into());
             }
             Ok(false)
         } else {
             // IsoDoor.Thump:1180-1187: cognition == 1 attempts ToggleDoorActual
-            if self.cognition == 1 && !state.open && may_open {
-                if self.toggle_door_zombie(world, rd, t)? {
-                    return Ok(true);
-                }
+            if self.cognition == 1
+                && !state.open
+                && may_open
+                && self.toggle_door_zombie(world, rd, t)?
+            {
+                return Ok(true);
             }
             self.door_thump(world, rd, t)?;
             Ok(false)
@@ -1860,7 +2292,13 @@ impl IsoZombie {
         let alias = &rd.world.alias;
         let prefix = d
             .closed_sprite
-            .and_then(|s| rd.world.sprites.sprite(s).properties.get(alias, "DoorSound"))
+            .and_then(|s| {
+                rd.world
+                    .sprites
+                    .sprite(s)
+                    .properties
+                    .get(alias, "DoorSound")
+            })
             .unwrap_or("WoodDoor")
             .to_string();
         let props = o
@@ -1943,20 +2381,19 @@ impl IsoZombie {
             .is_some_and(|bf| bf.is_unbent_object(sm, &g, sq, &o));
         let thump_data = if b_bendable {
             rd.world.bent_fences.as_ref().map(|bf| {
-                bf.get_thump_data(
-                    sm,
-                    &g,
-                    sq,
-                    &o,
-                    rd.world.bent_fence_config(),
-                    |x, y, z| self.zombie_count_at(rd, x, y, z),
-                )
+                bf.get_thump_data(sm, &g, sq, &o, rd.world.bent_fence_config(), |x, y, z| {
+                    self.zombie_count_at(rd, x, y, z)
+                })
             })
         } else {
             None
         };
         let (mut damage, mut partial) = fence_object_state(rd, t)?;
-        if b_bendable && thump_data.as_ref().is_some_and(|d| d.thumpers_to_damage > 0) {
+        if b_bendable
+            && thump_data
+                .as_ref()
+                .is_some_and(|d| d.thumpers_to_damage > 0)
+        {
             let td = thump_data.as_ref().expect("thump_data checked");
             if td.total_thumpers >= td.thumpers_to_damage {
                 let total_damage = 0.1f32 * td.damage_multiplier;
@@ -1993,7 +2430,8 @@ impl IsoZombie {
                 }
                 None => w.fence_objects.push((t, damage, partial)),
             }
-            w.edits.push(SquareEdit::SetObjectDamage { target: t, damage });
+            w.edits
+                .push(SquareEdit::SetObjectDamage { target: t, damage });
         }
         if damage <= 0 {
             self.sp.thump.target.set(None);
@@ -2067,7 +2505,11 @@ impl IsoZombie {
                     )?;
                 }
                 // Drop overlay damage entry so the replaced/bent object's fresh damage (100) is read next tick.
-                rd.world.thump.borrow_mut().fence_objects.retain(|f| f.0 != t);
+                rd.world
+                    .thump
+                    .borrow_mut()
+                    .fence_objects
+                    .retain(|f| f.0 != t);
                 overlay.push_edits(&rd.world.thump);
                 return Ok(());
             }
@@ -2091,17 +2533,14 @@ impl IsoZombie {
             if world.lore.strength == 1 {
                 state.health -= surrounding * 2;
             }
-            if state.health <= 0 && rd.world.thump.borrow().live_scene_bridge {
-                return Err("IsoDoor.destroy: native door drop publication is not ported".into());
-            }
             rd.world.thump.borrow_mut().put(t, state);
         }
-        // WorldSoundManager.addSound; `setRenderEffect(Hit_Door, true)` -> a new effect: `Rand.Next(15.0F, 30.0F)`
+        let source = Some(rd.world.zombie_object_id);
+        rd.world.thump.borrow_mut().sound(source, t, 20);
+        // `setRenderEffect(Hit_Door, true)` -> a new effect: `Rand.Next(15.0F, 30.0F)`
         let _ = world.rand.next_float(15.0, 30.0);
+        rd.world.thump.borrow_mut().shake(t);
         if state.health <= 0 {
-            if rd.world.thump.borrow().live_scene_bridge {
-                return Err("IsoDoor.destroy: native door drop publication is not ported".into());
-            }
             let door = object(rd, t)
                 .ok_or("IsoDoor.Thump: the door is gone")?
                 .clone();
@@ -2124,11 +2563,9 @@ impl IsoZombie {
                     p.get(alias, "DoorSound")
                 })
                 .unwrap_or("WoodDoor");
-            play_sound_impl(
-                rd.world.game_sounds.as_ref(),
-                Some(&format!("{prefix}Break")),
-                &mut world.rand,
-            )?;
+            let sound = format!("{prefix}Break");
+            self.note_sound(Some(&sound));
+            play_sound_impl(rd.world.game_sounds.as_ref(), Some(&sound), &mut world.rand)?;
             self.sp.thump.target.set(None);
             self.destroy_door(world, rd, t)?;
             state.destroyed = true;
@@ -2156,7 +2593,7 @@ impl IsoZombie {
             .filter_map(|m| props.get(&rd.world.alias, m))
             .filter(|m| !m.is_empty())
             .collect();
-        let drop = |world: &mut ZombieWorld, name: &str| drop_item(world, rd, t, name);
+        let drop = |world: &mut ZombieWorld, name: &'static str| drop_item(world, rd, t, name);
         if materials.is_empty() {
             let planks = world.rand.next(2) + 1;
             for _ in 0..planks {
@@ -2166,11 +2603,11 @@ impl IsoZombie {
             // IsoObject.addItemsFromProperties
             let has = |m: &str| materials.contains(&m);
             // `AddWorldInventoryItem(CreateItem(type), Rand.Next(0.0F, 0.5F), Rand.Next(0.0F, 0.5F), 0.0F)`
-            let scattered = |world: &mut ZombieWorld, name: &str| {
-                create_item_draws(world, rd, name)?;
+            let scattered = |world: &mut ZombieWorld, name: &'static str| {
+                let id = create_item_draws(world, rd, name)?;
                 let x = world.rand.next_float(0.0, 0.5);
                 let y = world.rand.next_float(0.0, 0.5);
-                world_item(world, rd, t, x, y);
+                world_item(world, rd, t, (name, id), (x, y));
                 Ok::<(), String>(())
             };
             if has("Wood") {
@@ -2208,11 +2645,11 @@ impl IsoZombie {
             return 1;
         }
         let m = &self.character.moving;
-        rd.world.crowd.count_near(m.x,m.y)
+        rd.world.crowd.count_near(m.x, m.y)
     }
 
-    /// zombie.ai.states.ThumpState.lungeThroughDoor: finds the player in the 3x2 box on the far side of the opened
-    /// or broken door, verifies `!LosUtil.lineClearCollide(far, player, false)`, and locks target onto them.
+    /// `ThumpState.lungeThroughDoor`: a player by the square on the door's other side, with nothing between, becomes the
+    /// target.
     fn lunge_through_door(&mut self, rd: &SpRead, t: ThumpTarget, north: bool) -> bool {
         let door = (t.x, t.y, t.z);
         // IsoDoor.getOppositeSquare
@@ -2228,13 +2665,10 @@ impl IsoZombie {
         }
         let north = door.1 > other.1;
         let far = if self.sp.current == Some(door) {
-            Some(other)
+            other
         } else if self.sp.current == Some(other) {
-            Some(door)
+            door
         } else {
-            None
-        };
-        let Some(far) = far else {
             return false;
         };
         // findPlayer's block around the far square (the two branches of the original use the same shapes)
@@ -2245,37 +2679,39 @@ impl IsoZombie {
             (false, false) => (far.0, far.0 + 1, far.1 - 1, far.1 + 1),
         };
         let p = &rd.world.player;
-        let (px, py, pz) = (
+        let at = (
             pz_math::fastfloor(p.x),
             pz_math::fastfloor(p.y),
             pz_math::fastfloor(p.z),
         );
-        if (x1..=x2).contains(&px)
-            && (y1..=y2).contains(&py)
-            && pz == far.2
-            && !line_clear_collide(
+        if !(x1..=x2).contains(&at.0)
+            || !(y1..=y2).contains(&at.1)
+            || at.2 != far.2
+            || line_clear_collide(
                 &rd.world.alias,
                 &super::iso_zombie_sp::Sq(rd.squares),
                 far.0,
                 far.1,
                 far.2,
-                px,
-                py,
-                pz,
+                at.0,
+                at.1,
+                at.2,
                 false,
             )
         {
-            self.sp.target = true;
-            self.sp.vector_to_target.x = p.x - self.character.moving.x;
-            self.sp.vector_to_target.y = p.y - self.character.moving.y;
-            self.time_since_seen_flesh = 0.0;
-            self.sp.thump.target.set(None);
-            return true;
+            return false;
         }
-        false
+        self.sp.target = true;
+        self.sp.vector_to_target.x = p.x;
+        self.sp.vector_to_target.y = p.y;
+        self.sp.vector_to_target.x -= self.character.moving.x;
+        self.sp.vector_to_target.y -= self.character.moving.y;
+        self.time_since_seen_flesh = 0.0;
+        self.sp.thump.target.set(None);
+        true
     }
 
-    fn validate_smash_attachments(&self,rd:&SpRead,t:ThumpTarget)->Result<(),String> {
+    fn validate_smash_attachments(&self, rd: &SpRead, t: ThumpTarget) -> Result<(), String> {
         let o = object(rd, t).ok_or("IsoWindow.smashWindow: the window is gone")?;
         if o.attached_anim_sprite
             .as_ref()
@@ -2312,13 +2748,19 @@ impl IsoZombie {
             return Ok(());
         }
         // SoundManager.PlayWorldSound("SmashWindow", square)
+        self.sp
+            .notes
+            .push(crate::zombie::audio::zombie_sounds::ZombieCue::World(
+                "SmashWindow".into(),
+                (t.x, t.y, t.z),
+            ));
         play_sound_impl(
             rd.world.game_sounds.as_ref(),
             Some("SmashWindow"),
             &mut world.rand,
         )?;
         state.destroyed = true;
-        self.validate_smash_attachments(rd,t)?;
+        self.validate_smash_attachments(rd, t)?;
         let mut w = rd.world.thump.borrow_mut();
         w.put(t, state);
         w.edits.push(SquareEdit::SmashWindow(t));
@@ -2462,7 +2904,9 @@ impl IsoZombie {
         };
         let next = square(rd, feeler.0, feeler.1, feeler.2);
         let g = super::iso_zombie_sp::Sq(rd.squares);
-        let Some(at) = cur_sq.test_collide_special_objects(&rd.world.sprites, &rd.world.alias, next, &g) else {
+        let Some(at) =
+            cur_sq.test_collide_special_objects(&rd.world.sprites, &rd.world.alias, next, &g)
+        else {
             return Ok(());
         };
         let t = ThumpTarget {
@@ -2554,64 +2998,136 @@ mod tests {
     use super::*;
 
     #[test]
-    fn live_thump_batch_persists_damage_and_rejects_stale_square() -> Result<(),String> {
-        use crate::zombie::iso::iso_object::{IsoDoor,IsoWindow};
+    fn live_thump_batch_persists_damage_and_rejects_stale_square() -> Result<(), String> {
+        use crate::zombie::iso::iso_object::{IsoDoor, IsoWindow};
         struct Grid(IsoGridSquare);
         impl GetSquare for Grid {
-            fn get_grid_square(&self,x:i32,y:i32,z:i32)->Option<&IsoGridSquare>{
-                ((x,y,z)==(self.0.x,self.0.y,self.0.z)).then_some(&self.0)
+            fn get_grid_square(&self, x: i32, y: i32, z: i32) -> Option<&IsoGridSquare> {
+                ((x, y, z) == (self.0.x, self.0.y, self.0.z)).then_some(&self.0)
             }
         }
         impl SquaresMut for Grid {
-            fn get_grid_square_mut(&mut self,x:i32,y:i32,z:i32)->Option<&mut IsoGridSquare>{
-                ((x,y,z)==(self.0.x,self.0.y,self.0.z)).then_some(&mut self.0)
+            fn get_grid_square_mut(
+                &mut self,
+                x: i32,
+                y: i32,
+                z: i32,
+            ) -> Option<&mut IsoGridSquare> {
+                ((x, y, z) == (self.0.x, self.0.y, self.0.z)).then_some(&mut self.0)
             }
         }
-        let mut sm=IsoSpriteManager::new();
-        let floor=sm.add_sprite_with_id("floor_fixture",1001);
+        let mut sm = IsoSpriteManager::new();
+        let floor = sm.add_sprite_with_id("floor_fixture", 1001);
         sm.sprite_mut(floor).properties.set(F::solidfloor);
-        let door=sm.add_sprite_with_id("door_fixture",1002);
-        let window=sm.add_sprite_with_id("window_fixture",1003);
-        let smashed=sm.add_sprite_with_id("smashed_fixture",1004);
-        let barricade=sm.add_sprite_with_id("carpentry_01_9",1005);
-        let glass=sm.add_sprite_with_id("brokenglass_1_0",1006);
-        let alias=TilePropertyAliasMap::default();
-        let mut sq=IsoGridSquare::new(2,3,0);
-        sq.objects.push(IsoObject::new(ObjectKind::IsoObject,Some(floor)));
-        sq.objects.push(IsoObject::new(ObjectKind::IsoDoor(IsoDoor {closed_sprite:Some(door),..Default::default()}),Some(door)));
-        sq.objects.push(IsoObject::new(ObjectKind::IsoBarricade(IsoBarricade {direction:IsoDirections::N,plank_health:[10,0,0,0],metal_health:0,metal_bar_health:0}),Some(barricade)));
-        sq.objects.push(IsoObject::new(ObjectKind::IsoWindow(IsoWindow {closed_sprite:Some(window),smashed_sprite:Some(smashed),..Default::default()}),Some(window)));
+        let door = sm.add_sprite_with_id("door_fixture", 1002);
+        let window = sm.add_sprite_with_id("window_fixture", 1003);
+        let smashed = sm.add_sprite_with_id("smashed_fixture", 1004);
+        let barricade = sm.add_sprite_with_id("carpentry_01_9", 1005);
+        let glass = sm.add_sprite_with_id("brokenglass_1_0", 1006);
+        let alias = TilePropertyAliasMap::default();
+        let mut sq = IsoGridSquare::new(2, 3, 0);
+        sq.objects
+            .push(IsoObject::new(ObjectKind::IsoObject, Some(floor)));
+        sq.objects.push(IsoObject::new(
+            ObjectKind::IsoDoor(IsoDoor {
+                closed_sprite: Some(door),
+                ..Default::default()
+            }),
+            Some(door),
+        ));
+        sq.objects.push(IsoObject::new(
+            ObjectKind::IsoBarricade(IsoBarricade {
+                direction: IsoDirections::N,
+                plank_health: [10, 0, 0, 0],
+                metal_health: 0,
+                metal_bar_health: 0,
+            }),
+            Some(barricade),
+        ));
+        sq.objects.push(IsoObject::new(
+            ObjectKind::IsoWindow(IsoWindow {
+                closed_sprite: Some(window),
+                smashed_sprite: Some(smashed),
+                ..Default::default()
+            }),
+            Some(window),
+        ));
         sq.recalc_properties(&sm);
-        let mut grid=Grid(sq);
-        let target=|index|ThumpTarget {x:2,y:3,z:0,index};
-        let mut thump=ThumpWorld::default();
+        let mut grid = Grid(sq);
+        let target = |index| ThumpTarget {
+            x: 2,
+            y: 3,
+            z: 0,
+            index,
+        };
+        let mut thump = ThumpWorld::default();
         thump.enable_live_scene_bridge();
-        thump.put(target(1),ThumpedObject {health:497,max_health:500,destroyed:false,open:false});
-        thump.put(target(3),ThumpedObject {health:0,max_health:50,destroyed:true,open:false});
-        thump.barricades.push((target(2),IsoBarricade {direction:IsoDirections::N,plank_health:[0;4],metal_health:0,metal_bar_health:0}));
-        thump.edits.push(SquareEdit::AddBrokenGlass {x:2,y:3,z:0,variant:0});
-        let batch=thump.take_live_mutations(&grid,&sm,&alias)?;
+        thump.put(
+            target(1),
+            ThumpedObject {
+                health: 497,
+                max_health: 500,
+                destroyed: false,
+                open: false,
+            },
+        );
+        thump.put(
+            target(3),
+            ThumpedObject {
+                health: 0,
+                max_health: 50,
+                destroyed: true,
+                open: false,
+            },
+        );
+        thump.barricades.push((
+            target(2),
+            IsoBarricade {
+                direction: IsoDirections::N,
+                plank_health: [0; 4],
+                metal_health: 0,
+                metal_bar_health: 0,
+            },
+        ));
+        thump.edits.push(SquareEdit::AddBrokenGlass {
+            x: 2,
+            y: 3,
+            z: 0,
+            variant: 0,
+        });
+        let batch = thump.take_live_mutations(&grid, &sm, &alias)?;
         assert!(!batch.is_empty());
-        assert!(thump.take_live_mutations(&grid,&sm,&alias)?.is_empty());
-        assert_eq!(batch.rebase_target(target(2)),None);
-        assert_eq!(batch.rebase_target(target(3)),Some(target(2)));
-        let mut stale=Grid(grid.0.clone());
-        let ObjectKind::IsoDoor(d)=&mut stale.0.objects[1].kind else {unreachable!()};
-        d.locked=true;
-        let before=stale.0.clone();
-        assert!(batch.apply(&mut stale,&sm,&alias).is_err());
-        assert_eq!(stale.0,before);
+        assert!(thump.take_live_mutations(&grid, &sm, &alias)?.is_empty());
+        assert_eq!(batch.rebase_target(target(2)), None);
+        assert_eq!(batch.rebase_target(target(3)), Some(target(2)));
+        let mut stale = Grid(grid.0.clone());
+        let ObjectKind::IsoDoor(d) = &mut stale.0.objects[1].kind else {
+            unreachable!()
+        };
+        d.locked = true;
+        let before = stale.0.clone();
+        assert!(batch.apply(&mut stale, &sm, &alias).is_err());
+        assert_eq!(stale.0, before);
 
-        batch.apply(&mut grid,&sm,&alias)?;
-        assert_eq!(grid.0.objects.len(),4);
-        assert!(matches!(&grid.0.objects[1].save.as_ref().unwrap().class,ClassSave::Door {health:497,max_health:500,..}));
-        assert!(matches!(&grid.0.objects[2].kind,ObjectKind::IsoWindow(w) if w.smashed && w.health==0));
-        assert_eq!(grid.0.objects[2].sprite,Some(smashed));
-        assert!(matches!(grid.0.objects[3].kind,ObjectKind::IsoBrokenGlass));
-        assert_eq!(grid.0.objects[3].sprite,Some(glass));
-        let before=grid.0.clone();
-        assert!(batch.apply(&mut grid,&sm,&alias).is_err());
-        assert_eq!(grid.0,before);
+        batch.apply(&mut grid, &sm, &alias)?;
+        assert_eq!(grid.0.objects.len(), 4);
+        assert!(matches!(
+            &grid.0.objects[1].save.as_ref().unwrap().class,
+            ClassSave::Door {
+                health: 497,
+                max_health: 500,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&grid.0.objects[2].kind,ObjectKind::IsoWindow(w) if w.smashed && w.health==0)
+        );
+        assert_eq!(grid.0.objects[2].sprite, Some(smashed));
+        assert!(matches!(grid.0.objects[3].kind, ObjectKind::IsoBrokenGlass));
+        assert_eq!(grid.0.objects[3].sprite, Some(glass));
+        let before = grid.0.clone();
+        assert!(batch.apply(&mut grid, &sm, &alias).is_err());
+        assert_eq!(grid.0, before);
         Ok(())
     }
 

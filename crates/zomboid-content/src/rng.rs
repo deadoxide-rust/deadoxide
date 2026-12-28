@@ -156,7 +156,7 @@ impl CellularRng {
         if max <= 0 {
             return 0;
         }
-        if (max & -max) == max {
+        if max.isolate_lowest_one() == max {
             return ((i64::from(max) * i64::from(self.next_bits(31))) >> 31) as i32;
         }
         loop {

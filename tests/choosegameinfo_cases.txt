@@ -1,0 +1,106 @@
+# Commands for the `choosegameinfo` oracle case (tests/original_probe/ChooseGameInfoProbe.java vs
+# `pz-dump choosegameinfo`): every map folder of the game, then crafted maps and mods under the probe's cache dir ($S).
+# Generated content only. TAB-separated, escapes as in mods_cases.txt.
+lang	EN
+put	$G/media/maps/Brandenburg, KY/thumb.png
+put	$G/media/maps/Muldraugh, KY/worldmap.png
+put	$G/media/maps/Rosewood, KY/thumb.png
+vanilla
+cached
+# every map again, French with its English fallback
+reset
+cached
+lang	FR
+vanilla
+lang	EN
+reset
+
+# M1: maps in the 42 and the common folders; M2: no poster, no extras
+file	mods/M1/42/mod.info	name=Maps One\nid=M1\ndescription=d1\nposter=poster.png\nposter=gone.png\nicon=icon.png\nurl=https://pzwiki.net/x\nauthor=A\nmodversion=3\ncategory=map\nrequire=\\M2\nincompatible=X,Y\nloadModAfter=P\nloadModBefore=Q,R\nversionMin=42.0\nversionMax=99.0\npack=p1\npack=p2.floor\ntiledef=t1 200\n
+file	mods/M1/42/poster.png	PNG
+file	mods/M1/42/icon.png	PNG
+file	mods/M2/42/mod.info	id=M2\n
+file	mods/M3/42/mod.info	id=M3\nposter=\nposter=gone.png\n
+file	mods/M1/42/media/maps/Alpha/map.info	  title=Alpha title=again  \n\tlots=  Muldraugh, KY  \nlots=Beta\ndescription=One.\ndescription= Two.\nfixed2x= TrUe \nzoomX= 1.5f \nzoomY=0x1p3\nzoomS=-2\ndemoVideo=a.bik\nonly_for_game_mode=Sandbox\nunknown=1\n TITLE=no\n
+file	mods/M1/common/media/maps/Beta/map.info	title=Beta\rlots=Alpha\rfixed2x=yes\r\nzoomX=NaN\nzoomY=1e40\n
+file	mods/M1/common/media/maps/Beta/thumb.png	PNG
+file	mods/M1/common/media/maps/Beta/worldmap.png	PNG
+file	mods/M1/42/media/maps/Gamma/map.info	lots=\n
+file	mods/M1/42/media/maps/Gamma/spawnSelectImagePyramid.zip	ZIP
+file	mods/M1/42/media/maps/Gamma/worldmap.png	PNG
+file	mods/M1/42/media/maps/Delta/map.info
+file	mods/M1/42/media/maps/Bom/map.info	\ufefftitle=Bom\ntitle2=x\n
+file	mods/M1/42/media/maps/Bytes/map.info	title=\xff\xc3\n
+file	mods/M1/42/media/maps/BadZoom/map.info	title=Z\nzoomX=abc\n
+file	mods/M1/42/media/maps/NoMode/map.info	only_for_game_mode=\n
+file	mods/M1/42/media/maps/HalfMode/map.info	only_for_game_mode=a:\n
+file	mods/M1/42/media/maps/OtherMode/map.info	only_for_game_mode=nope\n
+file	mods/M1/42/media/maps/UpperMode/map.info	only_for_game_mode=BASE:rising\n
+file	mods/M1/42/media/maps/ModMode/map.info	only_for_game_mode=mymod:rising\n
+dir	mods/M1/42/media/maps/Folder/map.info
+file	mods/M1/42/media/maps/Rosewood, KY/map.info	title=Shadowed\n
+file	mods/M1/common/media/lua/shared/Translate/EN/Alpha.json	{"title":"common EN %1","description":"common desc"}
+file	mods/M1/42/media/lua/shared/Translate/EN/Alpha.json	{"title":"version EN %1 %%","description":""}
+file	mods/M1/42/media/lua/shared/Translate/FR/Alpha.json	{"description":"version FR"}
+file	mods/M1/42/media/lua/shared/Translate/EN/Muldraugh, KY.json	{"description":"mod over game"}
+file	mods/M1/42/media/maps/BadJson/map.info	title=J\n
+file	mods/M1/42/media/lua/shared/Translate/EN/BadJson.json	{"title":
+# before the mods are loaded their maps are not in the file map
+map	Alpha
+cached
+load	M1,M2,M3
+put	$S/mods/M1/common/media/maps/Beta/thumb.png
+put	$S/mods/M1/common/media/maps/Beta/worldmap.png
+put	$S/mods/M1/42/media/maps/Gamma/thumb.png
+put	$S/mods/M1/42/media/maps/Gamma/worldmap.png
+map	Alpha
+map	Beta
+map	Gamma
+map	Delta
+map	Bom
+map	Bytes
+map	BadZoom
+map	NoMode
+map	HalfMode
+map	OtherMode
+map	UpperMode
+map	ModMode
+map	Folder
+map	BadJson
+map	Rosewood, KY
+map	Muldraugh, KY
+map	Missing
+cached
+# a failure is not cached; a success is
+file	mods/M1/42/media/maps/BadZoom/map.info	title=Fixed\nzoomX=2\n
+map	BadZoom
+file	mods/M1/42/media/maps/Alpha/map.info	title=Changed\n
+map	Alpha
+mapset	Alpha
+map	Alpha
+lang	FR
+map	Alpha
+reset
+cached
+map	Alpha
+lang	EN
+
+mod	M1
+mod	M2
+mod	M3
+mod	Missing
+# no poster: white; a poster whose texture is null: white; a ready one; a failed one: white
+tex	M2
+tex	M2
+tex	M3
+put	$S/mods/M1/42/poster.png
+tex	M1
+fail	$S/mods/M1/42/poster.png
+tex	M1
+notex	M1
+tex	M1
+modset	M2
+mod	M2
+modset	M3
+tex	M3
+origin

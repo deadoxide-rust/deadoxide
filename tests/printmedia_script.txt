@@ -1,0 +1,56 @@
+# The AtomUI windows of newspapers and fliers (UiScriptProbe's format): the page, its zoom and drag, the text view with
+# its scroll bar, the title bar's drag, buttons and settings, the resize corner and the close button
+lua function open(id, text) WIN = PZAPI.UI.PrintMedia{ x = 60, y = 10, height = 600 } WIN.media_id = id WIN.data = getText('Print_Media_' .. text .. '_info') WIN.children.bar.children.name.text = getText('Print_Media_' .. text .. '_title') WIN.textTitle = getText('Print_Media_' .. text .. '_title') WIN.textData = string.gsub(getText('Print_Text_' .. text .. '_info'), '\\n', '\n') WIN:instantiate() WIN.javaObj:setAlwaysOnTop(false) end
+lua function state() local p, t = WIN.children.body.children.printMedia, WIN.children.body.children.textNode return WIN.x, WIN.y, WIN.width, WIN.height, p.x, p.y, p.scaleX, tostring(t.javaObj:isVisible()), t.children.container.y, t.children.container.height end
+lua open('nolansusedcars', 'NolansUsedCars') return state()
+frame 5 5 0 0 1
+frame 400 300 0 0 1
+frame 400 300 0 1 1
+frame 400 300 0 -1 1
+frame 400 300 0 -1 1
+lua return state()
+frame 400 300 1 0 0
+frame 430 340 1 0 1
+frame 460 320 1 0 1
+frame 460 320 0 0 1
+lua return state()
+# the text
+frame 84 582 0 0 1
+frame 84 582 1 0 1
+frame 84 582 0 0 1
+lua return state()
+frame 400 300 0 1 1
+frame 400 300 0 1 1
+frame 400 300 0 -1 1
+lua return state()
+frame 84 582 1 0 0
+frame 84 582 0 0 1
+lua return state()
+# the title bar
+frame 400 20 1 0 1
+frame 420 45 1 0 1
+frame 420 45 0 0 1
+lua return state()
+lua WIN.javaObj:setAlwaysOnTop(true) UIManager.RemoveElement(WIN.javaObj) open('knoxknews', 'KnoxKnews_July6') return state()
+frame 5 5 0 0 1
+frame 84 582 1 0 0
+frame 84 582 0 0 1
+frame 400 300 0 1 1
+frame 400 300 0 1 1
+lua return state()
+# the resize corner
+frame 844 606 1 0 1
+frame 804 556 1 0 1
+frame 804 556 0 0 1
+lua return state()
+# the settings, the pin and the close button
+frame 114 20 1 0 1
+frame 114 20 0 0 1
+frame 124 36 0 0 1
+frame 124 36 1 0 1
+frame 124 36 0 0 1
+lua return state()
+frame 71 20 0 0 1
+frame 71 20 1 0 1
+frame 71 20 0 0 1
+lua return state()

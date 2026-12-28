@@ -18,7 +18,7 @@ public final class PlayerCollisionInjuryProbe {
         ServerHarness.run(args[0], out -> {
             BodyProbe.load(IsoWorld.instance.currentCell);
             IsoPlayer p=new PlayerWindowProbe.Player(IsoWorld.instance.currentCell);
-            GameServer.server=false; IsoPlayer.setInstance(p); Core.gameMode="Apocalypse";
+            GameServer.server=false; IsoPlayer.setInstance(p); Core.getInstance().setGameMode("Apocalypse");
             Method tree=PlayerMoveProbe.method(IsoGameCharacter.class,"damageWhileInTrees");
             int n=0;
             for(int mode=0;mode<4;mode++) {

@@ -1,7 +1,7 @@
 //! zombie.PersistentOutfits: the outfit ids zombies carry (outfit index, variant, female and fallen-hat bits) and the
 //! 500 seeds of `z_outfits.bin` that make each variant dress the same way every time.
 use crate::java::{equals_ignore_case, string_compare_to};
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 use crate::zombie::core::skinnedmodel::population::outfit::Outfit;
 use crate::zombie::core::skinnedmodel::population::outfit_manager::OutfitManager;
 
@@ -83,8 +83,8 @@ impl Default for PersistentOutfits {
 impl PersistentOutfits {
     /// zombie.PersistentOutfits.init up to `registerCustomOutfits`: everything cleared, on a non-client the 500
     /// seeds drawn (`Rand.Next(Integer.MAX_VALUE)` through `rand_next`), then the female and the male outfits of the
-    /// outfit manager. The original goes on with `registerCustomOutfits` (vehicle stories and the Lua
-    /// `ZombiesZoneDefinition`, not ported; `register_outfitter` is), then on a non-client `load` and `save`.
+    /// outfit manager. The original goes on with `registerCustomOutfits`: the vehicle stories' (all empty) and
+    /// `ZombiesZoneDefinition::register_custom_outfits`; then on a non-client `load` and `save`.
     pub fn init(
         &mut self,
         om: &OutfitManager,
@@ -238,6 +238,18 @@ impl PersistentOutfits {
             }
         }
         Ok(())
+    }
+
+    /// zombie.PersistentOutfits.save(ByteBuffer): the bytes of `z_outfits.bin`.
+    pub fn save(&self) -> Vec<u8> {
+        let mut output = ByteBufferWriter::new();
+        output.put_bytes(&FILE_MAGIC);
+        output.put_int(1);
+        output.put_short(NUM_SEEDS as i16);
+        for s in &self.seeds {
+            output.put_long(*s);
+        }
+        output.bytes().to_vec()
     }
 }
 

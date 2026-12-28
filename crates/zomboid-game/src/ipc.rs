@@ -2,10 +2,7 @@
 //! (modeled after `horizon-ctl` in `rdbtCVS/horizon`).
 use crate::commands::GameCommand;
 use crate::snapshot::GameSnapshot;
-use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -32,7 +29,10 @@ pub enum IpcResponse {
 #[cfg(unix)]
 pub mod unix {
     use super::*;
+    use anyhow::{Context, Result};
+    use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::Path;
 
     /// Non-blocking Unix domain socket server hosted by `zomboid-client --ipc <path>`.
     pub struct IpcServer {

@@ -11,7 +11,7 @@
 use super::body_part::BodyPart;
 use super::body_part_type;
 use super::metabolics::Metabolics;
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 use crate::zombie::characters::stats::{CharacterStat, Stats};
 use crate::zombie::core::math::pz_math;
 use crate::zombie::iso::weather::temperature;
@@ -132,6 +132,35 @@ pub struct Thermoregulator {
     pub core_celcius_cache: f32,
 }
 
+impl Thermoregulator {
+    /// zombie.characters.BodyDamage.Thermoregulator.save(ByteBuffer): write thermal state and each node
+    /// in the original nodes-array order.
+    pub fn save(&self, output: &mut ByteBufferWriter) {
+        output.put_float(self.set_point);
+        output.put_float(self.metabolic_rate);
+        output.put_float(self.metabolic_rate_real);
+        output.put_float(self.metabolic_target);
+        output.put_float(self.body_heat_delta);
+        output.put_float(self.core_heat_delta);
+        output.put_float(self.thermal_damage);
+        output.put_float(self.damage_counter);
+        output.put_float(self.thermal_duration);
+        output.put_int(self.nodes.len() as i32);
+        for (index, node) in &self.nodes {
+            output.put_int(*index as i32);
+            output.put_float(node.celcius);
+            output.put_float(node.skin_celcius);
+            output.put_float(node.heat_delta);
+            output.put_float(node.primary_delta);
+            output.put_float(node.secondary_delta);
+            output.put_float(node.insulation);
+            output.put_float(node.windresist);
+            output.put_float(node.body_wetness);
+            output.put_float(node.clothing_wetness);
+        }
+    }
+}
+
 impl Default for Thermoregulator {
     /// `new Thermoregulator(bodyDamage)`: the field initialisers and `initNodes` (a node at the set point per part
     /// but MAX, the core at `setPoint`).
@@ -197,8 +226,8 @@ pub struct ThermoInputs<'a> {
     pub sneaking: bool,
     /// `IsoPlayer.currentSpeed`
     pub current_speed: f32,
-    /// `isAttacking()`
-    pub attacking: bool,
+    /// `isAttacking()`, with `WeaponType.getWeaponType(player)`'s `type`
+    pub attacking: Option<&'static str>,
     /// `getFitness().getCurrentExe() != null`
     pub fitness_exercise: bool,
 }
@@ -327,6 +356,27 @@ impl Thermoregulator {
         delta
     }
 
+    /// zombie.characters.BodyDamage.Thermoregulator.getTimedActionTimeModifier: cold hands and arms slow the work.
+    pub fn get_timed_action_time_modifier(&self) -> f32 {
+        let mut modifier = 1.0f32;
+        for (i, node) in &self.nodes {
+            let mut skin = 0.0f32;
+            if node.skin_celcius < 33.0 {
+                skin = (node.skin_celcius - 20.0) / 13.0;
+                skin = 1.0 - skin;
+                skin *= skin;
+            }
+            let penalty = 0.25f32 * skin * body_part_type::get_skin_surface(*i);
+            modifier += match *i {
+                body_part_type::HAND_L | body_part_type::HAND_R => 0.3f32 * penalty,
+                body_part_type::FORE_ARM_L | body_part_type::FORE_ARM_R => 0.15f32 * penalty,
+                body_part_type::UPPER_ARM_L | body_part_type::UPPER_ARM_R => 0.1f32 * penalty,
+                _ => continue,
+            };
+        }
+        modifier
+    }
+
     /// zombie.characters.BodyDamage.Thermoregulator.getCatchAColdDelta
     pub fn get_catch_a_cold_delta(&self, hypothermia: i32) -> f32 {
         let mut delta = 0.0f32;
@@ -427,11 +477,17 @@ impl Thermoregulator {
 
     fn update_metabolic_rate(&mut self, i: &mut ThermoInputs) -> Result<(), String> {
         self.set_metabolic_target(Metabolics::Default.get_met());
-        if i.attacking {
-            return Err(
-                "not ported: Thermoregulator.updateMetabolicRate while attacking (WeaponType)"
-                    .into(),
-            );
+        if let Some(weapon) = i.attacking {
+            let work = match weapon {
+                // UNARMED, ONE_HANDED, SPEAR, THROWING
+                "" | "1handed" | "spear" | "throwing" => Metabolics::MediumWork,
+                "2handed" => Metabolics::HeavyWork,
+                "heavy" | "chainsaw" => Metabolics::Running15kmh,
+                "knife" | "firearm" => Metabolics::LightWork,
+                "handgun" => Metabolics::UsingTools,
+                _ => return Err(format!("no WeaponType {weapon:?}")),
+            };
+            self.set_metabolic_target(work.get_met());
         }
         if i.player_moving {
             if i.sprinting {

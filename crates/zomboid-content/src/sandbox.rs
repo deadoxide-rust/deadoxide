@@ -7,7 +7,8 @@ pub struct SavedDayLength {
     pub minutes: u32,
 }
 
-/// zombie.SandboxOptions.getDayLengthMinutes: measured mappings for options 1 through 27.
+/// zombie.SandboxOptions.getDayLengthMinutes: options 1 through 27 measured; 28 through 30 (short days) are
+/// 42.23's, from its Java.
 pub fn day_length_minutes(option: u8) -> Option<u32> {
     match option {
         1 => Some(15),
@@ -17,18 +18,22 @@ pub fn day_length_minutes(option: u8) -> Option<u32> {
         5 => Some(120),
         6 => Some(180),
         7..=27 => Some((option as u32 - 3) * 60),
+        28 => Some(1),
+        29 => Some(2),
+        30 => Some(5),
         _ => None,
     }
 }
 
-/// zombie.SandboxOptions.load: read the DayLength entry from the measured version-249 prefix.
+/// zombie.SandboxOptions.load: read the DayLength entry. World versions 249 (42.21) and 253 (42.23) write the
+/// same layout with sandbox version 6, for which upgradeOptionName/Value change nothing.
 /// Other options and the trailing data are skipped, not interpreted or fully validated.
 fn parse_option(bytes: &[u8], option_name: &[u8]) -> Result<u8, String> {
     if bytes.len() < 16 || &bytes[..4] != b"SAND" {
         return Err("invalid or truncated sandbox header".into());
     }
     let word = |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
-    if word(4) != 249 || word(8) != 6 {
+    if !(249..=253).contains(&word(4)) || word(8) != 6 {
         return Err(format!(
             "unsupported sandbox version {}/{}",
             word(4),
@@ -99,6 +104,16 @@ mod tests {
         }
         data
     }
+    /// What the 42.23 writer (world version 253) makes: SandboxOptions.save puts 253 where 42.21 put 249.
+    #[test]
+    fn reads_the_42_23_world_version() {
+        let mut data = synthetic("4");
+        data[7] = 253;
+        assert_eq!(parse_day_length(&data).expect("version 253").minutes, 90);
+        data[7] = 200;
+        assert!(parse_day_length(&data).is_err());
+    }
+
     #[test]
     fn parses_fish_abundance_option() {
         let mut data = b"SAND\0\0\0\xf9\0\0\0\x06\0\0\0\x01".to_vec();
@@ -153,7 +168,7 @@ mod tests {
                 }
             );
         }
-        assert!(parse_day_length(&synthetic("28")).is_err());
+        assert!(parse_day_length(&synthetic("31")).is_err());
         assert!(parse_day_length(&synthetic("4")[..18]).is_err());
         assert!(parse_day_length(b"SAND").is_err());
     }

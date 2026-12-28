@@ -1,8 +1,8 @@
 //! Statistic, StatisticType, StatisticCategory and Achievement of the statistics package, zombie.AchievementManager and
 //! zombie.statistics.StatisticsManager: the read side of `statistics.bin`. Not ported: `incrementStatistic` /
 //! `setStatistic` (the writers' callers), `save`, the debug text.
-use crate::java::string_compare_to;
-use crate::java_nio::{read_utf, ByteBuffer};
+use crate::java::{hash_map_order, string_compare_to};
+use crate::java_nio::{read_utf, write_utf, ByteBuffer, ByteBufferWriter};
 
 /// zombie.statistics.StatisticType
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +184,22 @@ impl StatisticsManager {
                 return;
             }
         }
+    }
+
+    /// zombie.statistics.StatisticsManager.save: the bytes of `statistics.bin`, in the HashMap's order when
+    /// every entry came by `put` (`load`). The setters, not ported, use `computeIfAbsent`, which adds at a bucket's front.
+    pub fn save(&self) -> Vec<u8> {
+        let mut w = ByteBufferWriter::new();
+        w.put_int(self.statistics.len() as i32);
+        let names: Vec<&str> = self.statistics.iter().map(|s| s.name.as_str()).collect();
+        for i in hash_map_order(&names) {
+            let s = &self.statistics[i];
+            write_utf(&mut w, &s.name);
+            write_utf(&mut w, s.statistic_type.name());
+            write_utf(&mut w, s.statistic_category.name());
+            w.put_float(s.value);
+        }
+        w.bytes().to_vec()
     }
 
     /// zombie.statistics.StatisticsManager.load over the bytes of `statistics.bin` (`None` is a missing file): the

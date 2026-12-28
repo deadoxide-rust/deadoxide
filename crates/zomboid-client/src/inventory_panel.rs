@@ -78,7 +78,7 @@ impl InventoryPanel {
         format: wgpu::TextureFormat,
         root: &Path,
     ) -> Result<Self, String> {
-        let fs = ZomboidFileSystem::init(root)?;
+        let fs = ZomboidFileSystem::init_again(root)?;
         // media/fonts/EN/fonts.txt: Medium uses this one-page, non-SDF font.
         let font = AngelCodeFont::new(&fs, "media/fonts/zomboidMedium.fnt", None)?;
         let [(0, page)] = font.page_textures.as_slice() else {
@@ -206,8 +206,13 @@ impl InventoryPanel {
         self.font
             .chars
             .get(unit as usize)
-            .and_then(Option::as_ref)
-            .or_else(|| self.font.chars.get(b'?' as usize).and_then(Option::as_ref))
+            .and_then(Option::as_deref)
+            .or_else(|| {
+                self.font
+                    .chars
+                    .get(b'?' as usize)
+                    .and_then(Option::as_deref)
+            })
     }
 
     /// Draw after the world pass, before presenting. Empty lines or tiny targets are a no-op.

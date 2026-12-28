@@ -57,7 +57,7 @@ fn load_atlas(root: &Path, wanted: &std::collections::HashSet<String>) -> Result
             let hits: Vec<_> = pg
                 .entries
                 .iter()
-                .filter(|e| wanted.contains(&e.name) && !a.map.contains_key(&e.name))
+                .filter(|e| wanted.contains(&*e.name) && !a.map.contains_key(&*e.name))
                 .collect();
             if hits.is_empty() {
                 continue;
@@ -66,7 +66,7 @@ fn load_atlas(root: &Path, wanted: &std::collections::HashSet<String>) -> Result
             a.pages.push(d);
             let idx = a.pages.len() - 1;
             for e in hits {
-                a.map.insert(e.name.clone(), (idx, e.clone()));
+                a.map.insert(e.name.to_string(), (idx, e.clone()));
             }
         }
     }

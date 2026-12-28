@@ -7,24 +7,16 @@ use super::events::{EventDetails, EventTables, ParamDef};
 use super::strings::StringTable;
 
 /// `fmod.fmod.FMODManager.init`: the banks it asks for, in order (`loadBank(name)` reads
-/// `./media/sound/banks/Desktop/<name>.bank`; a bank that does not exist is logged and skipped).
-pub const INIT_BANKS: [&str; 12] = [
+/// `./media/sound/banks/<name>.bank`; a bank that does not exist is logged and skipped).
+pub const INIT_BANKS: [&str; 4] = [
     "ZomboidSound.strings",
     "ZomboidMusic",
     "ZomboidSound",
     "ZomboidSoundMP",
-    "Animal",
-    "Broadcast",
-    "Character",
-    "Object",
-    "Vehicle",
-    "Weapon",
-    "World",
-    "Zombie",
 ];
 
 /// The folder `FMODManager.bankPath` reads banks from, under the game root.
-pub const BANK_DIR: &str = "media/sound/banks/Desktop";
+pub const BANK_DIR: &str = "media/sound/banks";
 
 #[derive(Default)]
 pub struct StudioSystem {

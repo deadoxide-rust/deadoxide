@@ -31,7 +31,7 @@ pub struct AudioEngine {
 }
 
 impl AudioEngine {
-    /// Scans `game_root/media/sound/banks/Desktop/` using `zomboid_engine`'s FMOD `FEV`/`FSB5`
+    /// Scans `game_root/media/sound/banks/` using `zomboid_engine`'s FMOD `FEV`/`FSB5`
     /// parsers and indexes all FMOD Studio events and stream metadata. Returns the number of
     /// indexed events.
     pub fn load_banks(&mut self, game_root: &Path) -> Result<usize> {
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn load_real_game_banks_if_present() {
         let game_root = Path::new("/Users/lakomoor/ported/ProjectZomboid");
-        if !game_root.join("media/sound/banks/Desktop").is_dir() {
+        if !game_root.join("media/sound/banks").is_dir() {
             return;
         }
 

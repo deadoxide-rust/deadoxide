@@ -31,4 +31,17 @@ impl CharacterJoypadAxis2dBindings {
             self.set_default(i);
         }
     }
+
+    /// zombie.characters.CharacterJoypadAxis2dBinding.findBindings: PZArrayUtil.filtered over allBindings, the
+    /// ordinals whose getJoypadAxis is `axis`, in order.
+    pub fn find_bindings(&self, axis: Option<&str>) -> Vec<usize> {
+        (0..CONSTANTS.len())
+            .filter(|&i| self.binding[i] == axis)
+            .collect()
+    }
+}
+
+/// zombie.characters.CharacterJoypadAxis2dBinding.getNameTranslationKey
+pub fn get_name_translation_key(name: &str) -> String {
+    format!("UI_optionscreen_gamepad_CharacterJoypadAxis2dBinding_name_{name}")
 }

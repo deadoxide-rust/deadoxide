@@ -20,14 +20,14 @@ pub enum Direction {
 /// The constant table, one row per constant in the constructor's parameter order:
 /// (index, opposite, prev, next, x, y, name).
 const FIELDS: [(i32, i32, i32, i32, i32, i32, &str); 8] = [
-    (0, 1, 4, 5, 0, -1, "n"),    // NORTH
-    (1, 0, 7, 6, 0, 1, "s"),     // SOUTH
-    (2, 3, 6, 4, -1, 0, "w"),    // WEST
-    (3, 2, 5, 7, 1, 0, "e"),     // EAST
-    (4, 7, 2, 0, -1, -1, "nw"),  // NORTH_WEST
-    (5, 6, 0, 3, 1, -1, "ne"),   // NORTH_EAST
-    (6, 5, 1, 2, -1, 1, "sw"),   // SOUTH_WEST
-    (7, 4, 3, 1, 1, 1, "se"),    // SOUTH_EAST
+    (0, 1, 4, 5, 0, -1, "n"),   // NORTH
+    (1, 0, 7, 6, 0, 1, "s"),    // SOUTH
+    (2, 3, 6, 4, -1, 0, "w"),   // WEST
+    (3, 2, 5, 7, 1, 0, "e"),    // EAST
+    (4, 7, 2, 0, -1, -1, "nw"), // NORTH_WEST
+    (5, 6, 0, 3, 1, -1, "ne"),  // NORTH_EAST
+    (6, 5, 1, 2, -1, 1, "sw"),  // SOUTH_WEST
+    (7, 4, 3, 1, 1, 1, "se"),   // SOUTH_EAST
 ];
 
 /// `private static final List<Direction> cardinals = List.of(NORTH, SOUTH, WEST, EAST);`

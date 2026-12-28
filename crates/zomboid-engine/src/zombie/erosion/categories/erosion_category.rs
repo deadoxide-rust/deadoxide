@@ -32,6 +32,8 @@ pub struct CategoryBase {
 pub trait ErosionCategory {
     fn base(&self) -> &CategoryBase;
     fn base_mut(&mut self) -> &mut CategoryBase;
+    /// zombie.erosion.categories.ErosionCategory.getObjectNames: each subclass walks its `objs`.
+    fn object_names(&self) -> Vec<&str>;
     /// The class of the data this category keeps on a square (what `allocData` makes).
     fn kind(&self) -> Category;
     fn init(&mut self, sm: &mut IsoSpriteManager, ice_queen: &mut ErosionIceQueen);

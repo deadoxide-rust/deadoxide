@@ -60,7 +60,7 @@ public final class PlayerLandingProbe {
             GameServer.server=false;
             IsoPlayer.setInstance(p);
             IsoPlayer.setLocalPlayer(0,p);
-            Core.gameMode="Apocalypse";
+            Core.getInstance().setGameMode("Apocalypse");
             p.setMaxWeight(12);
             if(!PlayerLandingProbeAgent.installed) throw new IllegalStateException("probe agent was not installed");
             BodyDamage body=p.getBodyDamage();

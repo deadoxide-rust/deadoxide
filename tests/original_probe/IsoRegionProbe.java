@@ -86,9 +86,13 @@ public class IsoRegionProbe {
     static String hex(int v) { return Integer.toHexString(v); }
 
     static void run(PrintStream out, String label, File srcDir, File work) throws Exception {
+        // a folder of its own per scenario: after an exception loadSaveMap leaves RegionHeader.bin open, and Windows does
+        // not delete an open file, so a shared folder would still hold the previous scenario's header
+        work = new File(work, label);
         delete(work);
         work.mkdirs();
-        if (srcDir != null) for (File f : srcDir.listFiles()) Files.copy(f.toPath(), new File(work, f.getName()).toPath());
+        // a save without isoregiondata (none on the Windows isolated profile) reads as an empty folder
+        if (srcDir != null && srcDir.isDirectory()) for (File f : srcDir.listFiles()) Files.copy(f.toPath(), new File(work, f.getName()).toPath());
         sset(IsoRegions.class, "cacheDir", work.getAbsolutePath() + File.separator);
         sset(IsoRegions.class, "cacheDirFile", work);
         sset(IsoRegions.class, "headDataFile", new File(work, "RegionHeader.bin"));

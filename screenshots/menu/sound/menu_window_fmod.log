@@ -1,0 +1,19 @@
+905 INIT backend=fmod mute=false options=SoundOptions { sound_volume: 10, music_volume: 10, ambient_volume: 5, vehicle_engine_volume: 10, music_library: 1, music_action_style: 1 }
+906 VCA vca:/Settings_Sfx 1
+906 VCA vca:/Settings_Music 1
+906 VCA vca:/Settings_Ambience 1
+906 VCA vca:/Settings_VehicleEngines 1
+5733 GLOBAL MusicActionStyle 0
+5733 GLOBAL MusicIntensity 0
+5733 GLOBAL MusicThreat 0
+5733 GLOBAL MusicLibrary 0
+5733 GLOBAL MusicState 0
+5733 GLOBAL MusicToggleMute 0
+5733 GLOBAL MusicWakeState 0
+5733 GLOBAL MusicZombiesTargeting 0
+5733 GLOBAL MusicZombiesVisible 0
+5733 START MusicCombined event:/Music/Main volume=1 pos=None params=[]
+5733 STATUS output=Ok(Wasapi) drivers=Ok(2) driver=Ok(0) channels_playing=Ok((0, 0))
+7744 STATUS output=Ok(Wasapi) drivers=Ok(2) driver=Ok(0) channels_playing=Ok((1, 1))
+9752 STATUS output=Ok(Wasapi) drivers=Ok(2) driver=Ok(0) channels_playing=Ok((2, 2))
+11769 STATUS output=Ok(Wasapi) drivers=Ok(2) driver=Ok(0) channels_playing=Ok((2, 2))

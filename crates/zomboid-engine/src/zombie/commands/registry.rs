@@ -155,146 +155,556 @@ pub enum ServerCommandKind {
 /// Complete table of all server command specifications.
 pub const SERVER_COMMANDS: &[ServerCommandSpec] = &[
     // zombie.commands.serverCommands.AddAllToWhiteListCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddAllToWhiteListCommand, name: "addalltowhitelist", help_text: "UI_ServerOptionDesc_AddAllWhitelist", required_capability: Some("ManipulateWhitelist"), disabled: true },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddAllToWhiteListCommand,
+        name: "addalltowhitelist",
+        help_text: "UI_ServerOptionDesc_AddAllWhitelist",
+        required_capability: Some("ManipulateWhitelist"),
+        disabled: true,
+    },
     // zombie.commands.serverCommands.AddItemCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddItemCommand, name: "additem", help_text: "UI_ServerOptionDesc_AddItem", required_capability: Some("AddItem"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddItemCommand,
+        name: "additem",
+        help_text: "UI_ServerOptionDesc_AddItem",
+        required_capability: Some("AddItem"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.AddKeyCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddKeyCommand, name: "addkey", help_text: "UI_ServerOptionDesc_AddKey", required_capability: Some("AddItem"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddKeyCommand,
+        name: "addkey",
+        help_text: "UI_ServerOptionDesc_AddKey",
+        required_capability: Some("AddItem"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.AddSteamIDCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddSteamIDCommand, name: "addsteamid", help_text: "UI_ServerOptionDesc_AddSteamID", required_capability: Some("ModifyNetworkUsers"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddSteamIDCommand,
+        name: "addsteamid",
+        help_text: "UI_ServerOptionDesc_AddSteamID",
+        required_capability: Some("ModifyNetworkUsers"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.AddUserCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddUserCommand, name: "adduser", help_text: "UI_ServerOptionDesc_AddUser", required_capability: Some("ModifyNetworkUsers"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddUserCommand,
+        name: "adduser",
+        help_text: "UI_ServerOptionDesc_AddUser",
+        required_capability: Some("ModifyNetworkUsers"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.AddUserToSafehouseCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddUserToSafehouseCommand, name: "addtosafehouse", help_text: "UI_ServerOptionDesc_AddToSafehouse", required_capability: Some("CanSetupSafehouses"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddUserToSafehouseCommand,
+        name: "addtosafehouse",
+        help_text: "UI_ServerOptionDesc_AddToSafehouse",
+        required_capability: Some("CanSetupSafehouses"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.AddUserToWhiteListCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddUserToWhiteListCommand, name: "addusertowhitelist", help_text: "UI_ServerOptionDesc_AddWhitelist", required_capability: Some("ManipulateWhitelist"), disabled: true },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddUserToWhiteListCommand,
+        name: "addusertowhitelist",
+        help_text: "UI_ServerOptionDesc_AddWhitelist",
+        required_capability: Some("ManipulateWhitelist"),
+        disabled: true,
+    },
     // zombie.commands.serverCommands.AddVehicleCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddVehicleCommand, name: "addvehicle", help_text: "UI_ServerOptionDesc_AddVehicle", required_capability: Some("ManipulateVehicle"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddVehicleCommand,
+        name: "addvehicle",
+        help_text: "UI_ServerOptionDesc_AddVehicle",
+        required_capability: Some("ManipulateVehicle"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.AddXPCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AddXPCommand, name: "addxp", help_text: "UI_ServerOptionDesc_AddXp", required_capability: Some("AddXP"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AddXPCommand,
+        name: "addxp",
+        help_text: "UI_ServerOptionDesc_AddXp",
+        required_capability: Some("AddXP"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.AlarmCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::AlarmCommand, name: "alarm", help_text: "UI_ServerOptionDesc_Alarm", required_capability: Some("MakeEventsAlarmGunshot"), disabled: false },
-    ServerCommandSpec { kind: ServerCommandKind::ArgType, name: "argtype", help_text: "", required_capability: None, disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::AlarmCommand,
+        name: "alarm",
+        help_text: "UI_ServerOptionDesc_Alarm",
+        required_capability: Some("MakeEventsAlarmGunshot"),
+        disabled: false,
+    },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ArgType,
+        name: "argtype",
+        help_text: "",
+        required_capability: None,
+        disabled: false,
+    },
     // zombie.commands.serverCommands.BanIPCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::BanIPCommand, name: "banip", help_text: "UI_ServerOptionDesc_BanIp", required_capability: Some("BanUnbanUser"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::BanIPCommand,
+        name: "banip",
+        help_text: "UI_ServerOptionDesc_BanIp",
+        required_capability: Some("BanUnbanUser"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.BanSteamIDCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::BanSteamIDCommand, name: "banid", help_text: "UI_ServerOptionDesc_BanSteamId", required_capability: Some("BanUnbanUser"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::BanSteamIDCommand,
+        name: "banid",
+        help_text: "UI_ServerOptionDesc_BanSteamId",
+        required_capability: Some("BanUnbanUser"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.BanUserCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::BanUserCommand, name: "banuser", help_text: "UI_ServerOptionDesc_BanUser", required_capability: Some("BanUnbanUser"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::BanUserCommand,
+        name: "banuser",
+        help_text: "UI_ServerOptionDesc_BanUser",
+        required_capability: Some("BanUnbanUser"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ChangeOptionCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ChangeOptionCommand, name: "changeoption", help_text: "UI_ServerOptionDesc_ChangeOptions", required_capability: Some("ChangeAndReloadServerOptions"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ChangeOptionCommand,
+        name: "changeoption",
+        help_text: "UI_ServerOptionDesc_ChangeOptions",
+        required_capability: Some("ChangeAndReloadServerOptions"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.CheckModsNeedUpdate.Command
-    ServerCommandSpec { kind: ServerCommandKind::CheckModsNeedUpdate, name: "checkModsNeedUpdate", help_text: "UI_ServerOptionDesc_CheckModsNeedUpdate", required_capability: Some("ManipulateMods"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::CheckModsNeedUpdate,
+        name: "checkModsNeedUpdate",
+        help_text: "UI_ServerOptionDesc_CheckModsNeedUpdate",
+        required_capability: Some("ManipulateMods"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ChopperCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ChopperCommand, name: "chopper", help_text: "UI_ServerOptionDesc_Chopper", required_capability: Some("MakeEventsAlarmGunshot"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ChopperCommand,
+        name: "chopper",
+        help_text: "UI_ServerOptionDesc_Chopper",
+        required_capability: Some("MakeEventsAlarmGunshot"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ClearCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ClearCommand, name: "clear", help_text: "", required_capability: Some("LoginOnServer"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ClearCommand,
+        name: "clear",
+        help_text: "",
+        required_capability: Some("LoginOnServer"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ConnectionsCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ConnectionsCommand, name: "connections", help_text: "UI_ServerOptionDesc_Connections", required_capability: Some("SeePlayersConnected"), disabled: true },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ConnectionsCommand,
+        name: "connections",
+        help_text: "UI_ServerOptionDesc_Connections",
+        required_capability: Some("SeePlayersConnected"),
+        disabled: true,
+    },
     // zombie.commands.serverCommands.CreateHorde2Command.Command
-    ServerCommandSpec { kind: ServerCommandKind::CreateHorde2Command, name: "createhorde2", help_text: "UI_ServerOptionDesc_CreateHorde2", required_capability: Some("CreateHorde"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::CreateHorde2Command,
+        name: "createhorde2",
+        help_text: "UI_ServerOptionDesc_CreateHorde2",
+        required_capability: Some("CreateHorde"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.CreateHordeCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::CreateHordeCommand, name: "createhorde", help_text: "UI_ServerOptionDesc_CreateHorde", required_capability: Some("CreateHorde"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::CreateHordeCommand,
+        name: "createhorde",
+        help_text: "UI_ServerOptionDesc_CreateHorde",
+        required_capability: Some("CreateHorde"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.DebugPlayerCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::DebugPlayerCommand, name: "debugplayer", help_text: "", required_capability: Some("ConnectWithDebug"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::DebugPlayerCommand,
+        name: "debugplayer",
+        help_text: "",
+        required_capability: Some("ConnectWithDebug"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.GodModeCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::GodModeCommand, name: "godmod", help_text: "UI_ServerOptionDesc_GodMod", required_capability: Some("ToggleGodModHimself"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::GodModeCommand,
+        name: "godmod",
+        help_text: "UI_ServerOptionDesc_GodMod",
+        required_capability: Some("ToggleGodModHimself"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.GodModePlayerCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::GodModePlayerCommand, name: "godmodplayer", help_text: "UI_ServerOptionDesc_GodModPlayer", required_capability: Some("ToggleGodModEveryone"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::GodModePlayerCommand,
+        name: "godmodplayer",
+        help_text: "UI_ServerOptionDesc_GodModPlayer",
+        required_capability: Some("ToggleGodModEveryone"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.GrantAdminCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::GrantAdminCommand, name: "grantadmin", help_text: "", required_capability: Some("ChangeAccessLevel"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::GrantAdminCommand,
+        name: "grantadmin",
+        help_text: "",
+        required_capability: Some("ChangeAccessLevel"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.GunShotCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::GunShotCommand, name: "gunshot", help_text: "UI_ServerOptionDesc_Gunshot", required_capability: Some("MakeEventsAlarmGunshot"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::GunShotCommand,
+        name: "gunshot",
+        help_text: "UI_ServerOptionDesc_Gunshot",
+        required_capability: Some("MakeEventsAlarmGunshot"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.HelpCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::HelpCommand, name: "help", help_text: "UI_ServerOptionDesc_Help", required_capability: Some("LoginOnServer"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::HelpCommand,
+        name: "help",
+        help_text: "UI_ServerOptionDesc_Help",
+        required_capability: Some("LoginOnServer"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.InvisibleCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::InvisibleCommand, name: "invisible", help_text: "UI_ServerOptionDesc_Invisible", required_capability: Some("ToggleInvisibleHimself"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::InvisibleCommand,
+        name: "invisible",
+        help_text: "UI_ServerOptionDesc_Invisible",
+        required_capability: Some("ToggleInvisibleHimself"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.InvisiblePlayerCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::InvisiblePlayerCommand, name: "invisibleplayer", help_text: "UI_ServerOptionDesc_InvisiblePlayer", required_capability: Some("ToggleInvisibleEveryone"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::InvisiblePlayerCommand,
+        name: "invisibleplayer",
+        help_text: "UI_ServerOptionDesc_InvisiblePlayer",
+        required_capability: Some("ToggleInvisibleEveryone"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.KickUserCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::KickUserCommand, name: "kick", help_text: "UI_ServerOptionDesc_Kick", required_capability: Some("KickUser"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::KickUserCommand,
+        name: "kick",
+        help_text: "UI_ServerOptionDesc_Kick",
+        required_capability: Some("KickUser"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.KickUserFromSafehouseCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::KickUserFromSafehouseCommand, name: "kickfromsafehouse", help_text: "UI_ServerOptionDesc_KickFromSafehouse", required_capability: Some("CanSetupSafehouses"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::KickUserFromSafehouseCommand,
+        name: "kickfromsafehouse",
+        help_text: "UI_ServerOptionDesc_KickFromSafehouse",
+        required_capability: Some("CanSetupSafehouses"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.LightningCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::LightningCommand, name: "lightning", help_text: "UI_ServerOptionDesc_Lightning", required_capability: Some("MakeEventsAlarmGunshot"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::LightningCommand,
+        name: "lightning",
+        help_text: "UI_ServerOptionDesc_Lightning",
+        required_capability: Some("MakeEventsAlarmGunshot"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ListCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ListCommand, name: "list", help_text: "UI_ServerOptionDesc_List", required_capability: Some("LoginOnServer"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ListCommand,
+        name: "list",
+        help_text: "UI_ServerOptionDesc_List",
+        required_capability: Some("LoginOnServer"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.LogCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::LogCommand, name: "log", help_text: "UI_ServerOptionDesc_SetLogLevel", required_capability: Some("DebugConsole"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::LogCommand,
+        name: "log",
+        help_text: "UI_ServerOptionDesc_SetLogLevel",
+        required_capability: Some("DebugConsole"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.NoClipCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::NoClipCommand, name: "noclip", help_text: "UI_ServerOptionDesc_NoClip", required_capability: Some("ToggleNoclipHimself"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::NoClipCommand,
+        name: "noclip",
+        help_text: "UI_ServerOptionDesc_NoClip",
+        required_capability: Some("ToggleNoclipHimself"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.PlayersCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::PlayersCommand, name: "players", help_text: "UI_ServerOptionDesc_Players", required_capability: Some("SeePlayersConnected"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::PlayersCommand,
+        name: "players",
+        help_text: "UI_ServerOptionDesc_Players",
+        required_capability: Some("SeePlayersConnected"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.QuitCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::QuitCommand, name: "quit", help_text: "UI_ServerOptionDesc_Quit", required_capability: Some("QuitWorld"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::QuitCommand,
+        name: "quit",
+        help_text: "UI_ServerOptionDesc_Quit",
+        required_capability: Some("QuitWorld"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ReleaseSafehouseCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ReleaseSafehouseCommand, name: "releasesafehouse", help_text: "UI_ServerOptionDesc_ReleaseSafeHouse", required_capability: Some("CanSetupSafehouses"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ReleaseSafehouseCommand,
+        name: "releasesafehouse",
+        help_text: "UI_ServerOptionDesc_ReleaseSafeHouse",
+        required_capability: Some("CanSetupSafehouses"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ReloadAllLuaCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ReloadAllLuaCommand, name: "reloadalllua", help_text: "UI_ServerOptionDesc_ReloadLua", required_capability: Some("ReloadLuaFiles"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ReloadAllLuaCommand,
+        name: "reloadalllua",
+        help_text: "UI_ServerOptionDesc_ReloadLua",
+        required_capability: Some("ReloadLuaFiles"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ReloadLuaCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ReloadLuaCommand, name: "reloadlua", help_text: "UI_ServerOptionDesc_ReloadLua", required_capability: Some("ReloadLuaFiles"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ReloadLuaCommand,
+        name: "reloadlua",
+        help_text: "UI_ServerOptionDesc_ReloadLua",
+        required_capability: Some("ReloadLuaFiles"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ReloadOptionsCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ReloadOptionsCommand, name: "reloadoptions", help_text: "UI_ServerOptionDesc_ReloadOptions", required_capability: Some("ChangeAndReloadServerOptions"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ReloadOptionsCommand,
+        name: "reloadoptions",
+        help_text: "UI_ServerOptionDesc_ReloadOptions",
+        required_capability: Some("ChangeAndReloadServerOptions"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.RemoveAdminCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::RemoveAdminCommand, name: "removeadmin", help_text: "", required_capability: Some("ChangeAccessLevel"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::RemoveAdminCommand,
+        name: "removeadmin",
+        help_text: "",
+        required_capability: Some("ChangeAccessLevel"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.RemoveCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::RemoveCommand, name: "remove", help_text: "UI_ServerOptionDesc_Remove", required_capability: Some("AnimalCheats"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::RemoveCommand,
+        name: "remove",
+        help_text: "UI_ServerOptionDesc_Remove",
+        required_capability: Some("AnimalCheats"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.RemoveItemCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::RemoveItemCommand, name: "removeitem", help_text: "UI_ServerOptionDesc_RemoveItem", required_capability: Some("EditItem"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::RemoveItemCommand,
+        name: "removeitem",
+        help_text: "UI_ServerOptionDesc_RemoveItem",
+        required_capability: Some("EditItem"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.RemoveMapSymbolsForUserCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::RemoveMapSymbolsForUserCommand, name: "removemapsymbolsforuser", help_text: "UI_ServerOptionDesc_RemoveMapSymbolsForUser", required_capability: Some("EditMapSymbols"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::RemoveMapSymbolsForUserCommand,
+        name: "removemapsymbolsforuser",
+        help_text: "UI_ServerOptionDesc_RemoveMapSymbolsForUser",
+        required_capability: Some("EditMapSymbols"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.RemoveSteamIDCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::RemoveSteamIDCommand, name: "removesteamid", help_text: "UI_ServerOptionDesc_RemoveSteamID", required_capability: Some("ModifyNetworkUsers"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::RemoveSteamIDCommand,
+        name: "removesteamid",
+        help_text: "UI_ServerOptionDesc_RemoveSteamID",
+        required_capability: Some("ModifyNetworkUsers"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.RemoveUserFromWhiteList.Command
-    ServerCommandSpec { kind: ServerCommandKind::RemoveUserFromWhiteList, name: "removeuserfromwhitelist", help_text: "UI_ServerOptionDesc_RemoveWhitelist", required_capability: Some("ManipulateWhitelist"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::RemoveUserFromWhiteList,
+        name: "removeuserfromwhitelist",
+        help_text: "UI_ServerOptionDesc_RemoveWhitelist",
+        required_capability: Some("ManipulateWhitelist"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.RemoveZombiesCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::RemoveZombiesCommand, name: "removezombies", help_text: "UI_ServerOptionDesc_RemoveZombies", required_capability: Some("ManipulateZombie"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::RemoveZombiesCommand,
+        name: "removezombies",
+        help_text: "UI_ServerOptionDesc_RemoveZombies",
+        required_capability: Some("ManipulateZombie"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.SaveCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::SaveCommand, name: "save", help_text: "UI_ServerOptionDesc_Save", required_capability: Some("SaveWorld"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::SaveCommand,
+        name: "save",
+        help_text: "UI_ServerOptionDesc_Save",
+        required_capability: Some("SaveWorld"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ServerMessageCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ServerMessageCommand, name: "servermsg", help_text: "UI_ServerOptionDesc_ServerMsg", required_capability: Some("DisplayServerMessage"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ServerMessageCommand,
+        name: "servermsg",
+        help_text: "UI_ServerOptionDesc_ServerMsg",
+        required_capability: Some("DisplayServerMessage"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.SetAccessLevelCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::SetAccessLevelCommand, name: "setaccesslevel", help_text: "UI_ServerOptionDesc_SetAccessLevel", required_capability: Some("ChangeAccessLevel"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::SetAccessLevelCommand,
+        name: "setaccesslevel",
+        help_text: "UI_ServerOptionDesc_SetAccessLevel",
+        required_capability: Some("ChangeAccessLevel"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.SetPasswordCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::SetPasswordCommand, name: "setpassword", help_text: "UI_ServerOptionDesc_SetPassword", required_capability: Some("ModifyNetworkUsers"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::SetPasswordCommand,
+        name: "setpassword",
+        help_text: "UI_ServerOptionDesc_SetPassword",
+        required_capability: Some("ModifyNetworkUsers"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.SetTimeSpeedCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::SetTimeSpeedCommand, name: "setTimeSpeed", help_text: "UI_ServerOptionDesc_SetTimeSpeed", required_capability: Some("ConnectWithDebug"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::SetTimeSpeedCommand,
+        name: "setTimeSpeed",
+        help_text: "UI_ServerOptionDesc_SetTimeSpeed",
+        required_capability: Some("ConnectWithDebug"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ShowOptionsCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ShowOptionsCommand, name: "showoptions", help_text: "UI_ServerOptionDesc_ShowOptions", required_capability: Some("SeePublicServerOptions"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ShowOptionsCommand,
+        name: "showoptions",
+        help_text: "UI_ServerOptionDesc_ShowOptions",
+        required_capability: Some("SeePublicServerOptions"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.StartRainCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::StartRainCommand, name: "startrain", help_text: "UI_ServerOptionDesc_StartRain", required_capability: Some("StartStopRain"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::StartRainCommand,
+        name: "startrain",
+        help_text: "UI_ServerOptionDesc_StartRain",
+        required_capability: Some("StartStopRain"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.StartStormCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::StartStormCommand, name: "startstorm", help_text: "UI_ServerOptionDesc_StartStorm", required_capability: Some("StartStopRain"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::StartStormCommand,
+        name: "startstorm",
+        help_text: "UI_ServerOptionDesc_StartStorm",
+        required_capability: Some("StartStopRain"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.StatisticsCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::StatisticsCommand, name: "stats", help_text: "UI_ServerOptionDesc_Statistics", required_capability: Some("GetStatistic"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::StatisticsCommand,
+        name: "stats",
+        help_text: "UI_ServerOptionDesc_Statistics",
+        required_capability: Some("GetStatistic"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.StopRainCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::StopRainCommand, name: "stoprain", help_text: "UI_ServerOptionDesc_StopRain", required_capability: Some("StartStopRain"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::StopRainCommand,
+        name: "stoprain",
+        help_text: "UI_ServerOptionDesc_StopRain",
+        required_capability: Some("StartStopRain"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.StopWeatherCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::StopWeatherCommand, name: "stopweather", help_text: "UI_ServerOptionDesc_StopWeather", required_capability: Some("StartStopRain"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::StopWeatherCommand,
+        name: "stopweather",
+        help_text: "UI_ServerOptionDesc_StopWeather",
+        required_capability: Some("StartStopRain"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.TeleportCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::TeleportCommand, name: "teleport", help_text: "UI_ServerOptionDesc_Teleport", required_capability: Some("TeleportToPlayer"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::TeleportCommand,
+        name: "teleport",
+        help_text: "UI_ServerOptionDesc_Teleport",
+        required_capability: Some("TeleportToPlayer"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.TeleportPlayerCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::TeleportPlayerCommand, name: "teleportplayer", help_text: "UI_ServerOptionDesc_TeleportPlayer", required_capability: Some("TeleportPlayerToAnotherPlayer"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::TeleportPlayerCommand,
+        name: "teleportplayer",
+        help_text: "UI_ServerOptionDesc_TeleportPlayer",
+        required_capability: Some("TeleportPlayerToAnotherPlayer"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.TeleportToCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::TeleportToCommand, name: "teleportto", help_text: "UI_ServerOptionDesc_TeleportTo", required_capability: Some("TeleportToCoordinates"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::TeleportToCommand,
+        name: "teleportto",
+        help_text: "UI_ServerOptionDesc_TeleportTo",
+        required_capability: Some("TeleportToCoordinates"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.ThunderCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::ThunderCommand, name: "thunder", help_text: "UI_ServerOptionDesc_Thunder", required_capability: Some("StartStopRain"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::ThunderCommand,
+        name: "thunder",
+        help_text: "UI_ServerOptionDesc_Thunder",
+        required_capability: Some("StartStopRain"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.UnbanIPCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::UnbanIPCommand, name: "unbanip", help_text: "UI_ServerOptionDesc_UnBanIp", required_capability: Some("BanUnbanUser"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::UnbanIPCommand,
+        name: "unbanip",
+        help_text: "UI_ServerOptionDesc_UnBanIp",
+        required_capability: Some("BanUnbanUser"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.UnbanSteamIDCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::UnbanSteamIDCommand, name: "unbanid", help_text: "UI_ServerOptionDesc_UnBanSteamId", required_capability: Some("BanUnbanUser"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::UnbanSteamIDCommand,
+        name: "unbanid",
+        help_text: "UI_ServerOptionDesc_UnBanSteamId",
+        required_capability: Some("BanUnbanUser"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.UnbanUserCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::UnbanUserCommand, name: "unbanuser", help_text: "UI_ServerOptionDesc_UnBanUser", required_capability: Some("BanUnbanUser"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::UnbanUserCommand,
+        name: "unbanuser",
+        help_text: "UI_ServerOptionDesc_UnBanUser",
+        required_capability: Some("BanUnbanUser"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.VoiceBanCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::VoiceBanCommand, name: "voiceban", help_text: "UI_ServerOptionDesc_VoiceBan", required_capability: Some("BanUnbanUser"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::VoiceBanCommand,
+        name: "voiceban",
+        help_text: "UI_ServerOptionDesc_VoiceBan",
+        required_capability: Some("BanUnbanUser"),
+        disabled: false,
+    },
     // zombie.commands.serverCommands.WorldGeneratorCommand.Command
-    ServerCommandSpec { kind: ServerCommandKind::WorldGeneratorCommand, name: "worldgen", help_text: "UI_ServerOptionDesc_Worldgen", required_capability: Some("SaveWorld"), disabled: false },
+    ServerCommandSpec {
+        kind: ServerCommandKind::WorldGeneratorCommand,
+        name: "worldgen",
+        help_text: "UI_ServerOptionDesc_Worldgen",
+        required_capability: Some("SaveWorld"),
+        disabled: false,
+    },
 ];
 
 /// Look up a server command by its `@CommandName` (case-insensitive).
 pub fn find_server_command(name: &str) -> Option<&'static ServerCommandSpec> {
     let needle = name.trim().trim_start_matches('/');
-    SERVER_COMMANDS.iter().find(|c| c.name.eq_ignore_ascii_case(needle))
+    SERVER_COMMANDS
+        .iter()
+        .find(|c| c.name.eq_ignore_ascii_case(needle))
 }
 
 /// Non-command annotation/support classes in `zombie.commands`.

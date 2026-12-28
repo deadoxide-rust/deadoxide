@@ -1,5 +1,5 @@
-//! zombie.ui.UITransition: a fade's progress. Its clock is the static `currentTimeMS`/`elapsedTimeMS` pair that
-//! `UpdateAll` (once a frame, from the wall clock) advances; no frame runs headless, so both stay 0 here.
+//! zombie.ui.UITransition: a fade's progress. Its clock is the static `currentTimeMS`/`elapsedTimeMS` pair
+//! (`TransitionClock`) that `UpdateAll` advances once a frame from System.currentTimeMillis (UIManager.render).
 #[derive(Clone, Debug, PartialEq)]
 pub struct UITransition {
     pub duration: f32,
@@ -10,9 +10,20 @@ pub struct UITransition {
     pub update_time_ms: i64,
 }
 
-/// UITransition.currentTimeMS and elapsedTimeMS before the first UpdateAll.
-const CURRENT_TIME_MS: i64 = 0;
-const ELAPSED_TIME_MS: i64 = 0;
+/// UITransition's statics `currentTimeMS` and `elapsedTimeMS` (0 before the first UpdateAll).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TransitionClock {
+    pub current_time_ms: i64,
+    pub elapsed_time_ms: i64,
+}
+
+impl TransitionClock {
+    /// zombie.ui.UITransition.UpdateAll, `now_ms` being System.currentTimeMillis()
+    pub fn update_all(&mut self, now_ms: i64) {
+        self.elapsed_time_ms = now_ms - self.current_time_ms;
+        self.current_time_ms = now_ms;
+    }
+}
 
 impl Default for UITransition {
     fn default() -> Self {
@@ -41,17 +52,17 @@ impl UITransition {
         self.fade_out = fade_out;
     }
 
-    /// zombie.ui.UITransition.update (with the clock statics before UpdateAll).
-    pub fn update(&mut self) {
+    /// zombie.ui.UITransition.update
+    pub fn update(&mut self, clock: TransitionClock) {
         if !self.ignore_update_time && self.update_time_ms != 0 {
             let ms_duration = self.duration as i64;
-            if self.update_time_ms + ms_duration < CURRENT_TIME_MS {
+            if self.update_time_ms + ms_duration < clock.current_time_ms {
                 self.elapsed = self.duration;
             }
         }
-        self.update_time_ms = CURRENT_TIME_MS;
+        self.update_time_ms = clock.current_time_ms;
         self.frac = self.elapsed / self.duration;
-        self.elapsed = (self.elapsed + ELAPSED_TIME_MS as f32).min(self.duration);
+        self.elapsed = (self.elapsed + clock.elapsed_time_ms as f32).min(self.duration);
     }
 
     /// zombie.ui.UITransition.fraction

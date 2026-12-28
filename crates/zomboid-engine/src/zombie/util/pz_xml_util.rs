@@ -115,7 +115,8 @@ pub fn parse_xml_str(text: &str) -> Result<XmlElement, String> {
 /// `x_include` / `x_extends` handling.
 pub fn parse_document(text: &str) -> Result<XmlElement, String> {
     let opt = roxmltree::ParsingOptions {
-        allow_dtd: true,
+        // PZXmlUtil.newDocumentBuilder disallows DOCTYPE declarations in 42.23.
+        allow_dtd: false,
         ..roxmltree::ParsingOptions::default()
     };
     let doc = roxmltree::Document::parse_with_options(text, opt)

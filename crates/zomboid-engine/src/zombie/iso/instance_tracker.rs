@@ -1,7 +1,8 @@
 //! zombie.iso.InstanceTracker: counters by group and key (item spawns, container rolls, stats) that a save keeps in
 //! `iTrack.bin` and that saving exports to `ItemTracker.log`.
-use crate::java::{is_whitespace, string_compare_to};
-use crate::java_nio::{read_string, ByteBuffer};
+use crate::gnu::trove::TStringIntHashMap;
+use crate::java::{hash_map_order, is_whitespace, string_compare_to};
+use crate::java_nio::{read_string, write_string, ByteBuffer, ByteBufferWriter};
 
 /// zombie.iso.InstanceTracker.DEFAULT
 pub const DEFAULT: &str = "";
@@ -165,6 +166,31 @@ impl InstanceTracker {
             }
         }
         Ok(())
+    }
+}
+
+impl InstanceTracker {
+    /// zombie.iso.InstanceTracker.save: the bytes of `iTrack.bin`, the groups in their HashMap's order and the counters
+    /// in Trove's.
+    pub fn save(&self) -> Vec<u8> {
+        let mut w = ByteBufferWriter::new();
+        w.put_int(253);
+        w.put_int(self.instance_groups.len() as i32);
+        let groups: Vec<&str> = self.instance_groups.iter().map(|g| g.0.as_str()).collect();
+        for i in hash_map_order(&groups) {
+            let (group, logs) = &self.instance_groups[i];
+            write_string(&mut w, Some(group));
+            w.put_int(logs.len() as i32);
+            let mut order = TStringIntHashMap::default();
+            for (key, count) in logs {
+                order.put(key.clone(), *count);
+            }
+            for (key, count) in order.iter() {
+                write_string(&mut w, Some(&key));
+                w.put_int(*count);
+            }
+        }
+        w.bytes().to_vec()
     }
 }
 

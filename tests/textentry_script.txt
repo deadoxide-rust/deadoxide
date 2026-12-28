@@ -1,0 +1,99 @@
+# UITextBox2 typed in: the keys, the mouse, the cursor, the selection and the clipboard (UiScriptProbe's format)
+lua LOG = '' function note(s) LOG = LOG .. s .. ';' end
+lua A = ISTextEntryBox:new('start', 100, 40, 120, 24) A:initialise() A:instantiate() A:addToUIManager()
+lua B = ISTextEntryBox:new('', 300, 40, 200, 90) B:initialise() B:instantiate() B:setMultipleLine(true) B:setMaxLines(4) B:addToUIManager()
+lua C = ISTextEntryBox:new('', 100, 160, 120, 24) C:initialise() C:instantiate() C:setClearButton(true) C:setPlaceholderText('type') C:addToUIManager()
+lua for n, b in pairs({ A = A, B = B, C = C }) do b.onCommandEntered = function() note(n .. ' enter') end b.onLostFocus = function() note(n .. ' lost') end b.onTextChange = function() note(n .. ' change') end b.onOtherKey = function(_, k) note(n .. ' key ' .. tostring(k)) end b.onPressUp = function() note(n .. ' up') end b.onPressDown = function() note(n .. ' down') end end
+lua function state() local s = '' for _, b in ipairs({ A, B, C }) do s = s .. '[' .. b:getInternalText() .. '|' .. b:getText() .. '|' .. tostring(b:getCursorPos()) .. '|' .. tostring(b:isFocused()) .. ']' end local l = LOG LOG = '' return s .. l end
+frame 5 5 0 0 1 =q
+lua return state()
+# the first box is clicked near its end, and typed in
+frame 128 52 1 0 1
+frame 128 52 0 0 1 =abc
+lua return state()
+frame 128 52 0 0 1 +14 -14 +199 -199 =X
+lua return state(), isKeyDown(14)
+frame 128 52 0 0 1 +211 -211 +205 -205 +205 -205 =_
+lua return state()
+# the arrows select while shift is down
+frame 128 52 0 0 0 +42
+frame 128 52 0 0 1 +203 *203 *203
+frame 128 52 0 0 1 +207 -207
+frame 128 52 0 0 1 -42 -203
+lua return state()
+frame 128 52 0 0 0 +29
+frame 128 52 0 0 1 +30 -30
+frame 128 52 0 0 0 +46 -46 +207 -207 +47 -47
+lua return state(), Clipboard.getClipboard()
+frame 128 52 0 0 0 +30 -30 +45 -45
+frame 128 52 0 0 1 -29
+lua return state(), Clipboard.getClipboard()
+# wider than the box: it scrolls with the cursor
+frame 128 52 0 0 1 =The_quick_brown_fox
+frame 128 52 0 0 1 =jumps_over_the_lazy_dog
+frame 128 52 0 0 1 +199 -199
+frame 128 52 0 0 1 +205 -205 +205 -205 +205 -205
+frame 128 52 0 0 1 +207 -207
+frame 128 52 0 0 1 +14 *14 *14 *14 *14 *14 *14 *14 -14
+lua return state()
+# a click inside the scrolled text, a drag, and the drag's end outside
+frame 160 52 1 0 1
+frame 190 52 1 0 1
+frame 260 80 1 0 1
+frame 90 30 1 0 1
+frame 90 30 0 0 1
+lua return state()
+frame 160 52 0 0 1 +28 -28 +1 -1 +15 -15
+lua return state()
+# the second box: more lines
+frame 340 60 1 0 1
+frame 340 60 0 0 1 =one_line +28 -28 =two +28 -28 =three_is_a_long_line
+lua return state()
+frame 340 60 0 0 1 =_that_wraps_over
+frame 340 60 0 0 1 +200 -200
+frame 340 60 0 0 1 +200 -200 +200 -200 =Z
+lua return state()
+frame 340 60 0 0 1 +208 -208 +199 -199 +14 -14
+lua return state()
+frame 310 50 1 0 1
+frame 360 95 1 0 1
+frame 360 95 0 0 1
+lua return state()
+frame 360 95 0 0 1 +28 -28
+lua return state()
+frame 360 95 0 0 1 +28 -28 +28 -28 +28 -28
+lua return state()
+# the third box: only numbers, only text, a limit, the clear button
+lua C:setOnlyNumbers(true)
+frame 110 170 1 0 1
+frame 110 170 0 0 1 =a1-2.x3
+lua C:setOnlyNumbers(false) C.javaObject:setOnlyText(true) return state()
+frame 110 170 0 0 1 =b4c5_d
+lua C.javaObject:setOnlyText(false) C:setMaxTextLength(12) return state()
+frame 110 170 0 0 1 =0123456789
+lua return state()
+frame 213 172 0 0 1
+frame 213 172 1 0 1
+frame 213 172 0 0 1
+lua return state()
+lua C:setMasked(true)
+frame 213 172 0 0 1 =secret
+lua return state()
+frame 213 172 0 0 1 +205 -205 +203 -203 +203 -203 =?
+lua return state()
+# not editable: no keyboard; and nobody has it after a click elsewhere
+lua A:setEditable(false)
+frame 128 52 1 0 1
+frame 128 52 0 0 1 =no
+lua return state()
+frame 700 300 1 0 1
+frame 700 300 0 0 1 =no
+lua return state(), isKeyDown(14)
+# the cursor blinks
+lua A:setEditable(true) A:focus() A:ignoreFirstInput()
+frame 700 300 0 0 1 =x
+frame 700 300 0 0 1 =y
+lua return state()
+lua A:unfocus() return state()
+frame 700 300 0 0 1 =x
+lua return state()

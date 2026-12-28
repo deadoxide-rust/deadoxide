@@ -173,8 +173,8 @@ pub struct Zone {
     pub has_properties: bool,
 }
 
-/// Parse an `objects.lua`; returns every zone in file order.
-pub fn parse_objects(src: &[u8]) -> Result<Vec<Zone>, String> {
+/// Every entry of an `objects.lua`'s `objects` table, as the whole value tree, in file order.
+pub fn parse_objects_values(src: &[u8]) -> Result<Vec<Val>, String> {
     let mut p = P { b: src, i: 0 };
     p.ws();
     if p.ident() != "objects" {
@@ -185,6 +185,40 @@ pub fn parse_objects(src: &[u8]) -> Result<Vec<Zone>, String> {
     let Val::Table(arr, _) = p.value()? else {
         return Err("objects is not a table".into());
     };
+    Ok(arr)
+}
+
+/// A value as text with every table's entries sorted by key (array items keyed by their 1-based position, number keys
+/// as Rust prints the f64, nil entries left out as Lua leaves them out): the form `real_muldraugh_matches_real_lua`
+/// compares with the real Lua's evaluation of the same file.
+pub fn canonical(v: &Val) -> String {
+    match v {
+        Val::Nil => "nil".into(),
+        Val::Bool(b) => b.to_string(),
+        Val::Num(n) => n.to_string(),
+        Val::Str(s) => format!("{s:?}"),
+        Val::Table(arr, map) => {
+            let mut e: Vec<(String, String)> = arr
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| **v != Val::Nil)
+                .map(|(i, v)| (((i + 1) as f64).to_string(), canonical(v)))
+                .collect();
+            e.extend(
+                map.iter()
+                    .filter(|(_, v)| **v != Val::Nil)
+                    .map(|(k, v)| (k.clone(), canonical(v))),
+            );
+            e.sort();
+            let body: Vec<String> = e.into_iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("{{{}}}", body.join(","))
+        }
+    }
+}
+
+/// Parse an `objects.lua`; returns every zone in file order.
+pub fn parse_objects(src: &[u8]) -> Result<Vec<Zone>, String> {
+    let arr = parse_objects_values(src)?;
     let mut out = Vec::with_capacity(arr.len());
     for v in &arr {
         let pts = match v.get("points") {
@@ -233,16 +267,26 @@ pub struct WorldGenZoneSpec {
 pub fn parse_worldgen_zones(src: &[u8]) -> Result<Vec<WorldGenZoneSpec>, String> {
     let mut p = P { b: src, i: 0 };
     p.ws();
-    if p.ident() != "objects" { return Err("file does not start with `objects =`".into()); }
+    if p.ident() != "objects" {
+        return Err("file does not start with `objects =`".into());
+    }
     p.ws();
-    if p.b.get(p.i) != Some(&b'=') { return Err("missing objects assignment".into()); }
+    if p.b.get(p.i) != Some(&b'=') {
+        return Err("missing objects assignment".into());
+    }
     p.i += 1;
-    let Val::Table(arr, _) = p.value()? else { return Err("objects is not a table".into()); };
+    let Val::Table(arr, _) = p.value()? else {
+        return Err("objects is not a table".into());
+    };
     let mut out = Vec::new();
     for v in arr {
-        if v.str("type") != Some("WorldGen") { continue; }
+        if v.str("type") != Some("WorldGen") {
+            continue;
+        }
         let number = |k: &str| -> Result<i32, String> {
-            let n = v.num(k).ok_or_else(|| format!("WorldGen zone missing {k}"))?;
+            let n = v
+                .num(k)
+                .ok_or_else(|| format!("WorldGen zone missing {k}"))?;
             if !n.is_finite() || n.fract() != 0.0 || n < i32::MIN as f64 || n > i32::MAX as f64 {
                 return Err(format!("WorldGen zone invalid {k}: {n}"));
             }
@@ -253,17 +297,28 @@ pub fn parse_worldgen_zones(src: &[u8]) -> Result<Vec<WorldGenZoneSpec>, String>
             return Err(format!("WorldGen unsupported geometry {geometry}"));
         }
         let points = match v.get("points") {
-            Some(Val::Table(a, _)) => a.iter().map(|x| {
-                let Val::Num(n) = x else { return Err("WorldGen point not numeric".to_string()); };
-                if !n.is_finite() || n.fract() != 0.0 || *n < i32::MIN as f64 || *n > i32::MAX as f64 {
-                    return Err("WorldGen point outside i32".to_string());
-                }
-                Ok(*n as i32)
-            }).collect::<Result<Vec<_>, _>>()?,
+            Some(Val::Table(a, _)) => a
+                .iter()
+                .map(|x| {
+                    let Val::Num(n) = x else {
+                        return Err("WorldGen point not numeric".to_string());
+                    };
+                    if !n.is_finite()
+                        || n.fract() != 0.0
+                        || *n < i32::MIN as f64
+                        || *n > i32::MAX as f64
+                    {
+                        return Err("WorldGen point outside i32".to_string());
+                    }
+                    Ok(*n as i32)
+                })
+                .collect::<Result<Vec<_>, _>>()?,
             Some(_) => return Err("WorldGen points is not a list".into()),
             None => Vec::new(),
         };
-        if points.len() % 2 != 0 { return Err("WorldGen point pair truncated".into()); }
+        if points.len() % 2 != 0 {
+            return Err("WorldGen point pair truncated".into());
+        }
         let rocks = match v.get("properties").and_then(|p| p.get("Rocks")) {
             Some(Val::Bool(r)) => Some(*r),
             Some(_) => return Err("WorldGen Rocks is not boolean".into()),
@@ -272,32 +327,64 @@ pub fn parse_worldgen_zones(src: &[u8]) -> Result<Vec<WorldGenZoneSpec>, String>
         // IsoMetaGrid.registerGeometryZone forwards a geometry's point list and the
         // properties.LineWidth value, not the rectangle's `width` field.
         let line_width = match v.get("properties").and_then(|p| p.num("LineWidth")) {
-            Some(n) if n.is_finite() && n.fract() == 0.0 && n >= 0.0 && n <= 255.0 => n as i32,
+            Some(n) if n.is_finite() && n.fract() == 0.0 && (0.0..=255.0).contains(&n) => n as i32,
             Some(_) => return Err("WorldGen LineWidth must be an integer 0..255".into()),
             None => 0,
         };
         let z = number("z")?;
         let (x, y, w, h) = if geometry.is_empty() {
-            (number("x")?, number("y")?, number("width")?, number("height")?)
+            (
+                number("x")?,
+                number("y")?,
+                number("width")?,
+                number("height")?,
+            )
         } else {
-            if points.len() < 2 { return Err("WorldGen geometry has no points".into()); }
-            let (min_x,max_x) = points.iter().step_by(2)
-                .fold((i32::MAX,i32::MIN), |(lo,hi),x| (lo.min(*x),hi.max(*x)));
-            let (min_y,max_y) = points.iter().skip(1).step_by(2)
-                .fold((i32::MAX,i32::MIN), |(lo,hi),y| (lo.min(*y),hi.max(*y)));
+            if points.len() < 2 {
+                return Err("WorldGen geometry has no points".into());
+            }
+            let (min_x, max_x) = points
+                .iter()
+                .step_by(2)
+                .fold((i32::MAX, i32::MIN), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+            let (min_y, max_y) = points
+                .iter()
+                .skip(1)
+                .step_by(2)
+                .fold((i32::MAX, i32::MIN), |(lo, hi), y| (lo.min(*y), hi.max(*y)));
             // Polygon/polylines are registered with their geometry bounds in the
             // meta grid; an expanded bounding rectangle is safe for shape contains.
-            let pad = if geometry == "polyline" { (line_width + 1) / 2 } else { 0 };
+            let pad = if geometry == "polyline" {
+                (line_width + 1) / 2
+            } else {
+                0
+            };
             let x = min_x.saturating_sub(pad);
             let y = min_y.saturating_sub(pad);
-            let w = max_x.saturating_add(pad).saturating_sub(x).saturating_add(1);
-            let h = max_y.saturating_add(pad).saturating_sub(y).saturating_add(1);
-            (x,y,w,h)
+            let w = max_x
+                .saturating_add(pad)
+                .saturating_sub(x)
+                .saturating_add(1);
+            let h = max_y
+                .saturating_add(pad)
+                .saturating_sub(y)
+                .saturating_add(1);
+            (x, y, w, h)
         };
-        if w < 0 || h < 0 { return Err("WorldGen zone has negative dimensions".into()); }
+        if w < 0 || h < 0 {
+            return Err("WorldGen zone has negative dimensions".into());
+        }
         out.push(WorldGenZoneSpec {
             name: v.str("name").unwrap_or("").to_string(),
-            x, y, z, w, h, geometry, points, polyline_width: line_width, rocks,
+            x,
+            y,
+            z,
+            w,
+            h,
+            geometry,
+            points,
+            polyline_width: line_width,
+            rocks,
         });
     }
     Ok(out)
@@ -317,7 +404,10 @@ mod tests {
         assert_eq!(parsed[0].rocks, Some(false));
         assert_eq!(parsed[0].x, -16);
         assert_eq!(parsed[1].rocks, None);
-        assert!(parse_worldgen_zones(br#"objects={{type="WorldGen",x=0,y=0,z=0,width=8,height=8,properties={Rocks=5}}}"#).is_err());
+        assert!(parse_worldgen_zones(
+            br#"objects={{type="WorldGen",x=0,y=0,z=0,width=8,height=8,properties={Rocks=5}}}"#
+        )
+        .is_err());
     }
     #[test]
     fn parses_rect_polygon_and_properties() {
@@ -339,8 +429,8 @@ mod tests {
         let p = std::path::Path::new("../../../media/maps/Muldraugh, KY/objects.lua");
         let Ok(b) = std::fs::read(p) else { return };
         let z = parse_objects(&b).unwrap();
-        // 37,389 zone rows counted with `grep -c '^  {'` and by the real Lua (#objects, see docs/COMPATIBILITY.md)
-        assert_eq!(z.len(), 37389);
+        // 42.23: #objects measured by zomboid-lua/tests/objects_lua.rs.
+        assert_eq!(z.len(), 37_316);
         let bad: Vec<_> = z
             .iter()
             .filter(|z| z.kind == "Mannequin" && !z.has_properties)

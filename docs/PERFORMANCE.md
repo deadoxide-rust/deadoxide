@@ -3,6 +3,212 @@
 The desktop renderer still draws original sprites and depth maps. It does
 not replace them with approximate meshes or reduce the simulation tick rate.
 
+This file is the port's performance record: the plan and status first (what is being done, what comes later), then the
+older measurement rounds. Same rule as the rest of the repo: no claim without a measurement you ran, and the real game
+is the specification. A change that only moves *when* or *where* work runs (a thread, a cache) must leave the oracle
+cases byte-identical; a change that alters what a frame shows (a held re-bake, a budget) is an opt-in switch whose
+"off" is the original behaviour, and says so here.
+
+Ideas credited to **PZ_Optimization** come from github.com/xD3I/PZ_Optimization (class overrides for the Java game, by
+xD3I). That repository has no licence: only the ideas are used, never its code or text. Its numbers are for the Java
+game on 42.22 and do not transfer; every number in this file is the port's own.
+
+## Plan and status
+
+### Window baseline (2026-12-13, Windows 11, RX 9070 XT, 165 Hz Fifo, release, `32_45 --no-zombies`, 1500 frames, standing)
+
+```sh
+zomboid-client .. 32_45 --no-zombies --profile --profile-frames 1500 --profile-output fp.csv --memory-profile-output mem.csv
+```
+
+(Run a copy of the exe from a temp folder when other sessions build in the same `target/`: a running exe cannot be
+overwritten on Windows and their build fails.)
+
+| Configuration | mean fps | p50 | p95 | max |
+|---|---|---|---|---|
+| default | 81 | 6.3 ms | 28.3 ms | 79 ms |
+| `--no-light` | 96 | 7.4 ms | 26.7 ms | 59 ms |
+| `ZOMBOID_NO_CUTAWAY=1` | 84 | 6.3 ms | 28.5 ms | 85 ms |
+| `--no-light` + `ZOMBOID_NO_CUTAWAY=1` | **165** (vsync) | 6.1 ms | 6.5 ms | 9 ms |
+
+- The cost is CPU in the `draw` phase (GPU wait 0): ordinary frames ~6 ms, one frame in 3-4 at 25-30 ms.
+- Cause: `CutawayView::update` (`crates/zomboid-scene/src/cutaway_view.rs`) runs on the render thread every frame: the
+  whole-window vision pass (`LightingState::update`) whenever `vis_key` changes (exact bits of the look vector, cone and
+  perception distance), then the colour pass and `check_lights` (a HashMap of every square of the window), then the
+  re-render of every chunk whose light changed, all in that frame. The original runs this in `zombie.iso.LightingThread`
+  (its own thread, `Thread.sleep(13L)` between passes) and the render never waits for it.
+- Memory: steady after load, no leak over 75 s of walking: ~2.2 GB working set, 3.7 GB private. Accounted by the
+  client: GPU pages 785 MB (budget 1.5 GB), decoded texture pages 256 MB (budget full), atlas 73 MB, FBOs 103 MB, the
+  4065 lot headers 56 MB, depth caches ~67 MB. Not accounted: Lua states, animation clips, WorldGen, the population
+  grid, the world held twice (streamer worker + scene mirror).
+
+### In progress: lighting and cutaway off the render thread (branch `feat/perf-lighting-load`)
+
+| Step | Origin | Kind | Status |
+|---|---|---|---|
+| Vision + colour lighting pass on a worker; the frame uses the last finished pass | the original's `LightingThread` | parity: same results, the original's timing | **done** (window only; `--no-lighting-thread` keeps it inline) |
+| Lighting-only chunk re-renders spread over frames (a budget per frame) | PZ_Optimization `lightingRebakeBudget` | opt-in (old light for a few frames) | planned |
+| View-cone polygon (`VisibilityPolygon2`) on the worker | PZ_Optimization `visPolyAsync` | parity | planned |
+| Buildings-in-front scan every N frames while square and facing are unchanged; wall visits within a radius | PZ_Optimization `gridStackInterval`, `cutawayRadius` | opt-in | planned |
+
+The lighting thread (`CutawayView::set_lighting_thread`, called by the window with `PerformanceSettings.lightingFps` =
+15): the main thread hands it a job (a new window's fed squares, the player, the sky and the `checkLights` lights) at
+most every 1000/15 ms and only when an input changed; the thread runs the vision pass, the seen-square diff, the colour
+pass and the changed-chunk diff of the light map, and publishes a `VisSnapshot` (the flag bytes the cutaway reads) and
+the light map. The frame never waits, except for the very first pass of a session, so the first frame is lit as
+before. `--shot`, `pz-dump` and the tests do not call it and stay on the inline path, byte for byte.
+
+Measured (same build, same setup as the baseline above, 1500 frames standing):
+
+| Mode | mean fps | p50 | p95 | p99 | max | `CutawayView::update` mean / p95 / max |
+|---|---|---|---|---|---|---|
+| inline (`--no-lighting-thread`) | 104 | — | 22.1 ms | — | 78 ms | 5.81 / 17.4 / 26.8 ms (colour pass 4.5 ms mean, vision 0.4 ms) |
+| lighting thread | **164** (vsync) | 6.06 ms | 8.46 ms | 8.98 ms | 19.9 ms | 1.18 / 2.94 / 6.5 ms |
+
+- The colour pass was the cost, not the vision pass. What is left on the render thread is feeding a job
+  (`check_lights` over the window, up to 4.5 ms when it runs) and the cutaway walk (~0.9 ms).
+- The chunk re-render after a light change (`refresh_cutaway`) measured ~0 ms standing (max 2 ms), so the re-bake budget
+  stays planned until a measurement (walking, a lamp toggled, lightning) shows it matters.
+- Image check: frames 300-302 at 1280x720, thread vs inline, differ in ~1,700 pixels (0.19%): the player sprite and
+  single pixels along the view-cone edge. Two inline runs differ in ~850-1,400 pixels in the same places (the cone and
+  the animation already depend on the frame clock), so the thread adds about one 15 Hz step of cone lag, the
+  original's own behaviour. No cell lit differently was found.
+
+### In progress: load time (click to first world frame ~11 s, docs/PORT.md "Start-of-world timing")
+
+| Step | Origin | Kind | Status |
+|---|---|---|---|
+| Cache of the parsed `.X` clip names and durations: a memo for the process plus a file on disk | PZ_Optimization `animClipCache` | parity (keyed by path, size, mtime; `animclips` oracle OK) | **done**, small gain (below) |
+| Texture pack page index | PZ_Optimization `packIndex` | parity | measure first |
+| Lua chunks compiled once, in parallel, cached by name + contents | PZ_Optimization `luaPrecompile` | parity | measure first |
+| Script comment stripping in one pass (the original is quadratic) | PZ_Optimization `scriptParserFast` | parity, script oracle | measure first |
+| Chunk square recalculation in parallel, published in queue order | PZ_Optimization `parallel`/`workers` | parity, chunk oracles | measure first |
+
+The clip cache (`animation_clips.rs`): before, the 2,209 `.X` files of `Human` (508 MB) were parsed for their clip names
+and durations by every `AnimationClips::load` of a start (player, zombie renderer, menu avatar), and the take-once
+preparse made the later loads parse again. Now one memo serves the whole process and `x_animations.v1.bin` (320 KB;
+`%LOCALAPPDATA%\zomboid-rs` on Windows, `$XDG_CACHE_HOME/zomboid-rs` on Linux, `ZOMBOID_RS_CACHE` overrides it, empty
+turns it off) serves the next start. Any file whose size or mtime changed is parsed again; a damaged cache file is
+ignored. Measured (window, `32_45 --no-zombies --start-phases`): `PlayerLocomotionAssets::load` 1.90 s -> 1.65 s; launch to
+first world frame 16.0-17.4 s off vs 15.4-15.8 s warm (2 runs each, noisy). The rest of that phase is the on-demand
+keyframe parse (`with_keyframes`), not cached yet: the next candidate here, measured first.
+
+### The original's loaded circle, and the port beside it (2026-12-23)
+
+*Resposta curta (pt-BR):* o círculo de chunks em volta do jogador **não é só textura nem só zumbi: é o mundo vivo**.
+O jogo carrega do disco todos os quadrados e objetos dessa área, liga colisão, caminhos, luz e física, e atualiza cada
+chunk a cada quadro. As **texturas** de chunk são feitas só para o que está **na tela**. Os **zumbis** só existem de
+verdade dentro da área; fora dela viram registros leves de uma simulação nativa separada.
+
+Read from the decompiled Java of 42.23; nothing in this list was timed in the original.
+
+- **Size**: `IsoChunkMap.CalcChunkWidth` = `(int) (13 * max(w / 1920, h / 1080, at most 1) * 1.5)`, made odd, at most 19:
+  19x19 chunks from 1920x1080 up, 13x13 at 1280x720.
+- **Loading**: the `World Streamer` thread reads the chunk (`WorldStreamer.threadLoop`, `DoChunk`, `IsoChunk.LoadChunk`); the
+  main thread takes `1 + queue * 3 / gridWidth` of them a frame (`IsoChunkMap.updateInternal`) and finishes them
+  (`IsoChunk.doLoadGridsquare`: objects, erosion, the Lua `LoadGridsquare`, collision, population, paths, room lights).
+- **Every frame**: every chunk of the grid is updated; the light covers the whole grid (`LightingThread`, `lightingFps`
+  15, native `LightingJNI`).
+- **Textures**: `FBORenderCell.checkNewlyOnScreenChunks` makes a colour + depth texture per chunk and pair of levels only for
+  chunks on the screen, draws it again when dirty, and `FBORenderLevels.freeFBOsForLevel` lets it go.
+- **Zombies**: real inside the grid; outside, virtual records of `ZombiePopulationManager`, updated on
+  `MapCollisionData.MCDThread` (10 times a second). What the native library computes for them is **UNKNOWN**.
+- **UI**: with `UIManager.useUiFbo` (option `uiRenderOffscreen`, on by default) `Core.StartFrameUI` draws the UI at most
+  `uiRenderFPS` (60) times a second and shows the last picture between.
+
+**The port's area is the original's since 2026-12-26** (`calc_chunk_width`; `--stream-radius` changes it; the light and cutaway window has the
+same size). Runs without the menu keep 9x9. The rows below are older: 9x9 unless they say otherwise. The present numbers and the original's:
+`COMPATIBILITY.md`, "The original's 19x19 map in less memory".
+
+### CPU, RAM, VRAM and load round (2026-12-23, branch `feat/perf`)
+
+Conditions: Ryzen 7 5700X, RX 9070 XT, 16 GB, Windows 11; `tools/perf_run.py` over a copy of the save
+`Apocalypse/2026-12-23_16-33-06` (indoors, **no zombies**: a continued save has no population yet), 60 fps cap, sound muted,
+the Survival Guide and the character window open as the save starts them; 10 s standing, 30 s walking, 8 s with the inventory.
+"Work" is the CPU time of a frame without the wait for the cap. "Private" counts the video card's memory mapped into the
+process; the RAM really held is the working set (WS).
+
+```sh
+python tools/perf_run.py --exe <zomboid-client.exe> --save <save folder> --name <run> --size 1280x720 --fps 60 [-- client args]
+```
+
+| Run | first world frame | standing: work mean / p95 / p99 / max | walking: work mean / p95 / p99 / max | CPU cores standing / walking | WS standing / walking | VRAM walking | GPU |
+|---|---|---|---|---|---|---|---|
+| 1280x720 before | 24.8 s | 11.84 / 13.1 / 14.5 / 1244 ms | 9.98 / 16.4 / 22.4 / 26.7 ms | 0.81 / 1.10 | 1735 / 1803 MiB | 1614 MiB | 1.7 % |
+| 1280x720 before, nothing beside it | 22.0 s | 7.49 / 10.6 / 12.6 / 13.6 ms | 8.93 / 14.7 / 19.4 / 27.7 ms | 0.78 / 0.99 | 1734 / 1800 MiB | 1592 MiB | 1.8 % |
+| 1280x720 after | 17.4 s | 6.16 / 10.0 / 12.2 / 13.4 ms | 6.92 / 13.5 / 18.3 / 26.7 ms | 0.70 / 0.90 | 1417 / 1465 MiB | 1636 MiB | 1.6 % |
+| 2560x1440 before | 30.9 s | 13.45 / 14.9 / 18.2 / 1138 ms | 10.07 / 15.5 / 19.9 / 28.5 ms | 1.03 / 1.06 | 1776 / 1836 MiB | 2195 MiB | 3.8 % |
+| 2560x1440 before, second run | 23.2 s | 8.36 / 11.3 / 13.5 / 14.9 ms | 10.92 / 18.4 / 23.8 / 44.7 ms | 0.76 / 1.12 | 1771 / 1848 MiB | 2121 MiB | 3.7 % |
+| 2560x1440 after | 18.3 s | 6.55 / 9.8 / 11.9 / 14.6 ms | 8.41 / 15.0 / 21.0 / 29.2 ms | 0.70 / 0.98 | 1457 / 1522 MiB | 2133 MiB | 3.7 % |
+| 2560x1440 after, second run | 19.4 s | 5.82 / 8.5 / 11.0 / 138 ms | 6.70 / 13.2 / 16.9 / 24.6 ms | 0.63 / 0.88 | 1453 / 1532 MiB | 2129 MiB | 3.5 % |
+| 1280x720 after, the original's 13x13 (`--stream-radius 6`) | 18.9 s | 5.85 / 8.5 / 9.8 / 11.9 ms | 8.29 / 15.6 / 21.4 / 31.6 ms | 0.62 / 1.09 | 1470 / 1550 MiB | 1774 MiB | 1.6 % |
+| 2560x1440 after, the original's 19x19 (`--stream-radius 9`) | 20.6 s | 5.98 / 8.6 / 10.7 / 11.2 ms | 8.30 / 16.1 / 22.0 / 61.9 ms | 0.64 / 1.00 | 1601 / 1700 MiB | 2369 MiB | 3.6 % |
+
+- Other sessions' `rustc`/`java` ran beside every run except the marked one, so load times and worst frames are noisy; WS is not. The
+  1.1-1.2 s standing maximum of "before" is the frame after the click; it falls in the phase or just before it.
+- The "second run" pair asked for an uncapped rate and still ran at 60 fps: the uncapped rate is **not measured**.
+- One 2560x1440 "after" run is left out: `draw` went from 1.7 to 8.5 ms within 0.6 s in the middle of the walk and stayed there
+  (GPU 19 %, VRAM +0.5 GB). It did not come back in the three other 2560x1440 "after" runs. Likely the mouse wheel zoomed the window out (it covers the
+  screen); the zoom was not recorded, so the cause is not proven.
+- The original was **not** measured again; its one earlier figure is 5127 MiB WS (2026-12-21), with ZGC and zombies.
+
+What was changed; the loaded area, the simulation rate and what is drawn are the same:
+
+| Cost found by the profiler | Change | Effect |
+|---|---|---|
+| The game's three copies of the map's cells (`IsoMetaGrid`: 4065 cells, a 16 KB chunk table each) | shared, copied only when one is written (`Arc::make_mut`) | WS about -200 MB |
+| A second Lua inventory made for the old `I` window in a menu session, which never shows it | not made there | about 2.1 s of load, with its RAM |
+| The character figure read back from the GPU and sent again each time it moved: the CPU waited for the GPU | the picture stays on the GPU | the wait is gone; figure identical at the same animation time |
+| First frame after the click: the game folder listed again, scripts and animations read again by each user | `init_again`, `AnimationClips::shared_with_keyframes`, one table of model scripts | 1229 -> 135 ms |
+| Source pages decoded on one thread, one page sent per loading-screen frame | four threads; as many as fit in 8 ms while loading (one per frame in the game, as before) | 2.1 -> 1.0 s |
+| Buildings in front of the player searched again every frame | kept per square, as `IsoGridOcclusionData` does | walking and standing work |
+| UI drawn above `uiRenderFPS` | the original's limit ported (`Core.StartFrameUI`) | only above 60 fps |
+| One GPU draw per UI sprite | neighbours with the same state are one draw | UI draw time |
+
+Checks: oracle cases `metagrid mapzone mapzones mapmeta zoneoutlines animalzones cellload worldinit cutaway cutawaymask ingame menudraw luavm
+luastring luacompile luagame msstartup mods animclips humanpose playermove clothingitems gos newgamesave` identical; `--shot` of two places
+(1920x1080 level 2, 1280x720) byte-identical before and after; the tests of the three crates pass, except `luagame` and `msstartup` in
+`oracle_hashes` in a worktree (their output holds the folder's path; the oracle itself is OK there).
+
+Not done, largest first: the source pages in VRAM (130-150 original pages, uncompressed, as the original with its default
+`textureCompression=false`; a compressed mode would change the picture, so opt-in); the menu's own start and `IsoWorld.init`
+(about half of the load); the chunk texture draw when chunks enter the screen (the worst walking frames).
+
+### Later (parts of the game the port has not ported yet)
+
+When each of these is ported, port it the original way first (oracle), then consider the idea:
+
+- **Puddles**: packed puddle vertices kept per chunk level, re-sent only on light change, chunk edge or re-bake
+  (PZ_Optimization `puddleCache`); early-depth puddle shaders without a `gl_FragDepth` write (`puddleEarlyZ`).
+- **Rain**: splash starts by geometric skipping instead of one RNG draw per idle square per frame (`rainSplashesFast`;
+  changes the RNG stream, opt-in only); rain particles packed once per screen cell (`rainTiles`).
+- **Lightning**: spread a strike's light-only re-bakes over frames; the original stalls 50-90 ms five times a strike.
+- **Heavy fog**: one pass into a quarter-size fog buffer instead of one screen rectangle per tile row per level (`fogPass`).
+- **Zombies**: bone math, action states, skinning palettes and draw preparation on worker threads (`frameThreads`,
+  `charDrawPrep`); simulation level of detail by distance (opt-in).
+- **Player line of sight**: an identity set beside the remembered-objects stack (`playerLosFast`).
+- **World sound / house alarms**: memoise the square walk quadratic in the radius (`worldSoundFast`).
+- **Ambient sound zones**: reuse the 80x80 zone scan while the listener's square is unchanged (`soundZoneCache`).
+- **Hot save**: the original serialises meta grid, time, world map and entities whenever the chunk save queue drains;
+  throttle it (`hotsaveIntervalSec`, opt-in: changes save timing).
+- **Chunk hand-off**: at most 1 + queue/8 new chunks a frame (`chunkHandoffDivisor`).
+- **Camera zoom**: keep chunk textures inside the widest zoom's rect, plan the bakes a zoom reveals over frames
+  (`zoomRetain`).
+- **Trees and translucent tiles baked into the chunk texture** (`treesInChunkTexture`): changes draw order, opt-in only.
+- **Memory**: lower the decoded-page and GPU-page budgets; drop the second copy of the world (streamer + mirror).
+
+### Known problems found while measuring
+
+- Fixed 2026-12-23: a fresh world without `--no-zombies` did not start on Windows. Zombies now run there. Standing in a West Point street,
+  `--no-vsync`, 1280x720, Radeon RX 9070 XT, a build without LTO, about 15-18 s of play each:
+
+  | | mean fps | frame p50 | p95 | p99 | max | simulation p99 |
+  |---|---|---|---|---|---|---|
+  | 53 zombies | 121 | 7.2 ms | 13.2 ms | 17.9 ms | 21.2 ms | 7.1 ms |
+  | `--no-zombies` | 195 | 5.0 ms | 6.7 ms | 8.0 ms | 10.4 ms | 0.4 ms |
+
+  The population's `java.exe` takes 240 MB of private memory, beside about 2.7 GB of the client.
+
 ## Run and diagnose
 
 ```sh
@@ -581,3 +787,19 @@ separate CSV paths for each option. Neither unbounded frame submission
 nor a wgpu timestamp for the main encoder proves visible-refresh FPS;
 long CPU blocking inside `get_current_texture` may be caused by
 driver/compositor scheduling rather than GPU shader work.
+
+### New chunks while walking (2026-12-22, Windows, release build)
+
+A chunk arriving no longer re-sends whole atlas pages, depth buffers or item scripts. Same save, same fixed walk
+(9 `ISWalkToTimedAction` legs, 38 chunk commits, one window, no other build running), one run of each build:
+
+| | commit 6d7fd3b | this change |
+|---|---|---|
+| frames shown over 30 ms apart | 22 of 2004 | 0 of 2000 |
+| frames shown over 40 ms apart | 17 | 0 |
+| longest gap | 50.5 ms | 29.3 ms |
+| CPU per frame p50 / p95 / p99 | 4.33 / 9.99 / 15.46 ms | 4.18 / 8.92 / 13.34 ms |
+
+`--stream-benchmark 720` (no window pacing), two runs each: frames over 8 ms 36/27 -> 4/7, p99 12.5/11.1 -> 7.0/7.3 ms.
+A second, unscripted walk of the new build still showed 3 gaps over 30 ms (longest 45.9 ms).
+UNKNOWN: the same walk in the original game; "faster than the original" is not measured.

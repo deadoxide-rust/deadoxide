@@ -5,7 +5,7 @@ use super::*;
 /// What a `HandWeapon` keeps that the rolls read: `containsClip` and `roundChambered`, and its `attachments` (part
 /// type and the part's `getWeightModifier()`, in the order the `HashMap` was filled: removals and puts move an
 /// entry to the end of its bucket).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WeaponState {
     pub contains_clip: bool,
     pub round_chambered: bool,
@@ -30,7 +30,7 @@ pub(crate) fn ammo_item_key(ammo_type: &str) -> Option<&'static str> {
     })
 }
 
-impl LootRoller<'_> {
+impl<R: JavaRandom> LootRoller<'_, R> {
     /// `InventoryItem.getContentsWeight` (base) as a lower and an upper bound: the ammunition the item holds
     /// (`scriptAmmo.getActualWeight() * getCurrentAmmoCount()`), else its fluid.
     fn base_contents_weight(&self, it: &LootItem) -> Result<(f32, f32), String> {
@@ -224,7 +224,7 @@ impl LootRoller<'_> {
     }
 }
 
-impl LootRoller<'_> {
+impl<R: JavaRandom> LootRoller<'_, R> {
     /// `HandWeapon.getActualWeight`: the script's weight plus the weight modifier of each attached part, summed in
     /// the iteration order of the `attachments` `HashMap<String, WeaponPart>`.
     pub(super) fn weapon_actual_weight(&self, it: &LootItem, script: &Item) -> f32 {

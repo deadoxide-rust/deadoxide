@@ -67,7 +67,10 @@ impl PrefabStructure {
     /// PrefabStructure.getTile: `tiles.get(index)`. The original's IndexOutOfBoundsException is the port's
     /// `None`.
     pub fn get_tile(&self, index: i32) -> Option<&str> {
-        usize::try_from(index).ok().and_then(|i| self.tiles.get(i)).map(String::as_str)
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.tiles.get(i))
+            .map(String::as_str)
     }
 
     /// The `tiles` field the probe reads through reflection (no getter in the original): its length.
@@ -81,12 +84,8 @@ impl PrefabStructure {
     }
 
     /// The `schematic` field the probe reads through reflection, in the java.util.HashMap iteration order.
-    pub fn schematic_iter(
-        &self,
-    ) -> impl Iterator<Item = (&str, &Vec<Vec<i32>>)> {
-        self.schematic
-            .iter()
-            .map(|(category, rows)| (category, rows))
+    pub fn schematic_iter(&self) -> impl Iterator<Item = (&str, &Vec<Vec<i32>>)> {
+        self.schematic.iter()
     }
 
     /// PrefabStructure.getZombies.

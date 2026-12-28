@@ -1,5 +1,7 @@
 //! zombie.WorldSoundManager: world sounds (gunshots, footsteps, shouts, hits, repeating alarms/radios),
 //! per-chunk sound indexing in single-player, hearing attenuation by distance and room boundaries, and sound life decay.
+//! NOT PORTED: `getSoundAnimal`, `getSoundAttractAnimal`, `render`, the network sends, and a zombie on a square with no
+//! chunk, which reads the global `soundList` in the original (here its chunk's list is empty).
 use std::collections::HashMap;
 
 use crate::zombie::core::math::pz_math;
@@ -82,6 +84,32 @@ impl WorldSound {
     }
 }
 
+/// What `addSound` starts outside the manager, in the original's order. The manager only reports it: the caller that
+/// owns the receiver carries it out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldSoundEffect {
+    /// zombie.WorldSoundManager.WorldSound.init: `LuaEventManager.triggerEvent("OnWorldSound", x, y, z, radius, volume, source)`
+    OnWorldSound {
+        x: i32,
+        y: i32,
+        z: i32,
+        radius: i32,
+        volume: i32,
+        source: SoundSource,
+    },
+    /// zombie.WorldSoundManager.WorldSound.init: `FishSchoolManager.addSoundNoise(x, y, radius / 6)`.
+    /// NOT PORTED: the receiver (`noiseFishPointDisabler` and the fish points it closes).
+    FishNoise { x: i32, y: i32, radius: i32 },
+    /// zombie.popman.ZombiePopulationManager.addWorldSound: `n_worldSound(x, y, radius, volume)`
+    /// (`native::population_bridge` is the receiver).
+    Population {
+        x: i32,
+        y: i32,
+        radius: i32,
+        volume: i32,
+    },
+}
+
 /// zombie.WorldSoundManager.ResultBiggestSound
 #[derive(Clone, Debug, Default)]
 pub struct ResultBiggestSound {
@@ -105,8 +133,10 @@ pub fn distance_manhatten_2d(x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
 /// zombie.WorldSoundManager
 #[derive(Clone, Debug, Default)]
 pub struct WorldSoundManager {
-    /// Arena of sounds (alive or released; active entries are referenced by `sound_list` and `chunk_sounds`).
+    /// Sounds by id (alive or released; active entries are referenced by `sound_list` and `chunk_sounds`).
     arena: Vec<WorldSound>,
+    /// `WorldSoundManager.freeSounds`: released ids, reused by the next `addSound`.
+    free_sounds: Vec<usize>,
     /// Indices into `arena` matching `WorldSoundManager.soundList` order.
     pub sound_list: Vec<usize>,
     /// Indices into `arena` matching each `IsoChunk.soundList` in single-player.
@@ -114,9 +144,10 @@ pub struct WorldSoundManager {
 }
 
 impl WorldSoundManager {
-    /// zombie.WorldSoundManager.KillCell
+    /// zombie.WorldSoundManager.KillCell (the chunks' own lists go with the cell)
     pub fn kill_cell(&mut self) {
         self.arena.clear();
+        self.free_sounds.clear();
         self.sound_list.clear();
         self.chunk_sounds.clear();
     }
@@ -136,7 +167,7 @@ impl WorldSoundManager {
         }
     }
 
-    /// zombie.WorldSoundManager.getHearingMultiplier(IsoZombie)
+    /// zombie.WorldSoundManager.getHearingMultiplier(IsoZombie). NOT PORTED: the null zombie (1.0).
     pub fn get_hearing_multiplier_zombie(
         zombie_hearing: i32,
         worn_items_hearing_mult: f32,
@@ -165,6 +196,7 @@ impl WorldSoundManager {
         lore_hearing: i32,
         has_chunk: impl Fn(i32, i32) -> bool,
         server: bool,
+        effect: &mut dyn FnMut(WorldSoundEffect),
     ) -> Option<usize> {
         if radius <= 0 {
             return None;
@@ -180,14 +212,36 @@ impl WorldSoundManager {
             stress_mod,
             flags,
         );
+        effect(WorldSoundEffect::OnWorldSound {
+            x,
+            y,
+            z,
+            radius,
+            volume,
+            source,
+        });
+        effect(WorldSoundEffect::FishNoise {
+            x,
+            y,
+            radius: radius / 6,
+        });
         s.repeating = repeating;
         if source == SoundSource::None {
             s.source_is_zombie = source_is_zombie;
         }
         let stress_humans = s.stress_humans;
         let stress_animals = s.stress_animals;
-        let id = self.arena.len();
-        self.arena.push(s);
+        let (source_is_zombie, stress_zombies) = (s.source_is_zombie, s.stress_zombies);
+        let id = match self.free_sounds.pop() {
+            Some(id) => {
+                self.arena[id] = s;
+                id
+            }
+            None => {
+                self.arena.push(s);
+                self.arena.len() - 1
+            }
+        };
         if !server {
             let mut hearing = lore_hearing;
             if hearing == 4 {
@@ -218,6 +272,20 @@ impl WorldSoundManager {
             }
         }
         self.sound_list.push(id);
+        // zombie.popman.ZombiePopulationManager.addWorldSound
+        if radius >= 50 && !source_is_zombie && stress_zombies {
+            let hearing = match lore_hearing {
+                4 | 5 => 2,
+                h => h,
+            };
+            let mult = Self::get_hearing_multiplier_int(hearing);
+            effect(WorldSoundEffect::Population {
+                x,
+                y,
+                radius: f64::from(radius as f32 * mult).ceil() as i32,
+                volume,
+            });
+        }
         Some(id)
     }
 
@@ -237,6 +305,7 @@ impl WorldSoundManager {
         repeating: bool,
         lore_hearing: i32,
         has_chunk: impl Fn(i32, i32) -> bool,
+        effect: &mut dyn FnMut(WorldSoundEffect),
     ) -> Option<usize> {
         let mut flags = 4i16;
         if stress_humans {
@@ -257,6 +326,7 @@ impl WorldSoundManager {
             lore_hearing,
             has_chunk,
             false,
+            effect,
         )
     }
 
@@ -455,6 +525,7 @@ impl WorldSoundManager {
                     }
                 }
             }
+            self.chunk_sounds.retain(|_, list| !list.is_empty());
         }
         let mut i = 0;
         while i < self.sound_list.len() {
@@ -464,7 +535,40 @@ impl WorldSoundManager {
                 i += 1;
             } else {
                 self.sound_list.remove(i);
+                self.free_sounds.push(id);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Released sounds are reused: sixteen updates of life each, so a sound per update never needs more than 18 slots.
+    #[test]
+    fn released_sounds_are_reused() {
+        let mut m = WorldSoundManager::default();
+        for i in 0..1000 {
+            let id = m.add_sound_simple(
+                SoundSource::Player,
+                i,
+                0,
+                0,
+                10,
+                10,
+                false,
+                0.0,
+                1.0,
+                false,
+                2,
+                |_, _| true,
+                &mut |_| {},
+            );
+            assert_eq!(id.and_then(|id| m.get(id)).map(|s| s.x), Some(i));
+            m.update(false);
+        }
+        assert!(m.arena.len() <= 18, "{}", m.arena.len());
+        assert!(m.chunk_sounds.values().all(|l| l.len() <= 18));
     }
 }

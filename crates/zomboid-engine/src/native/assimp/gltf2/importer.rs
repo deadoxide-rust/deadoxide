@@ -4,7 +4,12 @@
 //! of a primitive are renumbered by first use in its index buffer (`ImportMeshes` builds a per-primitive remapping table
 //! that `ExtractData` and the skin weights use), and the faces that point outside the vertex range are dropped.
 use super::asset::{self as g, num_components, Asset, Interpolation, Path, Primitive, R};
+// the STL of the platform's native library: libc++ for the Linux `libjassimp64.so`, MSVC's (linked statically) for
+// the Windows `jassimp64.dll`
+#[cfg(not(windows))]
 use super::libcxx_map::UintMap;
+#[cfg(windows)]
+use crate::native::assimp::msvc_map::UintMap;
 use crate::native::assimp::scene::{
     Animation, Bone, Mat3, Mat4, Material, MaterialProperty, Mesh, Node, NodeAnim, Quat, QuatKey,
     Scene, Vec3, VectorKey, VertexWeight, PRIMITIVE_LINE, PRIMITIVE_POINT, PRIMITIVE_TRIANGLE,
@@ -41,7 +46,9 @@ fn add(mat: &mut Material, key: &str, semantic: u32, index: u32, ptype: u32, dat
 /// The floats of a packed element array.
 fn floats(bytes: &[u8]) -> Vec<f32> {
     bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect()
 }
@@ -309,7 +316,9 @@ fn first(list: &[Option<usize>]) -> Option<usize> {
 
 fn vec3s(packed: &[u8]) -> Vec<Vec3> {
     floats(packed)
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|c| Vec3::new(c[0], c[1], c[2]))
         .collect()
 }
@@ -399,7 +408,7 @@ impl Importer<'_> {
                 if let Some(ta) = first(&attr.tangent) {
                     if asset.accessors[ta].count == position_count {
                         let t = floats(&asset.extract(ta, remap, 16)?);
-                        for (i, c) in t.chunks_exact(4).enumerate() {
+                        for (i, c) in t.as_chunks::<4>().0.iter().enumerate() {
                             let tan = Vec3::new(c[0], c[1], c[2]);
                             let n = aim.normals[i];
                             let w = c[3];
@@ -427,7 +436,9 @@ impl Importer<'_> {
             aim.colors[c] = match a.component_type {
                 5121 => asset
                     .extract(ca, remap, 4)?
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|v| {
                         [
                             f32::from(v[0]) / 255.0,
@@ -439,7 +450,9 @@ impl Importer<'_> {
                     .collect(),
                 5123 => asset
                     .extract(ca, remap, 8)?
-                    .chunks_exact(8)
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
                     .map(|v| {
                         let u =
                             |i: usize| f32::from(u16::from_le_bytes([v[i], v[i + 1]])) / 65535.0;
@@ -447,7 +460,9 @@ impl Importer<'_> {
                     })
                     .collect(),
                 5126 => floats(&asset.extract(ca, remap, 16)?)
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|v| [v[0], v[1], v[2], v[3]])
                     .collect(),
                 other => return unported(&format!("colour component type {other}")),
@@ -744,7 +759,8 @@ struct Samplers {
     weights: Option<usize>,
 }
 
-/// `GatherSamplers(glTF2::Animation&)`: the samplers by animated node, in the order of libc++'s `unordered_map`.
+/// `GatherSamplers(glTF2::Animation&)`: the samplers by animated node, in the order of the native library's
+/// `unordered_map` (libc++ on Linux, MSVC on Windows).
 fn gather_samplers(asset: &Asset, anim: &g::Animation) -> UintMap<Samplers> {
     let mut map: UintMap<Samplers> = UintMap::default();
     for ch in &anim.channels {
@@ -900,7 +916,7 @@ fn import_animations(asset: &Asset) -> R<Vec<Animation>> {
                 channels.push(create_node_anim(
                     asset,
                     anim,
-                    &asset.nodes[node as usize],
+                    &asset.nodes[*node as usize],
                     s,
                 )?);
             }

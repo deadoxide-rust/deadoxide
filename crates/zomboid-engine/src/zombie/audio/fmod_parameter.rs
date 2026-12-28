@@ -7,7 +7,7 @@
 //! (`SoundInstanceLimiter`, `SoundLimiterParams`), and ambient/tree/weapon sound
 //! trackers (`FMODAmbientWallLevelData`, `FMODAmbientWalls`,
 //! `LoopedRangedWeaponSounds`, `ObjectAmbientEmitters`, `TreeSoundManager`).
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Scope of an FMOD Studio parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -196,7 +196,14 @@ pub trait BaseSoundBank {
     /// zombie.audio.BaseSoundBank.addVoice
     fn add_voice(&mut self, alias: &str, sound: &str, priority: f32);
     /// zombie.audio.BaseSoundBank.addFootstep
-    fn add_footstep(&mut self, alias: &str, grass: &str, wood: &str, concrete: &str, upstairs: &str);
+    fn add_footstep(
+        &mut self,
+        alias: &str,
+        grass: &str,
+        wood: &str,
+        concrete: &str,
+        upstairs: &str,
+    );
 }
 
 /// zombie.audio.DummySoundBank
@@ -207,7 +214,15 @@ impl BaseSoundBank for DummySoundBank {
     /// zombie.audio.DummySoundBank.addVoice
     fn add_voice(&mut self, _alias: &str, _sound: &str, _priority: f32) {}
     /// zombie.audio.DummySoundBank.addFootstep
-    fn add_footstep(&mut self, _alias: &str, _grass: &str, _wood: &str, _concrete: &str, _upstairs: &str) {}
+    fn add_footstep(
+        &mut self,
+        _alias: &str,
+        _grass: &str,
+        _wood: &str,
+        _concrete: &str,
+        _upstairs: &str,
+    ) {
+    }
 }
 
 /// zombie.audio.BaseSoundEmitter
@@ -307,7 +322,13 @@ pub struct MusicIntensityEvents {
 
 impl MusicIntensityEvents {
     /// zombie.audio.MusicIntensityEvents.addEvent
-    pub fn add_event(&mut self, id: impl Into<String>, intensity: f32, duration_ms: i64, multiple: bool) {
+    pub fn add_event(
+        &mut self,
+        id: impl Into<String>,
+        intensity: f32,
+        duration_ms: i64,
+        multiple: bool,
+    ) {
         let id = id.into();
         if !multiple {
             if let Some(existing) = self.events.iter_mut().find(|e| e.id == id) {
@@ -317,7 +338,8 @@ impl MusicIntensityEvents {
                 return;
             }
         }
-        self.events.push(MusicIntensityEvent::new(id, intensity, duration_ms));
+        self.events
+            .push(MusicIntensityEvent::new(id, intensity, duration_ms));
     }
 
     /// zombie.audio.MusicIntensityEvents.getIntensity
@@ -331,7 +353,8 @@ impl MusicIntensityEvents {
         for e in &mut self.events {
             e.elapsed_time_ms += dt_ms;
         }
-        self.events.retain(|e| e.duration_ms <= 0 || e.elapsed_time_ms < e.duration_ms);
+        self.events
+            .retain(|e| e.duration_ms <= 0 || e.elapsed_time_ms < e.duration_ms);
     }
 
     /// zombie.audio.MusicIntensityEvents.clear
@@ -350,7 +373,10 @@ pub struct MusicThreatStatus {
 impl MusicThreatStatus {
     /// zombie.audio.MusicThreatStatus.MusicThreatStatus
     pub fn new(id: impl Into<String>, intensity: f32) -> Self {
-        Self { id: id.into(), intensity }
+        Self {
+            id: id.into(),
+            intensity,
+        }
     }
 
     /// zombie.audio.MusicThreatStatus.getId
@@ -400,33 +426,57 @@ impl MusicThreatStatuses {
     }
 }
 
-/// zombie.audio.SoundLimiterParams
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SoundLimiterParams {
-    pub max_instances: usize,
-    pub min_distance: f32,
+/// zombie.audio.SoundInstanceLimiter: of each group's sounds only the closest to the listener plays. `K` stands for
+/// the object's identity.
+#[derive(Clone, Debug)]
+pub struct SoundInstanceLimiter<K> {
+    groups: BTreeMap<String, Vec<(K, [f32; 3])>>,
 }
 
-/// zombie.audio.SoundInstanceLimiter
-#[derive(Clone, Debug, Default)]
-pub struct SoundInstanceLimiter {
-    active: HashMap<String, Vec<(f32, f32, f32)>>,
+impl<K> Default for SoundInstanceLimiter<K> {
+    fn default() -> Self {
+        Self {
+            groups: BTreeMap::new(),
+        }
+    }
 }
 
-impl SoundInstanceLimiter {
+impl<K: PartialEq> SoundInstanceLimiter<K> {
     /// zombie.audio.SoundInstanceLimiter.startFrame
     pub fn start_frame(&mut self) {
-        self.active.clear();
+        for group in self.groups.values_mut() {
+            group.clear();
+        }
+    }
+
+    /// zombie.audio.SoundInstanceLimiter.getActiveGroups, which also sorts each group. `distance_sq`:
+    /// FMODParameterUtils.getClosestListenerDistanceSquared
+    pub fn active_groups(&mut self, distance_sq: impl Fn([f32; 3]) -> f32) -> Vec<String> {
+        let mut active = Vec::new();
+        for (name, group) in &mut self.groups {
+            if !group.is_empty() {
+                group.sort_by(|a, b| distance_sq(a.1).total_cmp(&distance_sq(b.1)));
+                active.push(name.clone());
+            }
+        }
+        active
     }
 
     /// zombie.audio.SoundInstanceLimiter.register
-    pub fn register(&mut self, group: &str, pos: (f32, f32, f32), params: SoundLimiterParams) -> bool {
-        let list = self.active.entry(group.to_owned()).or_default();
-        if params.max_instances > 0 && list.len() >= params.max_instances {
-            return false;
+    pub fn register(&mut self, object: K, sound_name: &str, at: [f32; 3]) {
+        let group = self.groups.entry(sound_name.to_owned()).or_default();
+        match group.iter_mut().find(|i| i.0 == object) {
+            Some(i) => i.1 = at,
+            None => group.push((object, at)),
         }
-        list.push(pos);
-        true
+    }
+
+    /// zombie.audio.SoundInstanceLimiter.isClosest
+    pub fn is_closest(&self, object: &K, sound_name: &str) -> bool {
+        let group = self.groups.get(sound_name);
+        group
+            .and_then(|g| g.first())
+            .is_some_and(|i| i.0 == *object)
     }
 }
 
@@ -525,11 +575,19 @@ mod tests {
         assert_eq!(threats.get_intensity(), 65.0);
 
         let mut limiter = SoundInstanceLimiter::default();
-        let params = SoundLimiterParams { max_instances: 2, min_distance: 1.0 };
-        assert!(limiter.register("step", (0.0, 0.0, 0.0), params));
-        assert!(limiter.register("step", (1.0, 0.0, 0.0), params));
-        assert!(!limiter.register("step", (2.0, 0.0, 0.0), params));
+        let from_origin = |[x, _, _]: [f32; 3]| x * x;
+        limiter.register(1, "FryingFood", [5.0, 0.0, 0.0]);
+        limiter.register(2, "FryingFood", [2.0, 0.0, 0.0]);
+        limiter.register(3, "BoilingFood", [9.0, 0.0, 0.0]);
+        limiter.register(1, "FryingFood", [4.0, 0.0, 0.0]);
+        assert_eq!(
+            limiter.active_groups(from_origin),
+            ["BoilingFood", "FryingFood"]
+        );
+        assert!(limiter.is_closest(&2, "FryingFood") && !limiter.is_closest(&1, "FryingFood"));
+        assert!(limiter.is_closest(&3, "BoilingFood") && !limiter.is_closest(&3, "Other"));
         limiter.start_frame();
-        assert!(limiter.register("step", (2.0, 0.0, 0.0), params));
+        assert!(limiter.active_groups(from_origin).is_empty());
+        assert!(!limiter.is_closest(&2, "FryingFood"));
     }
 }

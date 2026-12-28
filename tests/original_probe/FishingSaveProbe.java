@@ -6,7 +6,7 @@ import zombie.iso.FishSchoolManager;
 public class FishingSaveProbe {
     public static void main(String[] args) throws Exception {
         Path root = Path.of("/tmp/pz-fishing-save-probe");
-        Core.gameMode = "Sandbox"; Core.gameSaveWorld = "oracle";
+        Core.getInstance().setGameMode("Sandbox"); Core.gameSaveWorld("oracle");
         ZomboidFileSystem.instance.setCacheDir(root.toString());
         Path dir = Path.of(ZomboidFileSystem.instance.getCurrentSaveDir());
         Files.createDirectories(dir);

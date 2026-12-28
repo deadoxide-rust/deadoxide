@@ -73,6 +73,7 @@ fn scissor(rect: Rect, width: u32, height: u32) -> Option<[u32; 4]> {
     (right > x && bottom > y).then(|| [x, y, right - x, bottom - y])
 }
 
+#[allow(clippy::too_many_arguments)] // the state is passed explicitly (no globals)
 fn quad(
     vertices: &mut Vec<Vertex>,
     batches: &mut Vec<Batch>,
@@ -135,18 +136,23 @@ fn load_image(root: &Path, key: &str) -> Result<(Vec<u8>, u32, u32), String> {
         if pack.is_empty() || page.is_empty() || pack.contains(['/', '\\']) || pack == ".." {
             return Err(format!("invalid UI pack path {key}"));
         }
-        let path = root.join("media/texturepacks").join(format!("{pack}.pack"));
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let pages = zomboid_content::pack::parse_pack(&bytes)
+        let path = zomboid_engine::zombie::modding::loaded_mods::path(
+            root,
+            &format!("media/texturepacks/{pack}.pack"),
+        );
+        let mut file = zomboid_content::pack::PackFile::open(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let pages = file
+            .pages()
             .map_err(|e| format!("{}: {e:?}", path.display()))?;
         let page = pages
             .iter()
             .find(|p| p.name == page)
             .ok_or_else(|| format!("missing UI texture page {key}"))?;
-        let png = bytes
-            .get(page.png.clone())
-            .ok_or_else(|| format!("invalid PNG range {key}"))?;
-        zomboid_content::atlas::decode_png(png).map_err(|e| format!("{key}: {e}"))
+        let png = file
+            .read(page.png.clone())
+            .map_err(|e| format!("{key}: {e:?}"))?;
+        zomboid_content::atlas::decode_png(&png).map_err(|e| format!("{key}: {e}"))
     } else {
         let path = root.join(key);
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -310,12 +316,21 @@ impl LuaUiRenderer {
 
     /// Run after the world draw, before present. Geometry and scissor use
     /// physical target pixels, so desktop pointer coordinates must match.
-    pub fn prewarm(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, commands: &[DrawCommand]) -> Result<(), String> {
+    pub fn prewarm(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        commands: &[DrawCommand],
+    ) -> Result<(), String> {
         for command in commands {
             match command {
-                DrawCommand::Texture { source, .. } => { self.image_size(device, queue, &source.path)?; }
+                DrawCommand::Texture { source, .. } => {
+                    self.image_size(device, queue, &source.path)?;
+                }
                 DrawCommand::Text { font, .. } => {
-                    for (_, path) in &font.borrow().page_textures { self.image_size(device, queue, path)?; }
+                    for (_, path) in &font.borrow().page_textures {
+                        self.image_size(device, queue, path)?;
+                    }
                 }
                 _ => {}
             }
@@ -411,7 +426,7 @@ impl LuaUiRenderer {
                             previous = None;
                             continue;
                         }
-                        let Some(glyph) = font.chars.get(unit as usize).and_then(Option::as_ref)
+                        let Some(glyph) = font.chars.get(unit as usize).and_then(Option::as_deref)
                         else {
                             continue;
                         };

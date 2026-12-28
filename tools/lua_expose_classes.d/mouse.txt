@@ -1,0 +1,7 @@
+# the mouse on the world (what is under the cursor) and the building window's logic
+zombie.iso.IsoObjectPicker
+zombie.entity.components.build.BuildLogic
+zombie.entity.components.spriteconfig.SpriteConfigManager
+zombie.entity.components.spriteconfig.SpriteConfigManager$ObjectInfo
+zombie.entity.components.spriteconfig.SpriteConfigManager$FaceInfo
+zombie.entity.components.spriteconfig.SpriteConfigManager$TileInfo

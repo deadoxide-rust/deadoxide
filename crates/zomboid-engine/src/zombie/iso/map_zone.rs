@@ -7,7 +7,7 @@ use super::iso_meta_cell::IsoMetaCell;
 use super::iso_meta_grid::{IsoMetaGrid, ZoneRef};
 use super::zones::zone::Zone;
 use crate::java;
-use crate::java_nio::{read_string, ByteBuffer};
+use crate::java_nio::{read_string, write_string, ByteBuffer, ByteBufferWriter};
 
 /// What `IsoMetaGrid.loadZone` reads besides the zones it registers.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,6 +20,19 @@ pub struct MapZone {
     pub spawned_zombie_zone: BTreeMap<String, Vec<Option<(i64, i64)>>>,
     /// What the original logs (`DebugLog.log`) while reading.
     pub log: Vec<String>,
+}
+
+/// java.util.UUID.randomUUID: from the system's randomness, as the original's; no seeded stream draws for it.
+pub fn random_uuid() -> (i64, i64) {
+    use std::hash::{BuildHasher, RandomState};
+    let (most, least) = (
+        RandomState::new().hash_one(0),
+        RandomState::new().hash_one(1),
+    );
+    (
+        (most & !0xf000 | 0x4000) as i64,
+        (least & !(3 << 62) | 1 << 63) as i64,
+    )
 }
 
 fn java_str(s: &Option<String>) -> &str {
@@ -43,8 +56,8 @@ impl IsoMetaGrid {
     pub fn register_zone(&mut self, zone: Zone, log: &mut Vec<String>) -> Option<ZoneRef> {
         if zone.x >= self.min_x * 256 - 100
             && zone.y >= self.min_y * 256 - 100
-            && zone.x + self.grid_x() <= (self.max_x + 1) * 256 + 100
-            && zone.y + self.grid_y() <= (self.max_y + 1) * 256 + 100
+            && zone.x.wrapping_add(self.grid_x()) <= (self.max_x + 1) * 256 + 100
+            && zone.y.wrapping_add(self.grid_y()) <= (self.max_y + 1) * 256 + 100
             && zone.z >= -32
             && zone.z <= 31
             && zone.w <= 1202
@@ -70,8 +83,8 @@ impl IsoMetaGrid {
     /// cell range is inclusive of `(x + w) / 256`), creating cells without a header where needed.
     pub fn add_zone(&mut self, mut zone: Zone) -> ZoneRef {
         let r = ZoneRef(self.zones.len() as u32);
-        for yy in zone.y / 256..=(zone.y + zone.h) / 256 {
-            for xx in zone.x / 256..=(zone.x + zone.w) / 256 {
+        for yy in zone.y / 256..=zone.y.wrapping_add(zone.h) / 256 {
+            for xx in zone.x / 256..=zone.x.wrapping_add(zone.w) / 256 {
                 if xx >= self.min_x && xx <= self.max_x && yy >= self.min_y && yy <= self.max_y {
                     self.add_zone_to_cell(xx, yy, r, &mut zone);
                 }
@@ -93,12 +106,74 @@ impl IsoMetaGrid {
         let Some(mut cell) = self.take_cell(cell_x, cell_y) else {
             return;
         };
-        cell.add_zone(r, zone, cell_x * 256, cell_y * 256, |cx, cy| {
-            priority.map_or(-1, |p| {
-                self.get_zombie_intensity_for_chunk(p, cell_x, cell_y, cx, cy)
-            })
-        });
+        std::sync::Arc::make_mut(&mut cell).add_zone(
+            r,
+            zone,
+            cell_x * 256,
+            cell_y * 256,
+            |cx, cy| {
+                priority.map_or(-1, |p| {
+                    self.get_zombie_intensity_for_chunk(p, cell_x, cell_y, cx, cy)
+                })
+            },
+        );
         self.put_cell(cell);
+    }
+
+    /// zombie.iso.IsoMetaGrid.saveZone: the bytes of `map_zone.bin`; `spawned` is IsoWorld.spawnedZombieZone. A zone
+    /// made in this session gets its random id here.
+    pub fn save_zone(
+        &mut self,
+        spawned: &BTreeMap<String, Vec<Option<(i64, i64)>>>,
+    ) -> Result<Vec<u8>, String> {
+        for zone in &mut self.zones {
+            zone.id.get_or_insert_with(random_uuid);
+        }
+        let mut w = ByteBufferWriter::new();
+        w.put_bytes(b"ZONE");
+        w.put_int(253);
+        // saveStringMap: a HashSet of the names, in its order
+        let mut seen = std::collections::HashSet::new();
+        let mut set: Vec<&Option<String>> = Vec::new();
+        for z in &self.zones {
+            for s in [&z.name, &z.original_name, &z.type_] {
+                if seen.insert(s) {
+                    set.push(s);
+                }
+            }
+        }
+        // null hashes to 0, as "" does
+        let keys: Vec<&str> = set.iter().map(|s| s.as_deref().unwrap_or("")).collect();
+        let order = java::hash_map_order(&keys);
+        if order.len() > 32767 {
+            return Err(
+                "java.lang.IllegalStateException: IsoMetaGrid.saveZone() string table is too large"
+                    .into(),
+            );
+        }
+        w.put_int(order.len() as i32);
+        let mut string_map = std::collections::HashMap::new();
+        for (n, &i) in order.iter().enumerate() {
+            write_string(&mut w, set[i].as_deref());
+            string_map.insert(set[i], n as i16);
+        }
+        w.put_int(self.zones.len() as i32);
+        for zone in &self.zones {
+            zone.save(&mut w, &|s| string_map[s]);
+        }
+        w.put_int(spawned.len() as i32);
+        let names: Vec<&str> = spawned.keys().map(String::as_str).collect();
+        for i in java::hash_map_order(&names) {
+            write_string(&mut w, Some(names[i]));
+            let ids = &spawned[names[i]];
+            w.put_int(ids.len() as i32);
+            for id in ids {
+                let (most, least) = id.unwrap_or_default();
+                w.put_long(most);
+                w.put_long(least);
+            }
+        }
+        Ok(w.bytes().to_vec())
     }
 
     /// zombie.iso.IsoMetaGrid.loadZone: the "ZONE" magic and world version (when `world_version` is -1), then every

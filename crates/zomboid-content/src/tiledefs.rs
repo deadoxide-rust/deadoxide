@@ -82,7 +82,7 @@ impl TileDefs {
             "jumbo_trees_big.tiles.txt",
         ] {
             parse_tiles_txt(
-                &std::fs::read_to_string(root.join("media").join(f))?,
+                &std::fs::read_to_string(root.join("media").join("tile_definitions").join(f))?,
                 &mut d,
             );
         }

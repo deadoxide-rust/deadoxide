@@ -31,11 +31,7 @@ impl TriangleSoup {
     /// FIRST element `==` the argument (Triangle2D has no equals override: reference identity), a no-op when
     /// no element matches.
     pub fn remove(&mut self, triangle: &Rc<Triangle2D>) {
-        if let Some(i) = self
-            .triangles
-            .iter()
-            .position(|t| Rc::ptr_eq(t, triangle))
-        {
+        if let Some(i) = self.triangles.iter().position(|t| Rc::ptr_eq(t, triangle)) {
             self.triangles.remove(i);
         }
     }
@@ -49,10 +45,7 @@ impl TriangleSoup {
     /// zombie.iso.worldgen.utils.triangulation.TriangleSoup.findContainingTriangle: the first triangle in
     /// list order that contains the point.
     pub fn find_containing_triangle(&self, point: &Vector2D) -> Option<Rc<Triangle2D>> {
-        self.triangles
-            .iter()
-            .find(|t| t.contains(point))
-            .cloned()
+        self.triangles.iter().find(|t| t.contains(point)).cloned()
     }
 
     /// zombie.iso.worldgen.utils.triangulation.TriangleSoup.findNeighbour: the first triangle that is a
@@ -72,7 +65,10 @@ impl TriangleSoup {
     /// zombie.iso.worldgen.utils.triangulation.TriangleSoup.findOneTriangleSharing: the first triangle that
     /// is a neighbour of the edge.
     pub fn find_one_triangle_sharing(&self, edge: &Edge2D) -> Option<Rc<Triangle2D>> {
-        self.triangles.iter().find(|t| t.is_neighbour(edge)).cloned()
+        self.triangles
+            .iter()
+            .find(|t| t.is_neighbour(edge))
+            .cloned()
     }
 
     /// zombie.iso.worldgen.utils.triangulation.TriangleSoup.findNearestEdge: each triangle's own

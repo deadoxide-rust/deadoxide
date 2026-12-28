@@ -1,9 +1,10 @@
 use super::iso_meta_grid::BuildingRef;
 use super::meta_object::MetaObject;
 use crate::java;
+use crate::zombie::core::math::pz_math;
 
 /// zombie.iso.RoomDef.RoomRect
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Default, Hash)]
 pub struct RoomRect {
     pub x: i32,
     pub y: i32,
@@ -19,10 +20,100 @@ impl RoomRect {
     pub fn get_y2(&self) -> i32 {
         self.y + self.h
     }
+
+    /// zombie.iso.RoomDef.RoomRect.getClosestPoint: the middle of the nearest square of the rect; the squared distance
+    pub fn get_closest_point(&self, x: f32, y: f32, closest: &mut (f32, f32)) -> f32 {
+        let distance_to_squared = |c: (f32, f32)| {
+            let (dx, dy) = (f64::from(c.0 - x), f64::from(c.1 - y));
+            (dx * dx + dy * dy) as f32
+        };
+        if self.w == 1 && self.h == 1 {
+            *closest = (self.x as f32 + 0.5, self.y as f32 + 0.5);
+            return distance_to_squared(*closest);
+        }
+        // contains(float, float)
+        if x >= self.x as f32
+            && y >= self.y as f32
+            && x < self.get_x2() as f32
+            && y < self.get_y2() as f32
+        {
+            *closest = (
+                pz_math::fastfloor(x) as f32 + 0.5,
+                pz_math::fastfloor(y) as f32 + 0.5,
+            );
+            return distance_to_squared(*closest);
+        }
+        let mut dist = f32::MAX;
+        let (x1, y1) = (self.x as f32 + 0.5, self.y as f32 + 0.5);
+        let (x2, y2) = (self.get_x2() as f32 - 0.5, self.get_y2() as f32 - 0.5);
+        if self.w > 1 {
+            dist = closest_point_on_edge((x1, y1), (x2, y1), (x, y), dist, closest);
+            dist = closest_point_on_edge((x2, y2), (x1, y2), (x, y), dist, closest);
+        }
+        if self.h > 1 {
+            dist = closest_point_on_edge((x2, y1), (x2, y2), (x, y), dist, closest);
+            dist = closest_point_on_edge((x1, y2), (x1, y1), (x, y), dist, closest);
+        }
+        dist
+    }
+}
+
+/// The loop of RoomDef.getClosestPoint and BuildingDef.getClosestPoint: the nearest of the parts, or the first that is
+/// as near as the inside of a square.
+pub(super) fn nearest<T>(
+    parts: &[T],
+    closest: &mut (f32, f32),
+    point: impl Fn(&T, &mut (f32, f32)) -> f32,
+) -> f32 {
+    let mut closest_dist = f32::MAX;
+    let mut closest2 = (0.0, 0.0);
+    for part in parts {
+        let dist = point(part, &mut closest2);
+        if dist < closest_dist {
+            closest_dist = dist;
+            *closest = closest2;
+        }
+        if dist <= 0.5 {
+            break;
+        }
+    }
+    closest_dist
+}
+
+/// zombie.iso.RoomDef.RoomRect.getClosestPointOnEdge
+fn closest_point_on_edge(
+    (x1, y1): (f32, f32),
+    (x2, y2): (f32, f32),
+    (x3, y3): (f32, f32),
+    closest_dist: f32,
+    out: &mut (f32, f32),
+) -> f32 {
+    let (dx, dy) = (f64::from(x2 - x1), f64::from(y2 - y1));
+    let u = f64::from((x3 - x1) * (x2 - x1) + (y3 - y1) * (y2 - y1)) / (dx * dx + dy * dy);
+    let mut xu = f64::from(x1) + u * dx;
+    let mut yu = f64::from(y1) + u * dy;
+    if u <= 0.0 {
+        (xu, yu) = (f64::from(x1), f64::from(y1));
+    } else if u >= 1.0 {
+        (xu, yu) = (f64::from(x2), f64::from(y2));
+    }
+    let (ex, ey) = (f64::from(x3) - xu, f64::from(y3) - yu);
+    let dist_sq = ex * ex + ey * ey;
+    if dist_sq < f64::from(closest_dist) {
+        if x1 == x2 {
+            yu = f64::from(yu as i32 as f32 + 0.5);
+        } else {
+            xu = f64::from(xu as i32 as f32 + 0.5);
+        }
+        *out = (xu as f32, yu as f32);
+        dist_sq as f32
+    } else {
+        closest_dist
+    }
 }
 
 /// zombie.iso.RoomDef: a room as the map files define it. `building` is a handle into `IsoMetaGrid::building_defs`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct RoomDef {
     pub explored: bool,
     pub done_spawn: bool,
@@ -128,6 +219,11 @@ impl RoomDef {
         self.rects.iter().any(|r| {
             x >= r.x as f32 && y >= r.y as f32 && x < r.get_x2() as f32 && y < r.get_y2() as f32
         })
+    }
+
+    /// zombie.iso.RoomDef.getClosestPoint
+    pub fn get_closest_point(&self, x: f32, y: f32, closest: &mut (f32, f32)) -> f32 {
+        nearest(&self.rects, closest, |r, c| r.get_closest_point(x, y, c))
     }
 
     /// zombie.iso.RoomDef.intersects

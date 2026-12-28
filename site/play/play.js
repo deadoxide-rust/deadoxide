@@ -27,9 +27,9 @@ async function start(entries) {
   status("Loading the engine");
   await init();
   const n = await mountFiles(entries, cx, cy);
-  if (!entries.some((e) => e.path === "media/newtiledefinitions.tiles")) {
+  if (!entries.some((e) => e.path === "media/tile_definitions/newtiledefinitions.tiles")) {
     $("pick").hidden = false;
-    return status(`That folder does not look like a Project Zomboid install (no media/newtiledefinitions.tiles among ${entries.length} files). Pick the folder that contains "media".`);
+    return status(`That folder does not look like a Project Zomboid install (no media/tile_definitions/newtiledefinitions.tiles among ${entries.length} files). Pick the folder that contains "media".`);
   }
   status(`Building cell ${cx}_${cy} from ${n} files (tile definitions, 4,065 cell headers, basements, objects, collision)`);
   await new Promise((r) => setTimeout(r, 30));

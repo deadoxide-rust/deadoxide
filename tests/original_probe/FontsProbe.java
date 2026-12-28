@@ -115,8 +115,15 @@ public class FontsProbe {
         return b.toString();
     }
 
+    // The probe's own view of a path with '/' (File.separatorChar is '\' on Windows; nothing changes on Linux). The port
+    // writes '/' in these path strings on every OS: a Windows difference in path TEXT, not in what the font files hold.
+    static String slash(String p) {
+        return p.replace(File.separatorChar, '/');
+    }
+
     static String rel(String abs) {
         if (abs == null) return "null";
+        abs = slash(abs);
         return abs.startsWith(base) ? "$/" + abs.substring(base.length()) : abs;
     }
 
@@ -202,7 +209,7 @@ public class FontsProbe {
         System.setOut(System.err);
         ZomboidFileSystem.instance.setCacheDir(a[0]);
         ZomboidFileSystem.instance.init();
-        base = ZomboidFileSystem.instance.base.canonicalFile.getPath() + "/";
+        base = slash(ZomboidFileSystem.instance.base.canonicalFile.getPath()) + "/";
         // Texture.getSharedTextureInternal asks the shared bucket last; its map records what was asked for.
         Field bt = zombie.core.bucket.Bucket.class.getDeclaredField("textures");
         bt.setAccessible(true);
@@ -211,10 +218,10 @@ public class FontsProbe {
         // Part A: every font file.
         ArrayList<String> files = new ArrayList<>();
         try (Stream<Path> w = Files.walk(Paths.get("media/fonts"))) {
-            w.filter(p -> p.toString().endsWith(".fnt") && Files.isRegularFile(p)).forEach(p -> files.add(p.toString()));
+            w.filter(p -> p.toString().endsWith(".fnt") && Files.isRegularFile(p)).forEach(p -> files.add(slash(p.toString())));
         }
         try (Stream<Path> w = Files.list(Paths.get("media"))) {
-            w.filter(p -> p.toString().endsWith(".fnt") && Files.isRegularFile(p)).forEach(p -> files.add(p.toString()));
+            w.filter(p -> p.toString().endsWith(".fnt") && Files.isRegularFile(p)).forEach(p -> files.add(slash(p.toString())));
         }
         files.sort(null);
         sb.append("FONTS ").append(files.size()).append('\n');
@@ -241,7 +248,7 @@ public class FontsProbe {
         TreeSet<String> names = new TreeSet<>();
         ArrayList<String> fontsFiles = new ArrayList<>();
         try (Stream<Path> w = Files.walk(Paths.get("media/fonts"))) {
-            w.filter(p -> p.getFileName().toString().matches("fonts.*\\.txt")).forEach(p -> fontsFiles.add(p.toString()));
+            w.filter(p -> p.getFileName().toString().matches("fonts.*\\.txt")).forEach(p -> fontsFiles.add(slash(p.toString())));
         }
         fontsFiles.sort(null);
         for (String ff : fontsFiles) {

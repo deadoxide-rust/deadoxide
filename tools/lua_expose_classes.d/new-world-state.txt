@@ -1,0 +1,7 @@
+# the world state Lua keeps or reads by name: OnInitGlobalModData (forageClient.lua, ProfessionVehicles.lua),
+# OnTemplateTextInit (TemplateReplacers.lua) and the annotated maps (ISWorldMap.lua)
+zombie.world.moddata.ModData
+zombie.text.templating.TemplateText
+zombie.core.stash.StashSystem
+zombie.core.stash.Stash
+zombie.core.stash.StashBuilding

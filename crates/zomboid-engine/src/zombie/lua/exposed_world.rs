@@ -1,6 +1,6 @@
 //! The exposed API the game's `media/lua/server` reaches while loading: the tile, container and fence registries
 //! (TileOverlays, ContainerOverlays, BentFences, BrokenFences), MapObjects, WorldGenUtils, ItemPickerJava.KeyNamer,
-//! RandomizedWorldBase's clutter lists (through getWorld()), LuaEventManager.AddEvent, SGlobalObjects and the
+//! RandomizedWorldBase's clutter lists (through getWorld()), LuaEventManager.AddEvent and the
 //! character state singletons. Same conventions as `exposed_methods`.
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -54,6 +54,11 @@ state_object!(
     WorldGenUtils,
     "zombie.iso.worldgen.WorldGenUtils"
 );
+state_object!(
+    WorldGenParamsObject,
+    crate::zombie::iso::worldgen::world_gen_params::WorldGenParams,
+    "zombie.iso.worldgen.WorldGenParams"
+);
 
 /// The singletons whose state the port keeps; `None` for the opaque ones.
 pub fn make_singleton(class: &str) -> Option<Object> {
@@ -63,11 +68,12 @@ pub fn make_singleton(class: &str) -> Option<Object> {
         "zombie.iso.BentFences" => ud(Rc::new(BentFencesObject::default())),
         "zombie.iso.BrokenFences" => ud(Rc::new(BrokenFencesObject::default())),
         "zombie.iso.worldgen.WorldGenUtils" => ud(Rc::new(WorldGenUtilsObject::default())),
+        "zombie.iso.worldgen.WorldGenParams" => ud(Rc::new(WorldGenParamsObject::default())),
         _ => return None,
     })
 }
 
-fn the(s: &Rc<JavaStatics>, class: &str) -> Object {
+pub(super) fn the(s: &Rc<JavaStatics>, class: &str) -> Object {
     singleton(s, class_named(class))
 }
 
@@ -110,14 +116,13 @@ fn closure_arg(cf: &FrameRef, i: i32) -> Result<Object, Fail> {
 
 /// The written ones of LuaManager.GlobalObject's global functions this module owns.
 pub fn global(name: &str) -> Option<Imp> {
-    if let Some(method) = super::ui_runtime::global_method(name) {
-        return Some(method);
-    }
     Some(match name {
         "getTileOverlays" => |s, _, cf, _| ret(cf, the(s, "zombie.iso.TileOverlays")),
         "getContainerOverlays" => |s, _, cf, _| ret(cf, the(s, "zombie.iso.ContainerOverlays")),
         "getTextManager" => |s, _, cf, _| ret(cf, the(s, "zombie.ui.TextManager")),
         "getWorld" => |s, _, cf, _| ret(cf, the(s, "zombie.iso.IsoWorld")),
+        // LuaManager.GlobalObject.getPuddlesManager: `IsoPuddles.getInstance()`
+        "getPuddlesManager" => |s, _, cf, _| ret(cf, the(s, "zombie.iso.IsoPuddles")),
         _ => return None,
     })
 }
@@ -140,8 +145,14 @@ pub fn static_method(class: &str, name: &str) -> Option<Imp> {
         ("zombie.ai.states.ClimbOverWallState", "instance") => {
             |s, _, cf, _| ret(cf, the(s, "zombie.ai.states.ClimbOverWallState"))
         }
-        ("zombie.ai.states.ClimbSheetRopeState", "instance") => {
-            |s, _, cf, _| ret(cf, the(s, "zombie.ai.states.ClimbSheetRopeState"))
+        ("zombie.ai.states.ForceOpenState", "instance") => {
+            |s, _, cf, _| ret(cf, the(s, "zombie.ai.states.ForceOpenState"))
+        }
+        ("zombie.ai.states.ClimbDownState", "instance") => {
+            |s, _, cf, _| ret(cf, the(s, "zombie.ai.states.ClimbDownState"))
+        }
+        ("zombie.ai.states.ClimbState", "instance") => {
+            |s, _, cf, _| ret(cf, the(s, "zombie.ai.states.ClimbState"))
         }
         ("zombie.ai.states.ClimbThroughWindowState", "instance") => {
             |s, _, cf, _| ret(cf, the(s, "zombie.ai.states.ClimbThroughWindowState"))
@@ -179,16 +190,6 @@ pub fn static_method(class: &str, name: &str) -> Option<Imp> {
         ("zombie.Lua.MapObjects", "OnLoadWithSprite") => {
             |s, _, cf, n| map_objects_add(s, cf, n, true)
         }
-        // No system is registered before the game starts (OnSGlobalObjectSystemInit).
-        ("zombie.globalObjects.SGlobalObjects", "getSystemCount") => |_, _, cf, _| ret_int(cf, 0),
-        ("zombie.globalObjects.SGlobalObjects", "getSystemByIndex") => |_, _, cf, _| {
-            int_arg(cf, 0)?;
-            ret(cf, Object::Nil)
-        },
-        ("zombie.globalObjects.SGlobalObjects", "getSystemByName") => |_, _, cf, _| {
-            string_arg(cf, 0)?;
-            ret(cf, Object::Nil)
-        },
         _ => return None,
     })
 }
@@ -215,12 +216,71 @@ fn map_objects_add(s: &Rc<JavaStatics>, cf: &FrameRef, n: i32, on_load: bool) ->
     Ok(0)
 }
 
+/// zombie.iso.IsoDirections.RotLeft/RotRight: return the canonical enum for the rotated direction.
+fn rotate_direction(s: &Rc<JavaStatics>, cf: &FrameRef, n: i32, left: bool) -> Ret {
+    let times = if n == 1 {
+        1
+    } else {
+        want_args(n, true, 1)?;
+        int_arg(cf, 1)?
+    };
+    let class = "zombie.iso.IsoDirections";
+    let direction = direction_arg(cf)?;
+    let direction = if left {
+        direction.rot_left_times(times)
+    } else {
+        direction.rot_right_times(times)
+    };
+    ret(cf, s.field(class, direction.name()))
+}
+
+/// The receiver, an IsoDirections.
+fn direction_arg(cf: &FrameRef) -> Result<crate::zombie::iso::iso_directions::IsoDirections, Fail> {
+    direction_or_null(cf, 0)?.ok_or_else(npe)
+}
+
+/// An IsoDirections, or null
+pub(super) fn direction_or_null(
+    cf: &FrameRef,
+    i: i32,
+) -> Result<Option<crate::zombie::iso::iso_directions::IsoDirections>, Fail> {
+    let value = enum_arg(cf, i, "zombie.iso.IsoDirections", "IsoDirections")?;
+    Ok(value.and_then(|value| {
+        let value = value.as_any().downcast_ref::<JavaEnum>()?;
+        crate::zombie::iso::iso_directions::IsoDirections::from_string(value.name)
+    }))
+}
+
+/// An argument that is a Java object; null is the original's NullPointerException.
+fn object_arg(cf: &FrameRef, i: i32) -> Result<Rc<dyn Userdata>, Fail> {
+    match cf.get(i) {
+        Object::Userdata(u) => Ok(u),
+        _ => Err(npe()),
+    }
+}
+
 /// The instance methods this module owns.
 pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
     if class == "zombie.randomizedWorld.RandomizedWorldBase" {
         return super::exposed_table::randomized_world_base_list(name);
     }
     Some(match (class, name) {
+        ("zombie.iso.IsoDirections", "isDiagonal") => |_, _, cf, n| {
+            want_args(n, true, 0)?;
+            let d = direction_arg(cf)?;
+            super::exposed_methods::ret_bool(cf, d.dx() != 0 && d.dy() != 0)
+        },
+        // IsoDirections.ToVector: a new Vector2
+        ("zombie.iso.IsoDirections", "ToVector") => |_, _, cf, n| {
+            want_args(n, true, 0)?;
+            let d = direction_arg(cf)?;
+            let (x, y) = d.to_vector();
+            let v = crate::zombie::iso::vector2::Vector2 { x, y };
+            let v = super::exposed_methods::Vector2Object(std::cell::RefCell::new(v));
+            ret(cf, super::exposed_methods::ud(Rc::new(v)))
+        },
+        ("zombie.iso.IsoDirections", "RotLeft") => |s, _, cf, n| rotate_direction(s, cf, n, true),
+        ("zombie.iso.IsoDirections", "RotRight") => |s, _, cf, n| rotate_direction(s, cf, n, false),
         ("zombie.iso.TileOverlays", "addOverlays") => |_, _, cf, n| {
             want_args(n, true, 1)?;
             let t = table_impl_arg(cf, 1)?.ok_or_else(npe)?;
@@ -250,19 +310,35 @@ pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
             )?;
             Ok(0)
         },
-        ("zombie.iso.BrokenFences", "addBrokenTiles") => |s, _, cf, n| {
+        // BentFences.isBentObject, BentFences.bendFence: what the debug menu calls
+        ("zombie.iso.BentFences", "isBentObject") => |s, t, cf, n| {
+            want_args(n, true, 1)?;
+            let o = object_arg(cf, 1)?;
+            let cx = &mut super::vehicles::Cx { s, t };
+            let bent = super::vehicles::fences_bent::bend_stage(cx, &o)? > 0;
+            super::exposed_methods::ret_bool(cf, bent)
+        },
+        ("zombie.iso.BentFences", "bendFence") => |s, t, cf, n| {
+            want_args(n, true, 2)?;
+            let o = object_arg(cf, 1)?;
+            let dir = enum_arg(cf, 2, "zombie.iso.IsoDirections", "IsoDirections")?
+                .and_then(|v| {
+                    let v = v.as_any().downcast_ref::<JavaEnum>()?;
+                    crate::zombie::iso::iso_directions::IsoDirections::from_string(v.name)
+                })
+                .ok_or_else(npe)?;
+            super::vehicles::fences_bent::bend(&mut super::vehicles::Cx { s, t }, &o, dir)?;
+            Ok(0)
+        },
+        ("zombie.iso.BrokenFences", "addBrokenTiles") => |_, _, cf, n| {
             want_args(n, true, 1)?;
             let t = table_impl_arg(cf, 1)?.ok_or_else(npe)?;
-            let log = with_this!(
+            with_this!(
                 cf,
                 BrokenFencesObject,
                 o,
                 o.0.borrow_mut().add_broken_tiles(&t)
             )?;
-            s.loader
-                .borrow_mut()
-                .log
-                .extend(log.into_iter().map(|l| format!("Sound: {l}")));
             Ok(0)
         },
         ("zombie.iso.BrokenFences", "addDebrisTiles") => |_, _, cf, n| {
@@ -275,6 +351,64 @@ pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
                 o.0.borrow_mut().add_debris_tiles(&t)
             )?;
             Ok(0)
+        },
+        // zombie.iso.worldgen.WorldGenUtils.generateSeed: 16 letters, each `rnd.nextInt(52)` as 'A'..'Z' (< 26) or
+        // 'a'..'z'. The original's `new Random()` seeds from System.nanoTime (different every run, so no oracle
+        // can compare the letters); the port takes the run's entropy, or the fixed seed of the probes. On the menu the seed goes to MapSpawnSelect's hidden text box and WorldGenParams, never drawn
+        // zombie.iso.worldgen.WorldGenParams.setSeedString: the string and its hashCode (a nil string is the
+        // NullPointerException of hashCode, after the field is set)
+        ("zombie.iso.worldgen.WorldGenParams", "setSeedString") => {
+            |_, _, cf, n| {
+                want_args(n, true, 1)?;
+                let v = string_arg(cf, 1)?;
+                match v {
+                    Some(v) => with_this!(
+                        cf,
+                        WorldGenParamsObject,
+                        o,
+                        o.0.borrow_mut().set_seed_string(&v)
+                    ),
+                    None => return Err(Fail::Lua(Throwable::runtime(
+                        "not ported: WorldGenParams.setSeedString(null) (a null seedString field)",
+                    ))),
+                }
+                Ok(0)
+            }
+        }
+        // setMinXCell, ..., setMaxYCell: the sliders of WorldSelect
+        ("zombie.iso.worldgen.WorldGenParams", "setMinXCell") => {
+            |_, _, cf, n| world_bound(cf, n, |p, v| p.min_x_cell = v)
+        }
+        ("zombie.iso.worldgen.WorldGenParams", "setMinYCell") => {
+            |_, _, cf, n| world_bound(cf, n, |p, v| p.min_y_cell = v)
+        }
+        ("zombie.iso.worldgen.WorldGenParams", "setMaxXCell") => {
+            |_, _, cf, n| world_bound(cf, n, |p, v| p.max_x_cell = v)
+        }
+        ("zombie.iso.worldgen.WorldGenParams", "setMaxYCell") => {
+            |_, _, cf, n| world_bound(cf, n, |p, v| p.max_y_cell = v)
+        }
+        ("zombie.iso.worldgen.WorldGenParams", "getSeedString") => |_, _, cf, n| {
+            want_args(n, true, 0)?;
+            let v = with_this!(
+                cf,
+                WorldGenParamsObject,
+                o,
+                o.0.borrow().seed_string.clone()
+            );
+            ret_str(cf, Some(&v))
+        },
+        ("zombie.iso.worldgen.WorldGenUtils", "generateSeed") => |_, _, cf, n| {
+            want_args(n, true, 0)?;
+            let mut rnd =
+                crate::java::Random::new(crate::zombie::core::random::pz_seed_generator::seed(0));
+            let mut res = String::new();
+            for _ in 0..16 {
+                let r = rnd.next_int_bound(52);
+                let c = if r < 26 { r + 65 } else { r + 97 - 26 };
+                res.push(char::from(c as u8));
+            }
+            ret_str(cf, Some(&res))
         },
         ("zombie.iso.worldgen.WorldGenUtils", "getFiles") => |s, _, cf, n| {
             want_args(n, true, 1)?;
@@ -317,11 +451,26 @@ pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
                 }
             })
         },
+        ("zombie.iso.IsoMetaGrid", "getMinX") => |s, _, cf, _| ret_int(cf, meta_grid_bounds(s)[0]),
+        ("zombie.iso.IsoMetaGrid", "getMinY") => |s, _, cf, _| ret_int(cf, meta_grid_bounds(s)[1]),
+        ("zombie.iso.IsoMetaGrid", "getMaxX") => |s, _, cf, _| ret_int(cf, meta_grid_bounds(s)[2]),
+        ("zombie.iso.IsoMetaGrid", "getMaxY") => |s, _, cf, _| ret_int(cf, meta_grid_bounds(s)[3]),
+        // IsoPuddles.getPuddlesSize: `puddlesSize.getFinalValue()`
+        ("zombie.iso.IsoPuddles", "getPuddlesSize") => |s, _, cf, _| {
+            let v = super::loading_host::iso_puddles(s).climate_floats[3].value();
+            super::exposed_methods::ret_float(cf, v)
+        },
         ("zombie.iso.IsoWorld", "getRandomizedWorldBase") => {
             |s, _, cf, _| ret(cf, the(s, "zombie.randomizedWorld.RandomizedWorldBase"))
         }
         _ => return None,
     })
+}
+
+/// IsoWorld.instance.metaGrid's minX, minY, maxX and maxY (the field initialisers before CreateStep1).
+pub(super) fn meta_grid_bounds(s: &JavaStatics) -> [i32; 4] {
+    let unset = [10_000_000, 10_000_000, -10_000_000, -10_000_000];
+    s.state.meta_grid_bounds.get().unwrap_or(unset)
 }
 
 /// One of RandomizedWorldBase's `ArrayList<String> getXClutter()`: the static list `field`, one per class.
@@ -337,4 +486,15 @@ fn list_of(state: &State, field: &'static str) -> Object {
         .entry(field)
         .or_insert_with(|| ud(Rc::new(ArrayListObject::default())))
         .clone()
+}
+
+fn world_bound(
+    cf: &FrameRef,
+    n: i32,
+    set: fn(&mut crate::zombie::iso::worldgen::world_gen_params::WorldGenParams, i32),
+) -> Result<i32, Fail> {
+    want_args(n, true, 1)?;
+    let v = int_arg(cf, 1)?;
+    with_this!(cf, WorldGenParamsObject, o, set(&mut o.0.borrow_mut(), v));
+    Ok(0)
 }

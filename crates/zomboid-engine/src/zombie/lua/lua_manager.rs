@@ -1,6 +1,6 @@
 //! zombie.Lua.LuaManager: the game's Lua state and the loading of `media/lua/<dir>` (`LoadDirBase`, `RunLua`,
-//! `require`). The original keeps all of it in statics; here one value per Lua state. Mods are not loaded yet
-//! (`ZomboidFileSystem.getModIDs` is empty, as in the oracle). Logging goes to `log` instead of the game's logger.
+//! `require`). The original keeps all of it in statics; here one value per Lua state. The loaded mods' files come from
+//! `modding::loaded_mods`. Logging goes to `log` instead of the game's logger.
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -22,6 +22,7 @@ pub struct Loader {
     /// ZomboidFileSystem.activeFileMap: lower-case relative path ("media/lua/shared/foo.lua") → absolute path.
     file_map: HashMap<String, String>,
     game_root: PathBuf,
+    mods: std::sync::Arc<crate::zombie::modding::loaded_mods::LoadedMods>,
     /// LuaManager.paths ("media/lua/shared/", ...).
     pub paths: Vec<String>,
     /// LuaManager.loaded, in order.
@@ -49,7 +50,14 @@ impl Loader {
                 file_map.insert(rel.to_lowercase(), f.to_string_lossy().replace('\\', "/"));
             }
         }
+        let mods = crate::zombie::modding::loaded_mods::of(game_root);
+        for rel in mods.files_by_mod("media/lua/", "").into_iter().flatten() {
+            if let Some(file) = mods.file(rel) {
+                file_map.insert(rel.to_string(), file.replace('\\', "/"));
+            }
+        }
         Loader {
+            mods,
             file_map,
             game_root: game_root.to_path_buf(),
             paths: Vec::new(),
@@ -181,6 +189,7 @@ impl LuaManager {
             Object::Function(Rc::new(Require(loader.clone(), Rc::downgrade(&env)))),
         );
         let statics = JavaStatics::new(platform.clone(), loader.clone(), &env, events.clone());
+        *statics.state.hooks.borrow_mut() = Some(hooks.clone());
         if let Some(startup) = startup {
             if let Some(tm) = startup.text_manager.borrow_mut().take() {
                 statics.set_singleton(
@@ -189,6 +198,9 @@ impl LuaManager {
                         RefCell::new(tm),
                     ))),
                 );
+            }
+            if let Some(active) = startup.active_mods.borrow_mut().take() {
+                *statics.state.active_mods.borrow_mut() = active;
             }
             *statics.state.client.borrow_mut() = Some(startup);
         }
@@ -204,8 +216,28 @@ impl LuaManager {
         })
     }
 
+    /// Not in the original (the JVM collects a Lua state nobody reaches): frees this one. Call it when the state is
+    /// over; its cycles keep all of it, the scripts and the Java state included, alive for the process otherwise.
+    pub fn release(&mut self) {
+        let mut roots = vec![Object::Table(self.env.clone())];
+        roots.extend(self.thread.coroutines());
+        roots.extend(
+            self.loader
+                .borrow_mut()
+                .loaded_return
+                .drain()
+                .map(|(_, o)| o),
+        );
+        for e in self.hooks.event_list.borrow().iter() {
+            roots.extend(e.callbacks.take().into_iter().map(Object::Closure));
+        }
+        self.statics.take_references(&mut roots);
+        crate::se::krka::kahlua::vm::release::release(roots);
+    }
+
     /// zombie.Lua.LuaManager.LoadDirBase(String): every `.lua` file under `media/lua/<sub>` (lower-case relative
-    /// paths in case-insensitive order), each run once.
+    /// paths in case-insensitive order), then each loaded mod's, in load order and sorted the same way within a mod,
+    /// each path run once (from the last mod that has it).
     pub fn load_dir_base(&mut self, sub: &str) -> R<()> {
         let rel_path = format!("media/lua/{sub}/");
         let game_files = {
@@ -222,6 +254,10 @@ impl LuaManager {
                 .map(|r| r.to_string_lossy().replace('\\', "/").to_lowercase())
                 .collect();
             list.sort_by(|a, b| case_insensitive_cmp(a, b));
+            for mut of_mod in l.mods.files_by_mod(&format!("media/lua/{sub}/"), ".lua") {
+                of_mod.sort_by(|a, b| case_insensitive_cmp(a, b));
+                list.extend(of_mod.into_iter().map(str::to_string));
+            }
             list
         };
         let mut done = HashSet::new();

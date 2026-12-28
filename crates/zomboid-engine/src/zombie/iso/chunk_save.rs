@@ -6,13 +6,16 @@ use super::iso_chunk::IsoChunk;
 use super::iso_directions::IsoDirections;
 use super::iso_grid_square::IsoGridSquare;
 use super::iso_meta_grid::IsoMetaGrid;
-use super::iso_object::{IsoCurtain, IsoDoor, IsoObject, IsoThumpable, IsoTree, IsoWindow, ObjectKind};
+use super::iso_object::{
+    IsoCurtain, IsoDoor, IsoObject, IsoThumpable, IsoTree, IsoWindow, ObjectKind,
+};
 use super::objects::iso_dead_body::IsoDeadBody;
 use super::sprite::iso_sprite_manager::{IsoSpriteManager, SpriteRef};
 use super::sprite_details::iso_flag_type::IsoFlagType as F;
 use crate::java::{self, JavaRandom};
 use crate::java_nio::{
-    read_string, unpack_byte_to_float_unit, BitHeaderRead, ByteBlock, ByteBuffer, HeaderSize,
+    read_string, unpack_byte_to_float_unit, BitHeaderRead, ByteBlock, ByteBuffer, ByteBufferWriter,
+    HeaderSize,
 };
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::{KahluaTable, LuaValue};
 use crate::zombie::core::properties::iso_property_type as pt;
@@ -27,7 +30,7 @@ use crate::zombie::scripting::item::parse_float;
 use crate::zombie::world::dictionary_data::DictionaryData;
 
 /// The highest world version this build reads (`IsoChunk.LoadFromDiskOrBufferInternal` refuses newer chunks).
-pub const WORLD_VERSION: i32 = 249;
+pub const WORLD_VERSION: i32 = 253;
 
 /// What chunk loading reads from the running game.
 pub struct SaveLoadContext<'a, R: JavaRandom> {
@@ -54,8 +57,7 @@ pub struct FloorBloodSplat {
     pub y: f32,
     pub z: f32,
     pub r#type: i32,
-    /// As saved. The original clamps it to the current world age and drops splats older than the sandbox's
-    /// `BloodSplatLifespanDays`; neither is applied here.
+    /// As saved; `IsoChunk::age_blood` clamps it to the world age.
     pub world_age: f32,
     pub index: i32,
 }
@@ -67,6 +69,8 @@ pub struct ChunkSave {
     /// The saved length or CRC differs from the bytes read (the original only logs this).
     pub length_mismatch: bool,
     pub crc_mismatch: bool,
+    /// Bytes of the file left after the load (the original does not look at them).
+    pub unread: usize,
     pub blending_done_full: bool,
     pub blending_modified: [bool; 4],
     pub blending_done_partial: bool,
@@ -89,6 +93,7 @@ impl Default for ChunkSave {
             world_version: 0,
             length_mismatch: false,
             crc_mismatch: false,
+            unread: 0,
             blending_done_full: false,
             blending_modified: [false; 4],
             blending_done_partial: false,
@@ -117,7 +122,7 @@ pub struct SquareSave {
     pub burnt_out: bool,
     pub have_sheet_rope: bool,
     /// Saved trap location; original load discards it at runtime. Retained for native export.
-    pub trap_position: Option<(i32,i32,i32)>,
+    pub trap_position: Option<(i32, i32, i32)>,
     pub mod_data: Option<KahluaTable>,
     /// zombie.iso.IsoGridSquare.worldObjects: indices into `objects`.
     pub world_objects: Vec<usize>,
@@ -203,6 +208,24 @@ pub struct MannequinSave {
     pub worn_items: Vec<(String, i16)>,
 }
 
+impl Default for MannequinSave {
+    /// A mannequin made from the map, before `addToWorld`. NOT PORTED: `initOutfit` (script, pose, clothes); a file
+    /// written in this state has `init` false, so the original dresses the mannequin when it loads the chunk.
+    fn default() -> Self {
+        MannequinSave {
+            dir: IsoDirections::N.ordinal() as i32,
+            init: false,
+            female: false,
+            zombie: false,
+            skeleton: false,
+            mannequin_script_name: String::new(),
+            pose: String::new(),
+            human_visual: HumanVisual::default(),
+            worn_items: Vec::new(),
+        }
+    }
+}
+
 /// zombie.iso.objects.IsoWorldInventoryObject, the saved fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorldInventorySave {
@@ -252,6 +275,13 @@ pub enum ClassSave {
         last_update_time: f32,
         minutes_since_extinguished: i32,
     },
+    /// zombie.iso.objects.IsoCompost
+    Compost {
+        compost: f32,
+        last_updated: f32,
+        health: i32,
+        max_health: i32,
+    },
     Stove {
         activated: bool,
         seconds_timer: i32,
@@ -259,6 +289,18 @@ pub enum ClassSave {
         first_turn_on: bool,
         broken: bool,
     },
+    Generator(GeneratorSave),
+    /// zombie.iso.objects.IsoFire
+    Fire(Box<super::iso_fire::IsoFire>),
+    Trap(Box<TrapSave>),
+    /// zombie.iso.objects.IsoCarBatteryCharger
+    Charger(Box<ChargerSave>),
+    /// zombie.iso.objects.IsoFeedingTrough
+    FeedingTrough(super::objects::animal_objects::FeedingTroughSave),
+    /// zombie.iso.objects.IsoHutch
+    Hutch(super::objects::animal_objects::HutchSave),
+    /// zombie.iso.objects.IsoAnimalTrack
+    AnimalTrack(Box<super::objects::animal_objects::AnimalTrackSave>),
     /// ClothingWasherLogic
     Washer {
         activated: bool,
@@ -278,6 +320,205 @@ pub enum ClassSave {
     WaveSignal(Option<DeviceData>),
     Mannequin(Box<MannequinSave>),
     WorldInventory(Box<WorldInventorySave>),
+}
+
+/// The saved fields of a zombie.iso.objects.IsoTrap.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TrapSave {
+    pub sensor_range: i32,
+    pub fire_starting_chance: i32,
+    pub fire_starting_energy: i32,
+    pub fire_range: i32,
+    pub explosion_power: i32,
+    pub explosion_range: i32,
+    pub explosion_duration: i32,
+    pub explosion_start_time: f32,
+    pub smoke_range: i32,
+    pub noise_range: i32,
+    pub noise_duration: i32,
+    pub noise_start_time: f32,
+    pub extra_damage: f32,
+    pub remote_control_id: i32,
+    pub timer_before_explosion: i32,
+    pub count_down_sound: Option<String>,
+    pub explosion_sound: Option<String>,
+    /// `weapon`, and the bytes `saveWithSize` writes of it
+    pub item: Option<Box<InventoryItem>>,
+    pub raw_item: Vec<u8>,
+    /// not saved
+    pub instant_explosion: bool,
+}
+
+impl TrapSave {
+    /// zombie.iso.objects.IsoTrap.isExploding
+    pub fn is_exploding(&self) -> bool {
+        self.explosion_duration > 0 && self.explosion_start_time > 0.0
+    }
+
+    /// zombie.iso.objects.IsoTrap.save, after IsoObject's part
+    pub fn save(&self, w: &mut ByteBufferWriter) {
+        for v in [
+            self.sensor_range,
+            self.fire_starting_chance,
+            self.fire_starting_energy,
+            self.fire_range,
+            self.explosion_power,
+            self.explosion_range,
+            self.explosion_duration,
+        ] {
+            w.put_int(v);
+        }
+        w.put_float(self.explosion_start_time);
+        w.put_int(self.smoke_range);
+        w.put_int(self.noise_range);
+        w.put_int(self.noise_duration);
+        w.put_float(self.noise_start_time);
+        w.put_float(self.extra_damage);
+        w.put_int(self.remote_control_id);
+        w.put_int(self.timer_before_explosion);
+        crate::java_nio::write_string(w, self.count_down_sound.as_deref());
+        crate::java_nio::write_string(w, self.explosion_sound.as_deref());
+        if self.raw_item.is_empty() {
+            w.put(0);
+        } else {
+            w.put(1);
+            w.put_bytes(&self.raw_item);
+        }
+    }
+}
+
+/// zombie.iso.objects.IsoTrap.load, after IsoObject's part.
+fn load_trap<R: JavaRandom>(
+    b: &mut ByteBuffer,
+    world_version: i32,
+    ctx: &mut SaveLoadContext<R>,
+) -> Result<TrapSave, String> {
+    let mut v = TrapSave {
+        sensor_range: b.get_int()?,
+        fire_starting_chance: b.get_int()?,
+        fire_starting_energy: b.get_int()?,
+        fire_range: b.get_int()?,
+        explosion_power: b.get_int()?,
+        explosion_range: b.get_int()?,
+        ..TrapSave::default()
+    };
+    if world_version >= 219 {
+        v.explosion_duration = b.get_int()?;
+        v.explosion_start_time = b.get_float()?;
+    }
+    v.smoke_range = b.get_int()?;
+    v.noise_range = b.get_int()?;
+    v.noise_duration = b.get_int()?;
+    v.noise_start_time = b.get_float()?;
+    v.extra_damage = b.get_float()?;
+    v.remote_control_id = b.get_int()?;
+    v.timer_before_explosion = b.get_int()?;
+    v.count_down_sound = Some(read_string(b)?);
+    let sound = read_string(b)?;
+    v.explosion_sound = Some(match sound.as_str() {
+        "bigExplosion" => "BigExplosion".to_string(),
+        "smallExplosion" => "SmallExplosion".to_string(),
+        "feedback" => "NoiseTrapExplosion".to_string(),
+        _ => sound,
+    });
+    if b.get()? != 0 {
+        let start = b.position();
+        let factory = RandItems::new(ctx.items, &mut *ctx.rand);
+        v.item = InventoryItem::load_item(b, world_version, &factory)?.map(Box::new);
+        if v.item.is_some() {
+            v.raw_item = b.array()[start..b.position()].to_vec();
+        }
+    }
+    Ok(v)
+}
+
+/// An item an object keeps, and the bytes `saveWithSize` writes of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedItem {
+    pub item: InventoryItem,
+    pub raw: Vec<u8>,
+}
+
+/// The saved fields of a zombie.iso.objects.IsoCarBatteryCharger.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChargerSave {
+    pub item: Option<SavedItem>,
+    pub battery: Option<SavedItem>,
+    pub activated: bool,
+    pub last_update: f32,
+    pub charge_rate: f32,
+}
+
+impl Default for ChargerSave {
+    /// The field initialisers.
+    fn default() -> Self {
+        ChargerSave {
+            item: None,
+            battery: None,
+            activated: false,
+            last_update: -1.0,
+            charge_rate: 0.166_666_67,
+        }
+    }
+}
+
+impl ChargerSave {
+    /// zombie.iso.objects.IsoCarBatteryCharger.save, after IsoObject's part
+    pub fn save(&self, w: &mut ByteBufferWriter) {
+        for item in [&self.item, &self.battery] {
+            match item {
+                Some(v) => {
+                    w.put(1);
+                    w.put_bytes(&v.raw);
+                }
+                None => w.put(0),
+            }
+        }
+        w.put(i8::from(self.activated));
+        w.put_float(self.last_update);
+        w.put_float(self.charge_rate);
+    }
+}
+
+/// `if (bb.get() != 0) InventoryItem.loadItem(bb, worldVersion)`
+fn load_saved_item<R: JavaRandom>(
+    b: &mut ByteBuffer,
+    world_version: i32,
+    ctx: &mut SaveLoadContext<R>,
+) -> Result<Option<SavedItem>, String> {
+    if b.get()? == 0 {
+        return Ok(None);
+    }
+    let start = b.position();
+    let factory = RandItems::new(ctx.items, &mut *ctx.rand);
+    let item = InventoryItem::load_item(b, world_version, &factory)?;
+    let raw = b.array()[start..b.position()].to_vec();
+    Ok(item.map(|item| SavedItem { item, raw }))
+}
+
+/// The saved fields of a zombie.iso.objects.IsoGenerator.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GeneratorSave {
+    pub connected: bool,
+    pub activated: bool,
+    pub fuel: f32,
+    pub condition: i32,
+    pub last_hour: i32,
+    /// `totalPowerUsing`, saved as `totalPowerDraw` in the mod data
+    pub total_power_using: f32,
+}
+
+impl Default for GeneratorSave {
+    fn default() -> Self {
+        GeneratorSave {
+            connected: false,
+            activated: false,
+            fuel: 0.0,
+            condition: 0,
+            last_hour: -1,
+            total_power_using: 0.0,
+        }
+    }
 }
 
 /// The part of zombie.iso.IsoObject that only saves set.
@@ -303,6 +544,8 @@ pub struct ObjectSave {
     /// GameEntity components: (component id, raw bytes after the id).
     pub components: Vec<(i16, Vec<u8>)>,
     pub sprite_model_name: Option<String>,
+    /// IsoObject.isUnplugged
+    pub unplugged: bool,
     pub class: ClassSave,
 }
 
@@ -327,6 +570,7 @@ impl Default for ObjectSave {
             moved_thumpable: false,
             components: Vec::new(),
             sprite_model_name: None,
+            unplugged: false,
             class: ClassSave::None,
         }
     }
@@ -362,7 +606,7 @@ pub fn load_entity(b: &mut ByteBuffer) -> Result<Vec<(i16, Vec<u8>)>, String> {
 
 /// zombie.iso.objects.IsoWindow.load (sprite part): the closed sprite gets the window flags of its side and lends its
 /// properties and type to the smashed, open and glass-removed sprites.
-fn window_sprites(
+pub fn window_sprites(
     sm: &mut IsoSpriteManager,
     north: bool,
     closed: Option<SpriteRef>,
@@ -402,6 +646,55 @@ fn optional_sprite(
     })
 }
 
+/// The load's item factory with the load's `Rand`: an item load's `InventoryItemFactory.CreateItem(short)` draws
+/// (`ItemFactory::load_create_item`), and so does `Key.setKeyId(-1)` (`rand_next`).
+struct RandItems<'a, R: JavaRandom> {
+    items: &'a dyn ItemFactory,
+    rand: std::cell::RefCell<&'a mut RandAbstract<R>>,
+}
+
+impl<'a, R: JavaRandom> RandItems<'a, R> {
+    fn new(items: &'a dyn ItemFactory, rand: &'a mut RandAbstract<R>) -> Self {
+        RandItems {
+            items,
+            rand: std::cell::RefCell::new(rand),
+        }
+    }
+}
+
+impl<R: JavaRandom> ItemFactory for RandItems<'_, R> {
+    fn create_item(
+        &self,
+        registry_id: i16,
+    ) -> Option<crate::zombie::inventory::inventory_item::ItemTemplate> {
+        self.items.create_item(registry_id)
+    }
+    fn is_obsolete(&self, full_type: &str) -> bool {
+        self.items.is_obsolete(full_type)
+    }
+    fn media_data_from_index(&self, index: i16) -> Option<String> {
+        self.items.media_data_from_index(index)
+    }
+    fn rand_next(&self, max: i32) -> Option<i32> {
+        Some(self.rand.borrow_mut().next(max))
+    }
+    fn create_item_drawing(
+        &self,
+        registry_id: i16,
+        rand: &mut dyn crate::zombie::inventory::inventory_item_factory::ItemRand,
+    ) -> Result<Option<crate::zombie::inventory::inventory_item::ItemTemplate>, String> {
+        self.items.create_item_drawing(registry_id, rand)
+    }
+    /// The creation draws of an item the chunk load reads, from the load's `Rand`.
+    fn load_create_item(
+        &self,
+        registry_id: i16,
+    ) -> Result<Option<crate::zombie::inventory::inventory_item::ItemTemplate>, String> {
+        let mut rand = self.rand.borrow_mut();
+        self.items.create_item_drawing(registry_id, &mut **rand)
+    }
+}
+
 fn nfe(v: &str) -> String {
     format!("java.lang.NumberFormatException: For input string: \"{v}\"")
 }
@@ -417,6 +710,7 @@ impl IsoObject {
         let class_id = b.get()?;
         Ok(Some(match class_id {
             6 => ObjectKind::IsoWorldInventoryObject,
+            7 => ObjectKind::IsoJukebox,
             8 => ObjectKind::IsoCurtain(IsoCurtain::default()),
             9 => ObjectKind::IsoRadio,
             10 => ObjectKind::IsoTelevision,
@@ -431,14 +725,26 @@ impl IsoObject {
             17 => ObjectKind::IsoDoor(IsoDoor::default()),
             18 => ObjectKind::IsoThumpable(Box::default()),
             20 => ObjectKind::IsoBrokenGlass,
+            19 => ObjectKind::IsoTrap,
+            21 => ObjectKind::IsoCarBatteryCharger,
+            22 => ObjectKind::IsoGenerator,
+            32 => ObjectKind::IsoFire,
+            23 => ObjectKind::IsoCompost,
             24 => ObjectKind::IsoMannequin,
             26 => ObjectKind::IsoWindow(IsoWindow::default()),
             27 => ObjectKind::IsoBarricade(super::iso_object::IsoBarricade {
-                direction:IsoDirections::N,plank_health:[0;4],metal_health:0,metal_bar_health:0,
+                direction: IsoDirections::N,
+                plank_health: [0; 4],
+                metal_health: 0,
+                metal_bar_health: 0,
             }),
             28 => ObjectKind::IsoTree(IsoTree::default()),
             29 => ObjectKind::IsoLightSwitch,
             34 => ObjectKind::IsoCombinationWasherDryer,
+            37 => ObjectKind::IsoFeedingTrough,
+            38 => ObjectKind::IsoHutch,
+            39 => ObjectKind::IsoAnimalTrack,
+            40 => ObjectKind::IsoButcherHook,
             41 => ObjectKind::IsoWindowFrame { north: false },
             0 | 25 | 42.. | i8::MIN..=-1 => ObjectKind::IsoObject,
             _ => {
@@ -460,18 +766,31 @@ impl IsoObject {
     ) -> Result<(), String> {
         // IsoBarricade overrides save/load entirely: no IsoObject sprite or
         // BitHeader prefix. Its sprite is derived from the native health.
-        if let ObjectKind::IsoBarricade(barricade)=&mut self.kind {
-            barricade.direction=IsoDirections::from_index(i32::from(b.get()?));
-            let count=b.get()?;
-            if count<0{return Err("invalid barricade plank count".into());}
-            for i in 0..count as usize {
-                let health=i32::from(b.get_short()?);
-                if i<4{barricade.plank_health[i]=health;}
+        if let ObjectKind::IsoBarricade(barricade) = &mut self.kind {
+            barricade.direction = IsoDirections::from_index(i32::from(b.get()?));
+            let count = b.get()?;
+            if count < 0 {
+                return Err("invalid barricade plank count".into());
             }
-            barricade.metal_health=i32::from(b.get_short()?);
-            barricade.metal_bar_health=i32::from(b.get_short()?);
-            let name=barricade.sprite_name().ok_or("unsupported destroyed/non-cardinal saved barricade")?;
-            self.sprite=Some(*ctx.sprites.named_map.get(&name).ok_or_else(||format!("missing native barricade sprite {name}"))?);
+            #[allow(clippy::needless_range_loop)]
+            // reads all `count` shorts, keeps the first 4 (as the Java loop)
+            for i in 0..count as usize {
+                let health = i32::from(b.get_short()?);
+                if i < 4 {
+                    barricade.plank_health[i] = health;
+                }
+            }
+            barricade.metal_health = i32::from(b.get_short()?);
+            barricade.metal_bar_health = i32::from(b.get_short()?);
+            let name = barricade
+                .sprite_name()
+                .ok_or("unsupported destroyed/non-cardinal saved barricade")?;
+            self.sprite = Some(
+                *ctx.sprites
+                    .named_map
+                    .get(&name)
+                    .ok_or_else(|| format!("missing native barricade sprite {name}"))?,
+            );
             return Ok(());
         }
         if matches!(self.kind, ObjectKind::IsoWorldInventoryObject) {
@@ -611,7 +930,7 @@ impl IsoObject {
                     capacity: 50,
                     ..ItemContainer::default()
                 };
-                c.load(b, world_version, ctx.items)?;
+                c.load(b, world_version, &RandItems::new(ctx.items, &mut *ctx.rand))?;
                 s.containers.push(c);
             }
         }
@@ -656,6 +975,7 @@ impl IsoObject {
         if bits.has_flags(8192)? {
             s.sprite_model_name = Some(read_string(b)?);
         }
+        s.unplugged = bits.has_flags(16384)?;
         Ok(())
     }
 
@@ -722,11 +1042,23 @@ impl IsoObject {
                     t.open = bits.has_flags(1i64 << 0)?;
                     t.locked = bits.has_flags(1i64 << 1)?;
                     t.north = bits.has_flags(1i64 << 2)?;
-                    if bits.has_flags(1i64 << 3)? { t.max_health = b.get_int()?; }
-                    if bits.has_flags(1i64 << 4)? { t.health = b.get_int()?; } else { t.health = t.max_health; }
-                    if bits.has_flags(1i64 << 5)? { t.closed_sprite = ctx.sprites.get_sprite_by_id(b.get_int()?); }
-                    if bits.has_flags(1i64 << 6)? { t.open_sprite = ctx.sprites.get_sprite_by_id(b.get_int()?); }
-                    if bits.has_flags(1i64 << 7)? { t.thump_dmg = b.get_int()?; }
+                    if bits.has_flags(1i64 << 3)? {
+                        t.max_health = b.get_int()?;
+                    }
+                    if bits.has_flags(1i64 << 4)? {
+                        t.health = b.get_int()?;
+                    } else {
+                        t.health = t.max_health;
+                    }
+                    if bits.has_flags(1i64 << 5)? {
+                        t.closed_sprite = ctx.sprites.get_sprite_by_id(b.get_int()?);
+                    }
+                    if bits.has_flags(1i64 << 6)? {
+                        t.open_sprite = ctx.sprites.get_sprite_by_id(b.get_int()?);
+                    }
+                    if bits.has_flags(1i64 << 7)? {
+                        t.thump_dmg = b.get_int()?;
+                    }
                     t.is_door = bits.has_flags(1i64 << 9)?;
                     t.is_door_frame = bits.has_flags(1i64 << 10)?;
                     t.is_corner = bits.has_flags(1i64 << 11)?;
@@ -738,24 +1070,48 @@ impl IsoObject {
                     t.dismantable = bits.has_flags(1i64 << 17)?;
                     t.can_be_plastered = bits.has_flags(1i64 << 18)?;
                     t.paintable = bits.has_flags(1i64 << 19)?;
-                    if bits.has_flags(1i64 << 20)? { t.cross_speed = b.get_float()?; }
-                    if bits.has_flags(1i64 << 21)? { t.table = Some(KahluaTable::load(b, world_version)?); }
-                    if bits.has_flags(1i64 << 22)? { t.mod_data = Some(KahluaTable::load(b, world_version)?); }
+                    if bits.has_flags(1i64 << 20)? {
+                        t.cross_speed = b.get_float()?;
+                    }
+                    if bits.has_flags(1i64 << 21)? {
+                        t.table = Some(KahluaTable::load(b, world_version)?);
+                    }
+                    if bits.has_flags(1i64 << 22)? {
+                        t.mod_data = Some(KahluaTable::load(b, world_version)?);
+                    }
                     t.block_all_the_square = bits.has_flags(1i64 << 23)?;
                     t.is_thumpable = bits.has_flags(1i64 << 24)?;
                     t.is_hoppable = bits.has_flags(1i64 << 25)?;
-                    if bits.has_flags(1i64 << 26)? { t.light_source_life = b.get_int()?; }
-                    if bits.has_flags(1i64 << 27)? { t.light_source_radius = b.get_int()?; }
-                    if bits.has_flags(1i64 << 28)? { t.light_source_x_offset = b.get_int()?; }
-                    if bits.has_flags(1i64 << 29)? { t.light_source_y_offset = b.get_int()?; }
-                    if bits.has_flags(1i64 << 30)? { t.light_source_fuel_id = Some(b.get_short()?); }
-                    if bits.has_flags(1i64 << 31)? { t.life_delta = b.get_float()?; }
-                    if bits.has_flags(1i64 << 32)? { t.life_left = b.get_float()?; }
-                    if bits.has_flags(1i64 << 33)? { t.key_id = b.get_int()?; }
+                    if bits.has_flags(1i64 << 26)? {
+                        t.light_source_life = b.get_int()?;
+                    }
+                    if bits.has_flags(1i64 << 27)? {
+                        t.light_source_radius = b.get_int()?;
+                    }
+                    if bits.has_flags(1i64 << 28)? {
+                        t.light_source_x_offset = b.get_int()?;
+                    }
+                    if bits.has_flags(1i64 << 29)? {
+                        t.light_source_y_offset = b.get_int()?;
+                    }
+                    if bits.has_flags(1i64 << 30)? {
+                        t.light_source_fuel_id = Some(b.get_short()?);
+                    }
+                    if bits.has_flags(1i64 << 31)? {
+                        t.life_delta = b.get_float()?;
+                    }
+                    if bits.has_flags(1i64 << 32)? {
+                        t.life_left = b.get_float()?;
+                    }
+                    if bits.has_flags(1i64 << 33)? {
+                        t.key_id = b.get_int()?;
+                    }
                     t.locked_by_key = bits.has_flags(1i64 << 34)?;
                     t.locked_by_padlock = bits.has_flags(1i64 << 35)?;
                     t.can_be_lock_by_padlock = bits.has_flags(1i64 << 36)?;
-                    if bits.has_flags(1i64 << 37)? { t.locked_by_code = b.get_int()?; }
+                    if bits.has_flags(1i64 << 37)? {
+                        t.locked_by_code = b.get_int()?;
+                    }
                     if bits.has_flags(1i64 << 38)? {
                         t.thump_sound = match read_string(b)?.as_str() {
                             "thumpa2" => "ZombieThumpGeneric".into(),
@@ -763,10 +1119,14 @@ impl IsoObject {
                             other => other.to_owned(),
                         };
                     }
-                    if bits.has_flags(1i64 << 39)? { t.last_update_hours = b.get_float()?; }
+                    if bits.has_flags(1i64 << 39)? {
+                        t.last_update_hours = b.get_float()?;
+                    }
                     t.have_fuel = bits.has_flags(1i64 << 40)?;
                     t.light_source_on = bits.has_flags(1i64 << 41)?;
-                    if bits.has_flags(1i64 << 42)? { t.build_materials = Some(KahluaTable::load(b, world_version)?); }
+                    if bits.has_flags(1i64 << 42)? {
+                        t.build_materials = Some(KahluaTable::load(b, world_version)?);
+                    }
                 }
                 if world_version < 248 {
                     if let Some(data) = &mut t.mod_data {
@@ -774,13 +1134,16 @@ impl IsoObject {
                         for (key, value) in &data.entries {
                             if let LuaValue::String(key) = key {
                                 if let Some(material) = key.strip_prefix("need:") {
-                                    t.build_materials.get_or_insert_with(KahluaTable::default)
+                                    t.build_materials
+                                        .get_or_insert_with(KahluaTable::default)
                                         .rawset(LuaValue::String(material.into()), value.clone());
                                     migrated.push(LuaValue::String(key.clone()));
                                 }
                             }
                         }
-                        for key in migrated { data.rawset_nil(&key); }
+                        for key in migrated {
+                            data.rawset_nil(&key);
+                        }
                     }
                 }
                 ClassSave::None
@@ -861,6 +1224,26 @@ impl IsoObject {
                     no_tank,
                 }
             }
+            // zombie.iso.objects.IsoCompost.load: the container (if any) becomes a "composter", then compost and
+            // lastUpdated, health and maxHealth from world version 213 (else the field initialisers, 100)
+            ObjectKind::IsoCompost => {
+                if let Some(c) = s.containers.first_mut() {
+                    c.r#type = "composter".to_string();
+                }
+                let compost = b.get_float()?;
+                let last_updated = b.get_float()?;
+                let (health, max_health) = if world_version >= 213 {
+                    (b.get_int()?, b.get_int()?)
+                } else {
+                    (100, 100)
+                };
+                ClassSave::Compost {
+                    compost,
+                    last_updated,
+                    health,
+                    max_health,
+                }
+            }
             // zombie.iso.objects.IsoFireplace.load
             ObjectKind::IsoFireplace => ClassSave::Fireplace {
                 fuel_amount_minutes: b.get_int()?,
@@ -876,6 +1259,52 @@ impl IsoObject {
                 first_turn_on: b.get()? != 0,
                 broken: b.get()? != 0,
             },
+            // zombie.iso.objects.IsoFire.load
+            ObjectKind::IsoFire => {
+                ClassSave::Fire(Box::new(super::iso_fire::IsoFire::load(b, world_version)?))
+            }
+            // zombie.iso.objects.IsoGenerator.load
+            ObjectKind::IsoGenerator => ClassSave::Generator(GeneratorSave {
+                total_power_using: s
+                    .mod_data
+                    .as_ref()
+                    .and_then(|t| crate::zombie::lua::generator::total_power_draw(&t.entries))
+                    .unwrap_or(0.0),
+                connected: b.get()? != 0,
+                activated: b.get()? != 0,
+                fuel: b.get_float()?.min(10.0),
+                condition: b.get_int()?,
+                last_hour: b.get_int()?,
+            }),
+            ObjectKind::IsoTrap => ClassSave::Trap(Box::new(load_trap(b, world_version, ctx)?)),
+            // zombie.iso.objects.IsoCarBatteryCharger.load
+            ObjectKind::IsoCarBatteryCharger => ClassSave::Charger(Box::new(ChargerSave {
+                item: load_saved_item(b, world_version, ctx)?,
+                battery: load_saved_item(b, world_version, ctx)?,
+                activated: b.get()? != 0,
+                last_update: b.get_float()?,
+                charge_rate: b.get_float()?,
+            })),
+            // zombie.iso.objects.IsoFeedingTrough.load: a slave has no container
+            ObjectKind::IsoFeedingTrough => {
+                let v = super::objects::animal_objects::FeedingTroughSave::load(b)?;
+                if v.is_slave() {
+                    s.containers.clear();
+                }
+                ClassSave::FeedingTrough(v)
+            }
+            // zombie.iso.objects.IsoHutch.load
+            ObjectKind::IsoHutch => {
+                let v = super::objects::animal_objects::HutchSave::load(b, world_version)?;
+                if let Some(m) = v.master.as_deref() {
+                    self.sprite = Some(ctx.sprites.get_sprite(&m.sprite_name));
+                }
+                ClassSave::Hutch(v)
+            }
+            // zombie.iso.objects.IsoAnimalTrack.load
+            ObjectKind::IsoAnimalTrack => ClassSave::AnimalTrack(Box::new(
+                super::objects::animal_objects::AnimalTrackSave::load(b)?,
+            )),
             // zombie.iso.objects.IsoClothingWasher.load -> ClothingWasherLogic.load
             ObjectKind::IsoClothingWasher => ClassSave::Washer {
                 activated: b.get()? != 0,
@@ -895,10 +1324,11 @@ impl IsoObject {
             // zombie.iso.objects.IsoWaveSignal.load (IsoRadio, IsoTelevision; IsoTelevision.load then drops the
             // overlay sprite)
             ObjectKind::IsoRadio | ObjectKind::IsoTelevision => {
+                // without saved data the object keeps its `new DeviceData(this)`
                 let d = if b.get()? != 0 {
                     Some(DeviceData::load(b)?)
                 } else {
-                    None
+                    Some(DeviceData::new())
                 };
                 if matches!(self.kind, ObjectKind::IsoTelevision) {
                     s.overlay_sprite = None;
@@ -909,10 +1339,14 @@ impl IsoObject {
             ObjectKind::IsoMannequin => {
                 ClassSave::Mannequin(Box::new(load_mannequin(b, world_version, ctx, s)?))
             }
-            ObjectKind::IsoJukebox => return Err("loading saved jukeboxes is not ported".into()),
-            ObjectKind::IsoBarricade(_) => return Err("loading saved barricades is not ported".into()),
+            ObjectKind::IsoBarricade(_) => {
+                return Err("loading saved barricades is not ported".into())
+            }
+            // IsoJukebox has no load of its own
             ObjectKind::IsoObject
+            | ObjectKind::IsoJukebox
             | ObjectKind::IsoBrokenGlass
+            | ObjectKind::IsoButcherHook
             | ObjectKind::IsoWorldInventoryObject => ClassSave::None,
         };
         Ok(())
@@ -931,7 +1365,8 @@ impl IsoObject {
         let offset_y = b.get_float()?;
         self.sprite = Some(ctx.sprites.create_sprite(None));
         let item_start = b.position();
-        let item = InventoryItem::load_item(b, world_version, ctx.items)?;
+        let item =
+            InventoryItem::load_item(b, world_version, &RandItems::new(ctx.items, &mut *ctx.rand))?;
         let item_end = b.position();
         let raw_item = if item.is_some() && item_end > item_start {
             b.array()[item_start..item_end].to_vec()
@@ -1058,7 +1493,7 @@ fn load_mannequin<R: JavaRandom>(
     let mut worn_items = Vec::new();
     if b.get()? != 0 {
         c.id = b.get_int()?;
-        c.load(b, world_version, ctx.items)?;
+        c.load(b, world_version, &RandItems::new(ctx.items, &mut *ctx.rand))?;
         let n = b.get()?;
         for _ in 0..n.max(0) {
             let location = read_string(b)?;
@@ -1167,7 +1602,7 @@ impl IsoGridSquare {
                 }
                 s.burnt_out = bits.has_flags(4)?;
                 if bits.has_flags(8)? {
-                    s.trap_position=Some((b.get_int()?,b.get_int()?,b.get_int()?));
+                    s.trap_position = Some((b.get_int()?, b.get_int()?, b.get_int()?));
                 }
                 s.have_sheet_rope = bits.has_flags(16)?;
             }
@@ -1344,6 +1779,7 @@ impl IsoChunk {
                 c.spawned_rooms.push(id);
             }
         }
+        c.unread = b.remaining();
         ch.save = Some(Box::new(c));
         Ok(ch)
     }

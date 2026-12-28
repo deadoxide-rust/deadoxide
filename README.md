@@ -3,13 +3,19 @@
 # DeadOxide
 
 An unofficial compatible runtime for **Project Zomboid** in Rust, modelled on [Horizon](https://github.com/horizon-rust/horizon) for Minecraft.
-It reads the files of your **own** copy of the game (Steam build 25485521, version 42.21.0). No game files are in this repository.
+It reads the files of your **own** copy of the game (Steam build 27379912, version 42.23.0, migration in progress). No game files are in this repository.
 
 **Progress, comparison with the original and mod catalog:** https://deadoxide-rust.github.io/deadoxide/
 
-The latest published-in-tree weighted progress estimate is **34.7%** (2026-12-03). This is a subjective, area-weighted engineering estimate, **not** a percentage of faithfully reproduced Java methods or complete gameplay. The site, `docs/GLOBAL_COVERAGE.md`, and `tools/gen_progress.mjs` document the methodology.
+The latest published-in-tree weighted progress estimate is **35.0%** (2026-12-03 audit, partial review 2026-12-07). This is a subjective, area-weighted engineering estimate, **not** a percentage of faithfully reproduced Java methods or complete gameplay. The site, `docs/GLOBAL_COVERAGE.md`, and `tools/gen_progress.mjs` document the methodology.
 
 The Rust desktop client has a **limited playable prototype**, not a feature-complete replacement: streamed world rendering, animated player/zombies, a partial native combat and firearm loop, inventory interactions and Lua UI slices. Original behavior is still missing or intentionally rejected in many places, including full zombie population/corpses, complete wound/clothing effects, audio, mod interoperability, networking and much of the original user interface. The current limits are tracked in `docs/GLOBAL_COVERAGE.md`.
+
+## Platforms
+
+**Windows and Linux only.** macOS is not supported and will not be: there is no macOS build, launcher, CI job or
+oracle hash (`tests/golden/engine/<case>.<os>.sha256` exists for `windows` and `linux` only). Older notes that say
+"measured on macOS" record where a fact was measured, not a supported platform.
 
 ## Run
 
@@ -18,6 +24,9 @@ git clone https://github.com/deadoxide-rust/deadoxide    # place the folder insi
 cargo build --release
 cargo run --release -p deadoxide-launcher           # launcher: play, mods, progress (GPUI)
 ```
+
+Download the launcher (Windows; no Linux package yet) from https://github.com/deadoxide-rust/deadoxide/releases/latest and extract it into a folder of its own; it offers each newer release with one click.
+The launcher finds the game through Steam (every library, on any disk) or the folder given with "Choose game folder", and starts the port only on the game version of `reference.lock.json`. Outside a checkout the port's saves go to `%APPDATA%\DeadOxide` (Linux: `~/.local/share/DeadOxide`).
 
 The Lua harness defaults to English; set `ZOMBOID_LANG=RU` to load Russian translations over English fallback (other languages are supported experimentally). This does not yet change the client UI language.
 

@@ -163,8 +163,11 @@ pub(crate) fn get_hoppable_to<'a>(
 }
 
 /// IsoGridSquare.hasNonHoppableWall(isNorth)
-fn has_non_hoppable_wall(rd: &SpRead, sq: &IsoGridSquare, north: bool) -> bool {
-    let sm = &*rd.world.sprites;
+pub(crate) fn has_non_hoppable_wall(
+    sm: &crate::zombie::iso::sprite::iso_sprite_manager::IsoSpriteManager,
+    sq: &IsoGridSquare,
+    north: bool,
+) -> bool {
     sq.objects.iter().any(|o| {
         let Some(s) = o.sprite else { return false };
         if o.is_wall_se(sm) {
@@ -197,7 +200,7 @@ impl IsoZombie {
     }
 
     /// A plain variable's `getVariableBoolean`.
-    fn plain_bool(&self, key: &str) -> bool {
+    pub(super) fn plain_bool(&self, key: &str) -> bool {
         self.sp
             .plain
             .get_variable(key)
@@ -205,7 +208,7 @@ impl IsoZombie {
     }
 
     /// A plain variable's `getVariableString`: "" without a slot.
-    fn plain_string(&self, key: &str) -> String {
+    pub(super) fn plain_string(&self, key: &str) -> String {
         self.sp
             .plain
             .get_variable(key)
@@ -299,28 +302,28 @@ impl IsoZombie {
             return Ok(());
         };
         if current.has_stairs() {
+            if self.path.live_enabled {
+                return Ok(()); // NOT PORTED: the hop from a staircase
+            }
             return Err("IsoGridSquare.isPlayerAbleToHopWallTo: on stairs (not ported)".into());
         }
         let wall = match dir {
-            IsoDirections::N => has_non_hoppable_wall(rd, current, true),
-            IsoDirections::S => has_non_hoppable_wall(rd, opposite, true),
-            IsoDirections::W => has_non_hoppable_wall(rd, current, false),
-            _ => has_non_hoppable_wall(rd, opposite, false),
+            IsoDirections::N => has_non_hoppable_wall(&rd.world.sprites, current, true),
+            IsoDirections::S => has_non_hoppable_wall(&rd.world.sprites, opposite, true),
+            IsoDirections::W => has_non_hoppable_wall(&rd.world.sprites, current, false),
+            _ => has_non_hoppable_wall(&rd.world.sprites, opposite, false),
         };
         if wall {
             return Ok(());
         }
         // BentFences.checkDamageHoppableFence: enabled and the hoppable object between them is bendable
-        if rd.world.fence_thumpers_required >= 1 {
+        // (in the live world the climb goes on and the fence takes no damage)
+        if rd.world.fence_thumpers_required >= 1 && !self.path.live_enabled {
             if let Some(hop) = get_hoppable_to_target(rd, current, opposite) {
-                if let (Some(bent), Some(broken)) =
-                    (&rd.world.bent_fences, &rd.world.broken_fences)
+                if let (Some(bent), Some(broken)) = (&rd.world.bent_fences, &rd.world.broken_fences)
                 {
-                    let dropped: &[(String, Option<i32>)] = rd
-                        .world
-                        .dropped_items
-                        .as_deref()
-                        .map_or(&[], Vec::as_slice);
+                    let dropped: &[(String, Option<i32>)] =
+                        rd.world.dropped_items.as_deref().map_or(&[], Vec::as_slice);
                     let mut overlay = super::iso_zombie_thump::OverlaySquares::new(rd.squares);
                     let mut ctx = crate::zombie::iso::broken_fences::FenceContext {
                         sm: &rd.world.sprites,
@@ -451,7 +454,11 @@ impl IsoZombie {
 
     /// `slideX` / `slideY` of both climbing states: at most 0.05 per 30 FPS frame towards the value.
     fn slide(&mut self, world: &ZombieWorld, along_x: bool, to: f32) {
-        let mut d = 0.05f32 * world.thirty_fps_multiplier();
+        self.slide_by(world, along_x, to, 0.05);
+    }
+
+    pub(super) fn slide_by(&mut self, world: &ZombieWorld, along_x: bool, to: f32, step: f32) {
+        let mut d = step * world.thirty_fps_multiplier();
         let at = if along_x {
             self.character.moving.x
         } else {
@@ -587,34 +594,82 @@ impl IsoZombie {
         self.climb_exit_resume(prev, "bPathfind")
     }
 
-    /// IsoGameCharacter.attackFromWindowsLunge(zombie) as far as it can be decided: it hits when the zombie's right hand
-    /// is closer than 1 to the player, which a zombie at 2 or more cannot reach; a closer one is an `Err` (the hand's
-    /// bone and the hit on the player are not ported).
-    fn attack_from_windows_lunge(&self, rd: &SpRead) -> Result<(), String> {
+    /// zombie.characters.IsoGameCharacter.attackFromWindowsLunge(zombie), the zombie's side: the same level, no closed door,
+    /// wall or window between the squares and the right hand's bone closer than 1. The player's side is
+    /// `PlayerController::receive_window_lunge`. The headless stand-in has no such side: a zombie within 2 is an `Err`.
+    fn attack_from_windows_lunge(&mut self, rd: &SpRead) -> Result<(), String> {
         if !self.sp.target {
             return Ok(());
         }
-        let m = &self.character.moving;
         let p = &rd.world.player;
-        if pz_math::fastfloor(p.z) != pz_math::fastfloor(m.z) {
+        let m = &self.character.moving;
+        let (mx, my, mz) = (m.x, m.y, m.z);
+        if pz_math::fastfloor(p.z) != pz_math::fastfloor(mz) || self.is_dead() {
             return Ok(());
         }
-        let (dx, dy) = (m.x - p.x, m.y - p.y);
-        if dx * dx + dy * dy < 4.0 {
-            return Err(
-                "IsoGameCharacter.attackFromWindowsLunge: a lunging zombie in reach of the player is not ported"
-                    .into(),
+        let near = |x: f32, y: f32, reach: f32| {
+            let (dx, dy) = (x - p.x, y - p.y);
+            dx * dx + dy * dy < reach * reach
+        };
+        if !self.sp.live_player_attack_contacts {
+            return if near(mx, my, 2.0) {
+                Err(
+                    "IsoGameCharacter.attackFromWindowsLunge: the player stand-in cannot be hit"
+                        .into(),
+                )
+            } else {
+                Ok(())
+            };
+        }
+        let Some(current) = Self::sp_square(rd.squares, p.x, p.y, p.z) else {
+            return Ok(());
+        };
+        if let Some(own) = Self::sp_square(rd.squares, mx, my, mz) {
+            let g = Sq(rd.squares);
+            if current.is_door_blocked_to(own, &g)
+                || current.is_wall_to(own, &g)
+                || current.is_window_to(own, &g)
+            {
+                return Ok(());
+            }
+        }
+        // DoSwingCollisionBoneCheck(zombie, "Bip01_R_Hand", 1.0F)
+        if self
+            .live_bone_world("Bip01_R_Hand", 0.0)
+            .is_some_and(|hand| near(hand[0], hand[1], 1.0))
+        {
+            self.sp.player_lunge_contacts.push(
+                crate::zombie::ai::states::attack_state::ZombieAttackContact {
+                    position: [mx, my, mz],
+                    crawling: self.crawling,
+                    inactive: self.inactive,
+                    reaction: String::new(),
+                    fake_dead: false,
+                },
             );
         }
         Ok(())
     }
 
+    /// parameterZombieState.setState(State.valueOf(parameter)); another name changes nothing
+    fn note_voice_state(&mut self, parameter: Option<&str>) {
+        if let Some(s) =
+            parameter.and_then(crate::zombie::audio::zombie_sounds::ZombieState::value_of)
+        {
+            self.sp.notes.state = s;
+        }
+    }
+
     /// `SoundManager.instance.isListenerInRange(x, y, 70)`: the player stand-in is the listener.
     fn listener_in_range(&self, rd: &SpRead) -> bool {
+        self.listener_within(rd, 70.0)
+    }
+
+    pub(super) fn listener_within(&self, rd: &SpRead, range: f32) -> bool {
         let m = &self.character.moving;
         let p = &rd.world.player;
         let (dx, dy) = (p.x - m.x, p.y - m.y);
-        dx * dx + dy * dy < 70.0f32 * 70.0f32
+        dx * dx + dy * dy < range * range
     }
 
     /// ClimbOverFenceState's anim event listeners.
@@ -651,8 +706,23 @@ impl IsoZombie {
                 // `countZombiesClimbingOver(fence) >= 2` damages the fence: only this zombie is climbing
                 self.sp_set_bool("ClimbFenceFlopped", true)?;
             }
+        } else if is("SetState") {
+            self.note_voice_state(parameter);
         } else if is("PlayFenceSound") {
-            if self.listener_in_range(rd) && fence().is_some() {
+            if let Some(object) = fence().filter(|_| self.listener_in_range(rd)) {
+                // a zombie's PlayFenceSound takes the trip type
+                let w = &rd.world;
+                let trip = crate::zombie::audio::player_sounds::FenceObject::of(
+                    object, &w.sprites, &w.alias,
+                )
+                .trip_type();
+                self.sp
+                    .notes
+                    .push(crate::zombie::audio::zombie_sounds::ZombieCue::With(
+                        parameter.unwrap_or_default().to_string(),
+                        "TripObstacleType",
+                        trip,
+                    ));
                 super::iso_zombie_sp::play_sound_impl(
                     rd.world.game_sounds.as_ref(),
                     parameter,
@@ -689,7 +759,18 @@ impl IsoZombie {
         let y_modifier = if t.y as f32 > y && north { -1 } else { 0 };
         self.set_x(t.x as f32 + ox + x_modifier as f32);
         self.set_y(t.y as f32 + oy + y_modifier as f32);
-        // getClimbThroughWindowPositioningParams
+        self.sp.climb.window = Some(self.window_params(rd, t, north)?);
+        self.report_zombie_event("EventClimbWindow");
+        Ok(())
+    }
+
+    /// ClimbThroughWindowState.getClimbThroughWindowPositioningParams with the rest of `setParams`
+    pub(super) fn window_params(
+        &self,
+        rd: &SpRead,
+        t: ThumpTarget,
+        north: bool,
+    ) -> Result<WindowParams, String> {
         let (mut start, mut opposite) = ((t.x, t.y), (t.x, t.y));
         let m = &self.character.moving;
         let dir = if north {
@@ -735,7 +816,7 @@ impl IsoZombie {
             }
         }
         let floor = opposite_square.is_some_and(|s| s.treat_as_solid_floor(&rd.world.alias));
-        self.sp.climb.window = Some(WindowParams {
+        Ok(WindowParams {
             start,
             z: t.z,
             opposite,
@@ -745,9 +826,7 @@ impl IsoZombie {
             floor,
             zombie_on_floor: false,
             prev_state: self.current_state,
-        });
-        self.report_zombie_event("EventClimbWindow");
-        Ok(())
+        })
     }
 
     /// ClimbThroughWindowState.enter
@@ -913,7 +992,18 @@ impl IsoZombie {
                 self.sp_set_bool("ClimbWindowFlopped", true)?;
             }
         }
+        if is("SetState") {
+            self.note_voice_state(parameter);
+        }
         if is("PlayWindowSound") && self.listener_in_range(rd) {
+            // ObstacleType.WINDOW
+            self.sp
+                .notes
+                .push(crate::zombie::audio::zombie_sounds::ZombieCue::With(
+                    parameter.unwrap_or_default().to_string(),
+                    "TripObstacleType",
+                    9.0,
+                ));
             super::iso_zombie_sp::play_sound_impl(
                 rd.world.game_sounds.as_ref(),
                 parameter,
@@ -927,6 +1017,11 @@ impl IsoZombie {
     /// start and end squares on its level.
     pub(crate) fn is_ignore_collide(&self, from: (i32, i32, i32), to: (i32, i32, i32)) -> bool {
         let (start, end, z) = match self.current_state {
+            Some(
+                ZombieState::ThrownOverFence
+                | ZombieState::ThrownOutWindow
+                | ZombieState::ThrownIntoContainer,
+            ) => return true,
             Some(ZombieState::ClimbFence) => match self.sp.climb.fence {
                 Some(p) => (p.start, p.end, p.z),
                 None => return false,

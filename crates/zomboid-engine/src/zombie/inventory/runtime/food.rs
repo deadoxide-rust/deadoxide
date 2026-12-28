@@ -421,6 +421,17 @@ impl World<'_> {
         Ok(())
     }
 
+    /// Food.setAutoAge of a food on the ground (`getOutermostContainer() == null`): aged since the world began.
+    pub fn set_auto_age_on_ground(&mut self, id: ItemId) -> Result<(), String> {
+        let age_increase = self.world_age_days_since_begin()? as f32;
+        let rot = self.food_rot_speed()?;
+        let hours = self.game_time.get_world_age_hours() as f32;
+        self.items[id].age = age_increase * rot;
+        self.items[id].last_aged = hours;
+        self.food_mut(id).last_frozen_update = hours;
+        Ok(())
+    }
+
     /// InventoryItem.setCooked(boolean)
     pub fn set_cooked(&mut self, id: ItemId, cooked: bool) {
         let it = &mut self.items[id];

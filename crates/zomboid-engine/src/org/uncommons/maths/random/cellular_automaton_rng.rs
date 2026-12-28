@@ -34,7 +34,7 @@ const RNG_RULE: [i32; 511] = [
 ];
 
 /// org.uncommons.maths.random.CellularAutomatonRNG
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellularAutomatonRng {
     cells: Box<[i32; AUTOMATON_LENGTH]>,
     current_cell_index: usize,

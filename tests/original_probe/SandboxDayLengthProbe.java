@@ -10,7 +10,7 @@ import zombie.core.random.RandStandard;
 public class SandboxDayLengthProbe {
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-sandbox-probe");
-        ZomboidFileSystem.instance.init(); RandStandard.INSTANCE.init(); LuaManager.init();
+        ZomboidFileSystem.instance.init(); LuaManager.init();
         byte[] bytes = Files.readAllBytes(Path.of(args[0]));
         var opts = SandboxOptions.instance;
         var buffer = ByteBuffer.wrap(bytes); opts.load(buffer);

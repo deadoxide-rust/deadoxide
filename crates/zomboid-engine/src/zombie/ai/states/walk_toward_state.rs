@@ -1,8 +1,8 @@
 //! zombie.ai.states.WalkTowardState
 use crate::zombie::characters::iso_zombie::{IsoZombie, ZombieWorld};
 use crate::zombie::characters::iso_zombie_sp::SpRead;
-use crate::zombie::iso::iso_grid_square::GetSquare;
 use crate::zombie::core::math::pz_math;
+use crate::zombie::iso::iso_grid_square::GetSquare;
 use crate::zombie::iso::vector2::Vector2;
 
 /// IsoUtils.DistanceTo(fromX, fromY, toX, toY): `(float) Math.sqrt(Math.pow(dx, 2.0) + Math.pow(dy, 2.0))`.
@@ -13,37 +13,56 @@ fn distance_to(from_x: f32, from_y: f32, to_x: f32, to_y: f32) -> f32 {
 }
 
 impl IsoZombie {
-    pub fn enable_live_pathfinding(&mut self){self.path.live_enabled=true;}
+    pub fn enable_live_pathfinding(&mut self) {
+        self.path.live_enabled = true;
+    }
 
     /// On admitted spottedNew success, record last seen tile regardless of
     /// repath delay. Host owns the source's allowRepathDelay / Rand.Next(5)
     /// spotting gate and calls request_live_player_path only when admitted.
-    pub fn record_live_path_observation(&mut self,player:[f32;3]){
-        self.path.live_last_seen=Some(player.map(pz_math::fastfloor));
+    pub fn record_live_path_observation(&mut self, player: [f32; 3]) {
+        self.path.live_last_seen = Some(player.map(pz_math::fastfloor));
     }
 
-    pub fn request_live_player_path(&mut self,world:&ZombieWorld,squares:&dyn GetSquare,player:[f32;3])->Result<(),String>{
-        if !self.path.live_enabled{return Err("live pathfinding not enabled".into());}
-        let sp=world.sp.as_ref().ok_or("live player path requires single-player world")?;
-        let rd=SpRead::new(squares,sp);
+    pub fn request_live_player_path(
+        &mut self,
+        world: &ZombieWorld,
+        squares: &dyn GetSquare,
+        player: [f32; 3],
+    ) -> Result<(), String> {
+        if !self.path.live_enabled {
+            return Err("live pathfinding not enabled".into());
+        }
+        let sp = world
+            .sp
+            .as_ref()
+            .ok_or("live player path requires single-player world")?;
+        let rd = SpRead::new(squares, sp);
         self.record_live_path_observation(player);
-        let m=&self.character.moving;
-        if !player.iter().all(|v|v.is_finite()) || pz_math::fastfloor(m.z)!=pz_math::fastfloor(player[2])
-            || !sp.has_chunk_for_square(pz_math::fastfloor(player[0]),pz_math::fastfloor(player[1])){
+        let m = &self.character.moving;
+        if !player.iter().all(|v| v.is_finite())
+            || pz_math::fastfloor(m.z) != pz_math::fastfloor(player[2])
+            || !sp
+                .has_chunk_for_square(pz_math::fastfloor(player[0]), pz_math::fastfloor(player[1]))
+        {
             return Err("live player path requires resident same-level target".into());
         }
-        self.path.path_to_character((m.x,m.y,m.z),player);
-        self.path_to_aux(player[0],player[1],player[2],&rd)?;
+        self.path.path_to_character((m.x, m.y, m.z), player);
+        self.path_to_aux(player[0], player[1], player[2], &rd)?;
         rd.check()
     }
 
-    pub(crate) fn path_to_last_seen_live(&mut self,rd:&SpRead)->Result<bool,String>{
-        let Some([x,y,z])=self.path.live_last_seen else{return Ok(false);};
-        let (tx,ty,tz)=(x as f32+0.5,y as f32+0.5,z as f32);
-        if self.path.is_target_location(tx,ty,tz){return Ok(false);}
-        let m=&self.character.moving;
-        self.path.path_to_location((m.x,m.y,m.z),x,y,z);
-        self.path_to_aux(tx,ty,tz,rd)?;
+    pub(crate) fn path_to_last_seen_live(&mut self, rd: &SpRead) -> Result<bool, String> {
+        let Some([x, y, z]) = self.path.live_last_seen else {
+            return Ok(false);
+        };
+        let (tx, ty, tz) = (x as f32 + 0.5, y as f32 + 0.5, z as f32);
+        if self.path.is_target_location(tx, ty, tz) {
+            return Ok(false);
+        }
+        let m = &self.character.moving;
+        self.path.path_to_location((m.x, m.y, m.z), x, y, z);
+        self.path_to_aux(tx, ty, tz, rd)?;
         Ok(true)
     }
 
@@ -93,7 +112,12 @@ impl IsoZombie {
                 self.path
                     .path_to_character((m.x, m.y, m.z), [p.x, p.y, p.z]);
             } else if self.sp.last_target_seen_x != -1 {
-                if !self.path.live_enabled{return Err("WalkTowardState.execute: pathing to the last seen location is not ported".into());}
+                if !self.path.live_enabled {
+                    return Err(
+                        "WalkTowardState.execute: pathing to the last seen location is not ported"
+                            .into(),
+                    );
+                }
                 self.path_to_last_seen_live(rd)?;
             }
         }
@@ -118,15 +142,18 @@ impl IsoZombie {
                 return Ok(());
             }
         }
-        // `isCollidedWithVehicle()` is false (no vehicle exists)
+        // the target is in no vehicle, so none it is adjacent to clears `isCollidedWithVehicle()`
+        let with_vehicle = self.sp.collided_with_vehicle;
         let mut collided = self.sp.collided_this_frame;
         if collided && self.sp.walk_toward_ignore_offset == Some(false) {
             // IGNORE_TIME is `System.currentTimeMillis()`: only a later `enter` reads it
             self.sp.walk_toward_ignore_offset = Some(true);
-            if self.path.live_enabled { self.path.live_ignore_offset_since=self.path.live_ticks; }
+            if self.path.live_enabled {
+                self.path.live_ignore_offset_since = self.path.live_ticks;
+            }
             collided = !self.walk_toward_is_path_clear(rd)?;
         }
-        if collided {
+        if collided || with_vehicle {
             self.allow_repath_delay = 0.0;
             let (tx, ty, tz) = (
                 pz_math::fastfloor(self.path.target_x),
@@ -196,7 +223,9 @@ impl IsoZombie {
             {
                 self.sp_set_bool("bMoving", false)?;
             }
-            // (tick 2: the zombie state audio parameter, no game state)
+            if self.sp.walk_toward_tick_count == 2 {
+                self.sp.notes.state = crate::zombie::audio::zombie_sounds::ZombieState::Idle;
+            }
             self.sp.walk_toward_tick_count += 1;
         }
         Ok(())

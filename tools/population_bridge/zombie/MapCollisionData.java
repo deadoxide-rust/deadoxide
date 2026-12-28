@@ -16,6 +16,7 @@ public final class MapCollisionData {
     public static native void n_update();
     public static native boolean n_hasDataForThread();
     public static native boolean n_shouldWait();
+    public static native void n_save();
     public static native void n_stop();
 
     private static void writeToStdErr(String message) {

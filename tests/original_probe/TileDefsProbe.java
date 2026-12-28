@@ -42,8 +42,8 @@ public class TileDefsProbe {
             w = (IsoWorld) ((sun.misc.Unsafe) uf.get(null)).allocateInstance(IsoWorld.class);
         }
         IsoSpriteManager sm = IsoSpriteManager.instance;
-        String[] files = {"newtiledefinitions.tiles", "tiledefinitions_erosion.tiles", "tiledefinitions_overlays.tiles",
-            "tiledefinitions_b42chunkcaching.tiles", "tiledefinitions_noiseworks.patch.tiles", "jumbo_trees_big.tiles", "jumbo_trees.tiles"};
+        String[] files = {"tile_definitions/newtiledefinitions.tiles", "tile_definitions/tiledefinitions_erosion.tiles", "tile_definitions/tiledefinitions_overlays.tiles",
+            "tile_definitions/tiledefinitions_b42chunkcaching.tiles", "tile_definitions/tiledefinitions_noiseworks.patch.tiles", "tile_definitions/jumbo_trees_big.tiles", "tile_definitions/jumbo_trees.tiles"};
         int[] nums = {1, 2, 4, 5, -1, 6, 8};
         Method strings = m("LoadTileDefinitionsPropertyStrings", IsoSpriteManager.class, String.class, int.class);
         Method load = m("LoadTileDefinitions", IsoSpriteManager.class, String.class, int.class);

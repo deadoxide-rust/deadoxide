@@ -25,8 +25,16 @@ pub(crate) fn java_double_compare(a: f64, b: f64) -> Ordering {
         return Ordering::Greater;
     }
     const CANONICAL_NAN: u64 = 0x7ff8_0000_0000_0000;
-    let a = (if a.is_nan() { CANONICAL_NAN } else { a.to_bits() }) as i64;
-    let b = (if b.is_nan() { CANONICAL_NAN } else { b.to_bits() }) as i64;
+    let a = (if a.is_nan() {
+        CANONICAL_NAN
+    } else {
+        a.to_bits()
+    }) as i64;
+    let b = (if b.is_nan() {
+        CANONICAL_NAN
+    } else {
+        b.to_bits()
+    }) as i64;
     a.cmp(&b)
 }
 

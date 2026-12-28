@@ -1,0 +1,17 @@
+# branch feat/menus-hud: the classes of the objects the OnCreatePlayer HUD (ISPlayerDataObject, ISCharacterInfoWindow,
+# ISEquippedItem, ISHotbar) calls methods on
+zombie.characters.traits.CharacterTraits
+zombie.characters.BodyDamage.BodyDamage
+zombie.characters.BodyDamage.BodyPart
+zombie.characters.BodyDamage.Fitness
+zombie.characters.BodyDamage.Nutrition
+zombie.characters.IsoGameCharacter$XP
+zombie.characters.Safety
+zombie.characters.Moodles.Moodles
+zombie.ui.NewHealthPanel
+zombie.ui.RadialMenu
+zombie.ui.VehicleGauge
+zombie.iso.areas.DesignationZoneAnimal
+zombie.core.SurvivalGuideEntry
+zombie.ui.SpeedControls
+zombie.ui.MoodlesUI

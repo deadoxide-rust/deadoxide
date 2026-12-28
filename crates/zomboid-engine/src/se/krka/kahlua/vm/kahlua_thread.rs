@@ -12,8 +12,8 @@ use super::kahlua_util::{
 };
 use super::lua_closure::{LuaClosure, Proto};
 use super::object::{
-    cast_table, lstr, CoroutineRef, JavaClass, JavaFunction, LuaStr, Object, TableRef, Throwable,
-    ThrowableObject, R,
+    cast_table, lstr, CoroutineRef, JavaClass, JavaFunction, KeyHasher, LuaStr, Object, TableRef,
+    Throwable, ThrowableObject, R,
 };
 use crate::se::krka::kahlua::j2se::j2se_platform::J2SEPlatform;
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTableImpl;
@@ -93,7 +93,10 @@ enum Flow {
 pub struct KahluaThread {
     root_coroutine: CoroutineRef,
     pub current_coroutine: CoroutineRef,
-    cached_metatables: HashMap<&'static str, Option<TableRef>>,
+    cached_metatables:
+        HashMap<&'static str, Option<TableRef>, std::hash::BuildHasherDefault<KeyHasher>>,
+    /// The metatable operations' names as Lua strings, each made once.
+    meta_op_keys: Vec<(&'static str, Object)>,
     pub platform: Rc<J2SEPlatform>,
     /// What `print` wrote (`getOut().println`), lines ended by "\n".
     pub out: String,
@@ -103,13 +106,19 @@ pub struct KahluaThread {
 }
 
 impl KahluaThread {
+    /// Not in the original: the thread's coroutines, for `vm::release`.
+    pub(crate) fn coroutines(&self) -> [Object; 2] {
+        [&self.root_coroutine, &self.current_coroutine].map(|c| Object::Coroutine(c.clone()))
+    }
+
     /// se.krka.kahlua.vm.KahluaThread.<init>(Platform, KahluaTable)
     pub fn new(platform: Rc<J2SEPlatform>, environment: TableRef) -> KahluaThread {
         let root = Coroutine::new(Some(environment), true);
         KahluaThread {
             current_coroutine: root.clone(),
             root_coroutine: root,
-            cached_metatables: HashMap::new(),
+            cached_metatables: HashMap::default(),
+            meta_op_keys: Vec::new(),
             platform,
             out: String::new(),
             reset: false,
@@ -130,6 +139,7 @@ impl KahluaThread {
         let top = co.borrow().get_top();
         let base = top - n_arguments - 1;
         let o = co.borrow().stack_get(base);
+        let _timed = crate::perf::lua_call(&o);
         match o {
             Object::Nil => Err(Throwable::runtime("tried to call nil")),
             Object::Function(f) => self
@@ -234,6 +244,7 @@ impl KahluaThread {
         })?;
         let mut st = Self::load_state(cf)?;
         loop {
+            Self::exec_plain(&st);
             match self.exec_one(&mut st) {
                 Ok(Flow::Next) => {}
                 Ok(Flow::Return) => return Ok(()),
@@ -333,9 +344,154 @@ impl KahluaThread {
             .unwrap_or_else(|| "unknown".into())
     }
 
+    /// The run of instructions from the current one that only touch this frame's registers, constants and plain table
+    /// entries, with the coroutine borrowed once; stops, `pc` on it, at the first that calls, throws, needs a
+    /// metatable's function or leaves the frame. Each does what its case in `exec_one` does.
+    fn exec_plain(st: &LoopState) {
+        let me = &st.cf.coroutine;
+        let mut co = me.borrow_mut();
+        let (frame, stack) = co.frame_and_stack(st.cf.idx);
+        let Some(regs) = stack.get(frame.local_base as usize..) else {
+            return;
+        };
+        if regs.len() < 256 {
+            return;
+        }
+        let base = frame.local_base as usize;
+        let (code, constants) = (&st.prototype.code[..], &st.prototype.constants[..]);
+        // the operand of `rk`
+        macro_rules! rk {
+            ($i:expr) => {
+                match $i {
+                    i if i < 256 => &stack[base + i as usize],
+                    i => match constants.get(i as usize - 256) {
+                        Some(k) => k,
+                        None => return,
+                    },
+                }
+            };
+        }
+        while let Some(&op) = code.get(frame.pc as usize) {
+            let (a, b, c) = (base + get_a8(op) as usize, get_b9(op), get_c9(op));
+            let mut next = frame.pc + 1;
+            match op & 63 {
+                0 if b < 256 => stack[a] = stack[base + b as usize].clone(),
+                1 => match constants.get(get_bx(op) as usize) {
+                    Some(k) => stack[a] = k.clone(),
+                    None => return,
+                },
+                2 => {
+                    stack[a] = Object::Boolean(b != 0);
+                    next += i32::from(c != 0);
+                }
+                4 => {
+                    let Some(upvalue) = st.closure.upvalues.get(b as usize) else {
+                        return;
+                    };
+                    let v = upvalue.borrow().get_value_in(me, stack);
+                    stack[a] = v;
+                }
+                5 => {
+                    let Some(key) = constants.get(get_bx(op) as usize) else {
+                        return;
+                    };
+                    match KahluaTableImpl::rawget(&st.closure.env.borrow(), key) {
+                        Ok(v) if !v.is_nil() => stack[a] = v,
+                        _ => return,
+                    }
+                }
+                6 | 11 if b < 256 => {
+                    let Object::Table(t) = &stack[base + b as usize] else {
+                        return;
+                    };
+                    match KahluaTableImpl::rawget(t, rk!(c)) {
+                        Ok(v) if !v.is_nil() => {
+                            if op & 63 == 11 {
+                                if a + 1 >= stack.len() {
+                                    return;
+                                }
+                                stack[a + 1] = stack[base + b as usize].clone();
+                            }
+                            stack[a] = v;
+                        }
+                        _ => return,
+                    }
+                }
+                12..=15 => {
+                    let (Object::Number(x), Object::Number(y)) = (rk!(b), rk!(c)) else {
+                        return;
+                    };
+                    stack[a] = Object::Number(to_double(match op & 63 {
+                        12 => x + y,
+                        13 => x - y,
+                        14 => x * y,
+                        _ => x / y,
+                    }));
+                }
+                19 if b < 256 => {
+                    stack[a] = Object::Boolean(!bool_eval(&stack[base + b as usize]));
+                }
+                22 => next += get_sbx(op),
+                23 => {
+                    let equal = match (rk!(b), rk!(c)) {
+                        (Object::Number(x), Object::Number(y)) => x == y,
+                        (Object::String(x), Object::String(y)) => x[..] == y[..],
+                        (Object::Nil, Object::Nil) => true,
+                        // nil has no metatable, so no `__eq` applies
+                        (Object::Nil, _) | (_, Object::Nil) => false,
+                        _ => return,
+                    };
+                    next += i32::from(equal == (get_a8(op) == 0));
+                }
+                24 | 25 => {
+                    let (Object::Number(x), Object::Number(y)) = (rk!(b), rk!(c)) else {
+                        return;
+                    };
+                    let r = if op & 63 == 24 { x < y } else { x <= y };
+                    next += i32::from(r == (get_a8(op) == 0));
+                }
+                26 => next += i32::from(bool_eval(&stack[a]) == (c == 0)),
+                27 if b < 256 => {
+                    if bool_eval(&stack[base + b as usize]) != (c == 0) {
+                        stack[a] = stack[base + b as usize].clone();
+                    } else {
+                        next += 1;
+                    }
+                }
+                31 => {
+                    let Some([Object::Number(i), Object::Number(end), Object::Number(step), _]) =
+                        stack.get(a..a + 4)
+                    else {
+                        return;
+                    };
+                    let i = i + step;
+                    // the end of the loop clears the registers up to the top: `exec_other`
+                    if !(if *step > 0.0 { i <= *end } else { i >= *end }) {
+                        return;
+                    }
+                    stack[a] = Object::Number(to_double(i));
+                    stack[a + 3] = Object::Number(to_double(i));
+                    next += get_sbx(op);
+                }
+                _ => return,
+            }
+            frame.pc = next;
+        }
+    }
+
     /// One instruction of `luaMainloop`'s switch.
     fn exec_one(&mut self, st: &mut LoopState) -> R<Flow> {
         let op = Self::fetch(st)?;
+        match op & 63 {
+            28 => self.op_call(st, op),
+            29 => self.op_tailcall(st, op),
+            30 => self.op_return(st, op),
+            _ => self.exec_other(st, op),
+        }
+    }
+
+    /// The instructions of `exec_one` that stay in the frame.
+    fn exec_other(&mut self, st: &mut LoopState, op: i32) -> R<Flow> {
         let opcode = op & 63;
         let cf = st.cf.clone();
         match opcode {
@@ -622,9 +778,6 @@ impl KahluaThread {
                     cf.with_mut(|f| f.pc += 1);
                 }
             }
-            28 => return self.op_call(st, op),
-            29 => return self.op_tailcall(st, op),
-            30 => return self.op_return(st, op),
             31 => {
                 let a = get_a8(op);
                 let mut iter = from_double(&cf.get(a))?;
@@ -754,17 +907,22 @@ impl KahluaThread {
                 Self::func_name(st)
             )));
         }
-        let fun = self.prepare_metatable_call(&fun_object)?;
-        if fun.is_nil() {
-            return Err(fail(&format!(
-                "Object {} did not have __call metatable set",
-                fun_object.java_to_string()
-            )));
-        }
-        if !fun.same(&fun_object) {
-            local_base2 = return_base2;
-            n_arguments += 1;
-        }
+        let fun = if matches!(fun_object, Object::Closure(_)) {
+            fun_object
+        } else {
+            let fun = self.prepare_metatable_call(&fun_object)?;
+            if fun.is_nil() {
+                return Err(fail(&format!(
+                    "Object {} did not have __call metatable set",
+                    fun_object.java_to_string()
+                )));
+            }
+            if !fun.same(&fun_object) {
+                local_base2 = return_base2;
+                n_arguments += 1;
+            }
+            fun
+        };
         match fun {
             Object::Closure(lc) => {
                 let can_yield = cf.with(|f| f.can_yield);
@@ -971,15 +1129,22 @@ impl KahluaThread {
     }
 
     /// se.krka.kahlua.vm.KahluaThread.getMetaOp
-    pub fn get_meta_op(&mut self, o: &Object, meta_op: &str) -> R<Object> {
+    pub fn get_meta_op(&mut self, o: &Object, meta_op: &'static str) -> R<Object> {
         match self.getmetatable(o, true)? {
-            Object::Table(meta) => KahluaTableImpl::rawget(&meta, &Object::str(meta_op)),
+            Object::Table(meta) => {
+                let known = self.meta_op_keys.iter().position(|(n, _)| *n == meta_op);
+                let i = known.unwrap_or_else(|| {
+                    self.meta_op_keys.push((meta_op, Object::str(meta_op)));
+                    self.meta_op_keys.len() - 1
+                });
+                KahluaTableImpl::rawget(&meta, &self.meta_op_keys[i].1)
+            }
             _ => Ok(Object::Nil),
         }
     }
 
     /// se.krka.kahlua.vm.KahluaThread.getCompMetaOp
-    fn get_comp_meta_op(&mut self, a: &Object, b: &Object, meta_op: &str) -> R<Object> {
+    fn get_comp_meta_op(&mut self, a: &Object, b: &Object, meta_op: &'static str) -> R<Object> {
         let meta1 = self.getmetatable(a, true)?;
         let meta2 = self.getmetatable(b, true)?;
         match (meta1, meta2) {
@@ -997,7 +1162,7 @@ impl KahluaThread {
     }
 
     /// se.krka.kahlua.vm.KahluaThread.getBinMetaOp
-    fn get_bin_meta_op(&mut self, a: &Object, b: &Object, meta_op: &str) -> R<Object> {
+    fn get_bin_meta_op(&mut self, a: &Object, b: &Object, meta_op: &'static str) -> R<Object> {
         let op = self.get_meta_op(a, meta_op)?;
         if !op.is_nil() {
             Ok(op)

@@ -197,4 +197,78 @@ impl CharacterJoypadButtonBindings {
     pub fn get_joypad_axis2d(&self, ordinal: usize) -> Option<&'static str> {
         self.binding[ordinal].and_then(|b| b.get_axis2d())
     }
+
+    /// zombie.characters.CharacterJoypadButtonBinding.getAxisMinThreshold
+    pub fn get_axis_min_threshold(&self, ordinal: usize) -> f32 {
+        self.binding[ordinal].map_or(0.0, |b| b.get_min())
+    }
+
+    /// zombie.characters.CharacterJoypadButtonBinding.getAxisMaxThreshold
+    pub fn get_axis_max_threshold(&self, ordinal: usize) -> f32 {
+        self.binding[ordinal].map_or(0.0, |b| b.get_max())
+    }
+
+    /// zombie.characters.CharacterJoypadButtonBinding.isAxisMaxThresholdInfinity
+    pub fn is_axis_max_threshold_infinity(&self, ordinal: usize) -> bool {
+        self.get_axis_max_threshold(ordinal) > 1.0
+    }
+
+    /// zombie.characters.CharacterJoypadButtonBinding.findBindings(JoypadButton): PZArrayUtil.filtered over
+    /// allBindings, the ordinals whose getJoypadButton is `button`, in order.
+    pub fn find_bindings_button(&self, button: Option<&str>) -> Vec<usize> {
+        (0..CONSTANTS.len())
+            .filter(|&i| self.get_joypad_button(i) == button)
+            .collect()
+    }
+
+    /// zombie.characters.CharacterJoypadButtonBinding.findBindings(JoypadAxis1d)
+    pub fn find_bindings_axis1d(&self, axis: Option<&str>) -> Vec<usize> {
+        (0..CONSTANTS.len())
+            .filter(|&i| self.get_joypad_axis1d(i) == axis)
+            .collect()
+    }
+
+    /// zombie.characters.CharacterJoypadButtonBinding.findBindings(JoypadAxis2d)
+    pub fn find_bindings_axis2d(&self, axis: Option<&str>) -> Vec<usize> {
+        (0..CONSTANTS.len())
+            .filter(|&i| self.get_joypad_axis2d(i) == axis)
+            .collect()
+    }
+}
+
+/// zombie.characters.CharacterJoypadButtonBinding.getNameTranslationKey
+pub fn get_name_translation_key(name: &str) -> String {
+    format!("UI_optionscreen_gamepad_CharacterJoypadButtonBinding_name_{name}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The default bindings of the decompiled enum: the B button triggers five actions, the axes none.
+    #[test]
+    fn find_bindings_filters_the_defaults_in_order() {
+        let b = CharacterJoypadButtonBindings::default();
+        let names = |v: Vec<usize>| v.into_iter().map(|i| CONSTANTS[i].0).collect::<Vec<_>>();
+        assert_eq!(
+            names(b.find_bindings_button(Some("B"))),
+            [
+                "CancelAction",
+                "ClosePanel",
+                "ClimbThrough",
+                "SmashWindow",
+                "Brakes"
+            ]
+        );
+        assert_eq!(
+            names(b.find_bindings_axis1d(Some("RightTrigger"))),
+            ["PrecisionAim", "Attack"]
+        );
+        assert_eq!(names(b.find_bindings_axis2d(Some("LeftStick"))), ["Run"]);
+        let aim = CharacterJoypadButtonBindings::ordinal("Aim").unwrap_or(0);
+        assert!(b.is_axis_max_threshold_infinity(aim));
+        assert_eq!(b.get_axis_min_threshold(aim), 0.1);
+        let interact = CharacterJoypadButtonBindings::ordinal("Interact").unwrap_or(0);
+        assert!(!b.is_axis_max_threshold_infinity(interact));
+    }
 }

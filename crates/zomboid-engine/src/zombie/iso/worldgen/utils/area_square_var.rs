@@ -68,11 +68,14 @@ impl AreaSquareVar {
     pub fn set_ymax(&mut self, ymax: i32) {
         self.ymax = ymax;
     }
+}
 
-    /// zombie.iso.worldgen.utils.AreaSquareVar.toString — note the class name in the text is "CellSquare",
-    /// not AreaSquareVar; kept as the original prints it.
-    pub fn to_string(&self) -> String {
-        format!(
+/// zombie.iso.worldgen.utils.AreaSquareVar.toString — note the class name in the text is "CellSquare",
+/// not AreaSquareVar; kept as the original prints it.
+impl std::fmt::Display for AreaSquareVar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
             "CellSquare{{xmin={}, xmax={}, ymin={}, ymax={}}}",
             self.xmin, self.xmax, self.ymin, self.ymax
         )

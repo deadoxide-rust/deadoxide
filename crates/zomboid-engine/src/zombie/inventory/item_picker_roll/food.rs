@@ -4,7 +4,7 @@
 use super::*;
 
 /// The fields of a `Food` the roll touches (an `InventoryItem` with `ItemType.FOOD` made by `Item.InstanceItem`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FoodState {
     /// `InventoryItem.age` (days).
     pub age: f32,
@@ -80,7 +80,7 @@ impl FoodState {
     }
 
     /// `Food.setFreezingTime`: 100 or more freezes it (and caps the time), 0 or less thaws it.
-    fn set_freezing_time(&mut self, mut freezing_time: f32) {
+    pub(super) fn set_freezing_time(&mut self, mut freezing_time: f32) {
         if freezing_time >= 100.0f32 {
             self.frozen = true;
             freezing_time = 100.0f32;
@@ -216,7 +216,7 @@ impl FoodState {
     }
 }
 
-impl LootRoller<'_> {
+impl<R: JavaRandom> LootRoller<'_, R> {
     /// `SandboxOptions.fridgeFactor` as `Food.getFridgeFactor` reads it.
     fn fridge_factor(&self) -> Result<f32, String> {
         let v = self
@@ -249,7 +249,7 @@ impl LootRoller<'_> {
     }
 
     /// `GameTime.getWorldAgeDaysSinceBegin` of the roller's `GameTime`.
-    pub(super) fn world_age_days(&self) -> Result<f64, String> {
+    pub fn world_age_days(&self) -> Result<f64, String> {
         let since_apo = self
             .sandbox
             .get_int("TimeSinceApo")

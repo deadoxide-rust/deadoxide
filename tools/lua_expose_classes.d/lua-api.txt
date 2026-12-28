@@ -1,0 +1,16 @@
+# Role (`IsoPlayer.getRole`), and what an item answers: its ammunition, its models, how a gun reloads
+zombie.characters.Role
+zombie.scripting.objects.AmmoType
+zombie.scripting.objects.ModelKey
+zombie.scripting.objects.WeaponReloadType
+# The world map's first two APIs (`UIWorldMap.getAPIv1/getAPIv2`) and the styles of its layers
+zombie.worldMap.UIWorldMapV1
+zombie.worldMap.UIWorldMapV2
+zombie.worldMap.styles.WorldMapStyleV1
+zombie.worldMap.styles.WorldMapStyleV1$WorldMapStyleLayerV1
+zombie.worldMap.styles.WorldMapStyleV1$WorldMapLineStyleLayerV1
+zombie.worldMap.styles.WorldMapStyleV1$WorldMapPolygonStyleLayerV1
+zombie.worldMap.styles.WorldMapStyleV1$WorldMapTextureStyleLayerV1
+zombie.worldMap.styles.WorldMapStyleV2
+zombie.worldMap.styles.WorldMapStyleV2$WorldMapPyramidStyleLayerV1
+zombie.worldMap.styles.WorldMapStyleV2$WorldMapTextStyleLayerV1

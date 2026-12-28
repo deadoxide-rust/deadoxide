@@ -1,5 +1,5 @@
 /// zombie.iso.MetaObject: an object placed in a room by the map editor; coordinates are relative to the room's corner.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct MetaObject {
     pub r#type: i32,
     pub x: i32,

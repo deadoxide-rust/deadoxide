@@ -1,8 +1,7 @@
 //! zombie.audio.GameSound and zombie.audio.GameSoundClip: the data a `sound` script fills (category, loop, 3D, master
 //! volume, clips with event, file, distances, volume, pitch and reverb), their defaults and the values derived from
-//! them. The FMOD side of both classes (`FMOD_STUDIO_EVENT_DESCRIPTION` handles, `hasSustainPoints`, `hasParameter`,
-//! `numClipsUsingParameter`) needs the FMOD banks and is not ported: without FMOD the handles are never set (the
-//! dedicated server never runs `GameSounds.initClipEvents`).
+//! them. The FMOD side (`hasSustainPoints`, `hasParameter`, `GameSounds.initClipEvents`) is in
+//! `fmod::fmod::fmod_sound_emitter::SoundCore`, which has the banks; without FMOD the event descriptions stay unset.
 //!
 //! The original's `GameSoundClip.gameSound` back reference is not kept (the owner passes itself where a method of the
 //! clip reads it); `GameSoundClip.checkReloaded` (hot reload of scripts) is not ported.
@@ -50,10 +49,13 @@ pub const INIT_FLAG_DISTANCE_MAX: i16 = 2;
 /// zombie.audio.GameSoundClip.INIT_FLAG_STOP_IMMEDIATE
 pub const INIT_FLAG_STOP_IMMEDIATE: i16 = 4;
 
-/// zombie.audio.GameSoundClip, without the FMOD event descriptions.
+/// zombie.audio.GameSoundClip
 #[derive(Clone, Debug, PartialEq)]
 pub struct GameSoundClip {
     pub event: Option<String>,
+    /// `eventDescription`: an index into `FmodTables::events`
+    pub event_description: Option<usize>,
+    pub event_description_mp: Option<usize>,
     pub file: Option<String>,
     pub volume: f32,
     pub pitch: f32,
@@ -71,6 +73,8 @@ impl GameSoundClip {
     pub fn new(game_sound: &GameSound) -> GameSoundClip {
         GameSoundClip {
             event: None,
+            event_description: None,
+            event_description_mp: None,
             file: None,
             volume: 1.0,
             pitch: 1.0,

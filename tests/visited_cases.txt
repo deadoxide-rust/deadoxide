@@ -83,3 +83,34 @@ openhex 000000640000000000000000000000010000000100000008
 openhex 00
 openhex 0000000000000000000000000000000000000000000000000000000000000000
 dump
+# the player walking: units marked when another one is reached, edges on multiples of 32, forgetting
+open none
+update 8303.5 11689.5
+dump
+update 8304.2 11690.9
+dump
+update 8311 11687
+dump
+update 8311.9 11687.1
+dump
+update 8312 11688
+dump
+update 8343.5 11719.9
+dump
+update 6.5 6.5
+dump
+update 24.9 25
+dump
+update 39 39
+dump
+update 12000.4 900.3
+dump
+setKnownCells 30 40 34 46
+dump
+forget
+dump
+update 12000.4 900.3
+dump
+update 12000.4 900.3
+save
+dump

@@ -9,7 +9,8 @@ use super::types::literature::LiteratureSave;
 use super::types::moveable::MoveableSave;
 use super::types::{InventoryContainerSave, KeySave, MapItemSave, RadioSave};
 use crate::java_nio::{
-    read_string, unpack_byte_to_float_unit, BitHeaderRead, ByteBuffer, HeaderSize,
+    pack_float_unit_to_byte, read_string, unpack_byte_to_float_unit, write_string, BitHeaderRead,
+    BitHeaderWrite, ByteBuffer, ByteBufferWriter, HeaderSize,
 };
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::{KahluaTable, LuaValue};
 use crate::zombie::core::math::pz_math;
@@ -132,6 +133,31 @@ pub trait ItemFactory {
     fn is_obsolete(&self, full_type: &str) -> bool;
     /// `ZomboidRadio.getInstance().getRecordedMedia().getMediaDataFromIndex(index)`: the media id, `None` for null.
     fn media_data_from_index(&self, index: i16) -> Option<String>;
+    /// The weight zombie.inventory.types.Moveable.ReadFromWorldSprite gives an item of this sprite: `None` for a sprite
+    /// it does not read, or where the caller has no sprites.
+    fn moveable_weight(&self, _sprite: &str) -> Option<f32> {
+        None
+    }
+    /// `Rand.Next(max)` for a load that draws (Key.setKeyId(-1)); `None` where the caller has no Rand to give (the
+    /// draw is not modelled there and the id stays -1).
+    fn rand_next(&self, _max: i32) -> Option<i32> {
+        None
+    }
+    /// zombie.inventory.InventoryItemFactory.CreateItem (short) with the `Rand` draws of the creation
+    /// (`Item.InstanceItem`, `createItemInternal`) made through `rand`. The default draws nothing.
+    fn create_item_drawing(
+        &self,
+        registry_id: i16,
+        _rand: &mut dyn super::inventory_item_factory::ItemRand,
+    ) -> Result<Option<ItemTemplate>, String> {
+        Ok(self.create_item(registry_id))
+    }
+    /// The `CreateItem(short)` of an item load (`InventoryItem.loadItem`, a weapon's parts): `create_item_drawing`
+    /// with the load's `Rand` where the caller has one (the chunk loads' `RandItems`), else `create_item` without
+    /// draws.
+    fn load_create_item(&self, registry_id: i16) -> Result<Option<ItemTemplate>, String> {
+        Ok(self.create_item(registry_id))
+    }
 }
 
 /// Errors of features this port does not read yet: unlike the original's exceptions (which make the item null) they
@@ -160,6 +186,9 @@ pub enum ItemKind {
     Moveable(MoveableSave),
     Radio(MoveableSave, RadioSave),
     Weapon(Box<HandWeaponSave>),
+    /// zombie.inventory.types.AnimalInventoryItem: the bytes of its `IsoAnimal.save(output, net, false)`. The live
+    /// animals own the animal itself while the session has it.
+    Animal(Vec<u8>),
 }
 
 /// zombie.inventory.InventoryItem, the state `load` reads or resets.
@@ -184,7 +213,7 @@ pub struct InventoryItem {
     /// `col` (r, g, b, a).
     pub col: [f32; 4],
     pub item_capacity: f32,
-    /// `table` (modData) as loaded, without the `customName` entry (see `custom_name_entry`).
+    /// `table` (modData) as loaded, with the `customName` entry of the file or of the name (see `custom_name_entry`).
     pub table: Option<KahluaTable>,
     /// The value `setCustomName` rawsets as modData `customName`: `Some(None)` is `originalName` (the item script's
     /// translated display name, not modelled).
@@ -196,6 +225,8 @@ pub struct InventoryItem {
     pub byte_data: Option<Vec<u8>>,
     /// Registry ids of `extraItems` (field initialiser: an empty list).
     pub extra_items: Vec<i16>,
+    /// The full types of `extra_items` the factory knows (the list the original keeps).
+    pub extra_item_types: Vec<String>,
     pub custom_name: bool,
     /// `actualWeight` where the save sets a custom weight.
     pub custom_weight: Option<f32>,
@@ -235,7 +266,311 @@ pub struct InventoryItem {
     pub raw: Vec<u8>,
 }
 
+impl ItemKind {
+    /// What the item's class writes after `InventoryItem.save` (the `save` of each class of zombie.inventory.types).
+    pub fn save(
+        &self,
+        w: &mut ByteBufferWriter,
+        factory: &dyn ItemFactory,
+        not_written_inside: &mut Vec<String>,
+    ) -> Result<(), String> {
+        match self {
+            ItemKind::Plain => {}
+            ItemKind::Key(k) => k.save(w),
+            ItemKind::AlarmClock(a) => a.save(w),
+            ItemKind::Clothing(c, alarm) => {
+                c.save(w)?;
+                if let Some(a) = alarm {
+                    a.save(w);
+                }
+            }
+            // zombie.inventory.types.InventoryContainer.save
+            ItemKind::Container(b) => {
+                w.put_int(b.container.id);
+                w.put_int(b.weight_reduction);
+                w.put_bytes(&b.container.save_items(factory, not_written_inside)?.0);
+            }
+            ItemKind::Food(f) => f.save(w)?,
+            ItemKind::Literature(l) => l.save(w)?,
+            ItemKind::Map(m) => m.save(w),
+            ItemKind::Moveable(m) => m.save(w),
+            ItemKind::Radio(m, r) => {
+                m.save(w);
+                r.save(w);
+            }
+            ItemKind::Weapon(h) => h.save(w)?,
+            // zombie.inventory.types.AnimalInventoryItem.save
+            ItemKind::Animal(a) => w.put_bytes(a),
+        }
+        Ok(())
+    }
+}
+
 impl InventoryItem {
+    /// zombie.inventory.InventoryItem.save(ByteBuffer, boolean): write the base fields in Java flag order, then the
+    /// supported subclass's own save body. Other subclass bodies remain unported.
+    pub fn save_item(&self, output: &mut ByteBufferWriter, id_value: i32) -> Result<(), String> {
+        match (&self.item_type, &self.kind) {
+            (ItemType::Normal | ItemType::Drainable | ItemType::WeaponPart, ItemKind::Plain)
+            | (ItemType::Clothing, ItemKind::Clothing(_, None)) => {}
+            _ => return Err(not_ported("InventoryItem.save subclass")),
+        }
+        self.save_base(output, id_value)?;
+        if let ItemKind::Clothing(clothing, None) = &self.kind {
+            clothing.save(output)?;
+        }
+        Ok(())
+    }
+
+    /// The length int and the bytes `saveWithSize` writes, for a loaded item: the base part is written, the
+    /// subclass's part taken from the bytes the item was loaded from, or written when it changed since. An item whose
+    /// base part does not come out as it was read is an error.
+    pub fn save_changed(&self, factory: &dyn ItemFactory) -> Result<Vec<u8>, String> {
+        let mut not_written = Vec::new();
+        let bytes = self.save_changed_into(factory, &mut not_written)?;
+        match not_written.pop() {
+            Some(e) => Err(e),
+            None => Ok(bytes),
+        }
+    }
+
+    /// `save_changed`, where the items in a bag that cannot be written as they are only get named.
+    pub(super) fn save_changed_into(
+        &self,
+        factory: &dyn ItemFactory,
+        not_written_inside: &mut Vec<String>,
+    ) -> Result<Vec<u8>, String> {
+        // Key.save writes getKeyId(): the id set since the item was made or loaded
+        if let ItemKind::Key(k) = &self.kind {
+            if k.key_id.unwrap_or(-1) != self.key_id {
+                let mut own = self.clone();
+                own.kind = ItemKind::Key(KeySave {
+                    key_id: Some(self.key_id),
+                    number_of_key: k.number_of_key,
+                });
+                return own.save_changed_into(factory, not_written_inside);
+            }
+        }
+        let mut w = ByteBufferWriter::new();
+        if self.save_item_with_size(&mut w).is_ok() {
+            return Ok(w.bytes().to_vec());
+        }
+        let not_written = || not_ported(&format!("InventoryItem.save of {}", self.full_type));
+        let loaded = InventoryItem::load_item(
+            &mut crate::java_nio::ByteBuffer::wrap(&self.raw),
+            crate::zombie::iso::chunk_save::WORLD_VERSION,
+            factory,
+        )?
+        .ok_or_else(not_written)?;
+        // items saved as identical share the first one's bytes: theirs differ by the id, after the size, the registry
+        // id and the save type
+        let mut same = self.clone();
+        same.id = loaded.id;
+        if same == loaded {
+            let mut raw = self.raw.clone();
+            raw[7..11].copy_from_slice(&self.id.to_be_bytes());
+            return Ok(raw);
+        }
+        let mut read = ByteBufferWriter::new();
+        loaded.save_base(&mut read, loaded.id)?;
+        // what the subclass wrote, where it did not change
+        let same = self.raw[4..]
+            .strip_prefix(read.bytes())
+            .filter(|_| self.kind == loaded.kind);
+        let mut w = ByteBufferWriter::new();
+        match same {
+            Some(bytes) => w.put_bytes(bytes),
+            None => self.kind.save(&mut w, factory, not_written_inside)?,
+        }
+        let subclass = w.bytes();
+        let mut body = ByteBufferWriter::new();
+        self.save_base(&mut body, self.id)?;
+        let mut out = ((body.bytes().len() + subclass.len()) as i32)
+            .to_be_bytes()
+            .to_vec();
+        out.extend_from_slice(body.bytes());
+        out.extend_from_slice(subclass);
+        Ok(out)
+    }
+
+    /// `InventoryItem.save` itself, without what the subclasses append.
+    fn save_base(&self, output: &mut ByteBufferWriter, id_value: i32) -> Result<(), String> {
+        output.put_short(self.registry_id);
+        output.put(-1);
+        output.put_int(id_value);
+        let mut header = BitHeaderWrite::alloc_write(HeaderSize::Byte, output);
+        if self.uses != 1 {
+            header.add_flags(1);
+            output.put_int(self.uses);
+        }
+        if self.condition != self.condition_max {
+            header.add_flags(4);
+            output.put(self.condition as i8);
+        }
+        if let Some(visual) = &self.visual {
+            header.add_flags(8);
+            visual.save(output)?;
+        }
+        if self.custom_color && self.col != [1.0; 4] {
+            header.add_flags(16);
+            for color in self.col {
+                output.put(pack_float_unit_to_byte(color));
+            }
+        }
+        if self.item_capacity != -1.0 {
+            header.add_flags(32);
+            output.put_float(self.item_capacity);
+        }
+        let mut bits = BitHeaderWrite::alloc_write(HeaderSize::Integer, output);
+        if let Some(table) = self.table.as_ref().filter(|t| !t.entries.is_empty()) {
+            bits.add_flags(1);
+            table.save(output);
+        }
+        if self.activated {
+            bits.add_flags(2);
+        }
+        if self.have_been_repaired != 0 {
+            bits.add_flags(4);
+            output.put_short(self.have_been_repaired as i16);
+        }
+        if let Some(name) = &self.name {
+            bits.add_flags(8);
+            write_string(output, Some(name));
+        }
+        if let Some(data) = &self.byte_data {
+            bits.add_flags(16);
+            output.put_int(data.len() as i32);
+            output.put_bytes(data);
+        }
+        if !self.extra_items.is_empty() {
+            bits.add_flags(32);
+            output.put_int(self.extra_items.len() as i32);
+            for id in &self.extra_items {
+                output.put_short(*id);
+            }
+        }
+        if self.custom_name {
+            bits.add_flags(64);
+        }
+        if let Some(weight) = self.custom_weight {
+            bits.add_flags(128);
+            output.put_float(weight);
+        }
+        // a Key has its own `keyId`: this field of InventoryItem stays -1 there
+        if self.key_id != -1 && !matches!(self.kind, ItemKind::Key(_)) {
+            bits.add_flags(256);
+            output.put_int(self.key_id);
+        }
+        if self.remote_control_id != -1 || self.remote_range != 0 {
+            bits.add_flags(1024);
+            output.put_int(self.remote_control_id);
+            output.put_int(self.remote_range);
+        }
+        if [self.color_red, self.color_green, self.color_blue] != [1.0; 3] {
+            bits.add_flags(2048);
+            for color in [self.color_red, self.color_green, self.color_blue] {
+                output.put(pack_float_unit_to_byte(color));
+            }
+        }
+        if let Some(worker) = &self.worker {
+            bits.add_flags(4096);
+            write_string(output, Some(worker));
+        }
+        if self.wet_cooldown != -1.0 {
+            bits.add_flags(8192);
+            output.put_float(self.wet_cooldown);
+        }
+        if self.favorite {
+            bits.add_flags(16384);
+        }
+        if let Some(stash_map) = &self.stash_map {
+            bits.add_flags(32768);
+            write_string(output, Some(stash_map));
+        }
+        if self.zombie_infected {
+            bits.add_flags(65536);
+        }
+        if self.current_ammo_count != 0 {
+            bits.add_flags(131072);
+            output.put_int(self.current_ammo_count);
+        }
+        if self.attached_slot != -1 {
+            bits.add_flags(262144);
+            output.put_int(self.attached_slot);
+        }
+        if let Some(attached) = &self.attached_slot_type {
+            bits.add_flags(524288);
+            write_string(output, Some(attached));
+        }
+        if let Some(model) = &self.attached_to_model {
+            bits.add_flags(1048576);
+            write_string(output, Some(model));
+        }
+        if self.max_capacity != -1 {
+            bits.add_flags(2097152);
+            output.put_int(self.max_capacity);
+        }
+        if self.recorded_media_index >= 0 {
+            bits.add_flags(4194304);
+            output.put_short(self.recorded_media_index);
+        }
+        if self.world_scale != 1.0 {
+            bits.add_flags(16777216);
+            output.put_float(self.world_scale);
+        }
+        if self.is_initialised {
+            bits.add_flags(33554432);
+        }
+        if let Some(components) = &self.components {
+            bits.add_flags(67108864);
+            // zombie.entity.GameEntity.saveEntity: a count, then one ByteBlock (its length, the id, the bytes) each
+            output.put(components.len() as i8);
+            for (id, bytes) in components {
+                output.put_int(bytes.len() as i32 + 2);
+                output.put_short(*id);
+                output.put_bytes(bytes);
+            }
+        }
+        // only a texture that is not the script's icon is kept here
+        if let Some(texture) = &self.texture {
+            bits.add_flags(268435456);
+            write_string(output, Some(texture));
+        }
+        if self.model_index > -1 {
+            bits.add_flags(536870912);
+            output.put_int(self.model_index);
+        }
+        if self.world_x_rotation != 0.0
+            || self.world_y_rotation != 0.0
+            || self.world_z_rotation != -1.0
+        {
+            bits.add_flags(1073741824);
+            output.put_float(self.world_x_rotation);
+            output.put_float(self.world_y_rotation);
+            output.put_float(self.world_z_rotation);
+        }
+        if !bits.equals(0) {
+            header.add_flags(64);
+            bits.write(output)?;
+        } else {
+            output.set_position(bits.start_position())?;
+        }
+        header.write(output)?;
+        Ok(())
+    }
+
+    /// zombie.inventory.InventoryItem.saveWithSize(ByteBuffer, boolean): prefix the item with its saved byte length.
+    pub fn save_item_with_size(&self, output: &mut ByteBufferWriter) -> Result<(), String> {
+        let length_at = output.position();
+        output.put_int(0);
+        let body_at = output.position();
+        self.save_item(output, self.id)?;
+        let end = output.position();
+        output.set_position(length_at)?;
+        output.put_int((end - body_at) as i32);
+        output.set_position(end)
+    }
+
     /// The item `InventoryItemFactory.CreateItem(short)` returns, as far as `load` depends on it: the field
     /// initialisers of InventoryItem (`worldXRotation`/`worldYRotation` 0, `modelIndex` -1).
     pub fn new(registry_id: i16, save_type: i8, t: ItemTemplate) -> Self {
@@ -261,6 +596,7 @@ impl InventoryItem {
             name: None,
             byte_data: None,
             extra_items: Vec::new(),
+            extra_item_types: Vec::new(),
             custom_name: false,
             custom_weight: None,
             key_id: -1,
@@ -322,11 +658,18 @@ impl InventoryItem {
         let end = position + data_len as usize;
         let registry_id = b.get_short()?;
         let save_type = b.get()?;
-        let item = match factory.create_item(registry_id) {
+        let item = match factory.load_create_item(registry_id)? {
             Some(t) => {
                 let mut it = InventoryItem::new(registry_id, save_type, t);
                 match it.load(b, world_version, factory) {
-                    Ok(()) => Some(it),
+                    Ok(()) => {
+                        // zombie.inventory.types.AnimalInventoryItem.load: read when the live animals take it
+                        if let ItemKind::Animal(a) = &mut it.kind {
+                            let left = end.saturating_sub(b.position());
+                            *a = b.get_bytes(left)?.to_vec();
+                        }
+                        Some(it)
+                    }
                     Err(e) if is_not_ported(&e) => return Err(e),
                     // ExceptionLogger.logException; item = null
                     Err(_) => None,
@@ -358,18 +701,18 @@ impl InventoryItem {
         world_version: i32,
         factory: &dyn ItemFactory,
     ) -> Result<(), String> {
-        match self.item_type {
-            ItemType::Animal => return Err(not_ported("AnimalInventoryItem.load")),
-            ItemType::KeyRing => {
-                return Err(not_ported("Item.InstanceItem for KeyRing (no class)"))
-            }
-            _ => {}
+        if self.item_type == ItemType::KeyRing {
+            return Err(not_ported("Item.InstanceItem for KeyRing (no class)"));
         }
         self.load_base(b, world_version, factory)?;
         self.kind = match self.item_type {
             ItemType::Normal | ItemType::Drainable | ItemType::WeaponPart => ItemKind::Plain,
             ItemType::Key => {
-                let k = KeySave::load(b)?;
+                let mut k = KeySave::load(b)?;
+                // zombie.inventory.types.Key.setKeyId: -1 draws Rand.Next(10000000)
+                if k.key_id.is_none() {
+                    k.key_id = factory.rand_next(10_000_000);
+                }
                 self.key_id = k.key_id.unwrap_or(-1);
                 ItemKind::Key(k)
             }
@@ -395,8 +738,16 @@ impl InventoryItem {
             ItemType::Weapon => {
                 ItemKind::Weapon(Box::new(HandWeaponSave::load(b, world_version, factory)?))
             }
-            ItemType::Animal | ItemType::KeyRing => ItemKind::Plain,
+            // the rest of the item, which `load_item` cuts at its length
+            ItemType::Animal => ItemKind::Animal(Vec::new()),
+            ItemType::KeyRing => ItemKind::Plain,
         };
+        // Moveable.load: ReadFromWorldSprite (Radio's own leaves the weight)
+        if let ItemKind::Moveable(m) = &self.kind {
+            if let Some(weight) = factory.moveable_weight(&m.world_sprite) {
+                self.custom_weight = Some(weight);
+            }
+        }
         Ok(())
     }
 
@@ -513,17 +864,26 @@ impl InventoryItem {
                 let it = b.get_int()?;
                 if it > 0 {
                     self.extra_items.clear();
+                    self.extra_item_types.clear();
                     for _ in 0..it {
-                        self.extra_items.push(b.get_short()?);
+                        let id = b.get_short()?;
+                        self.extra_items.push(id);
+                        let made = factory.create_item(id);
+                        self.extra_item_types.extend(made.map(|t| t.full_type));
                     }
                 }
             }
             // setCustomName: getModData().rawset("customName", String.valueOf(name)).
             self.custom_name = bits.has_flags(64)?;
+            // shortcut: an item with the script's own name and no entry in the file gets none (the factory has no
+            // translated name to give); the original writes it on the first save after a load
             let table = self.table.get_or_insert_with(KahluaTable::default);
-            table
-                .entries
-                .retain(|(k, _)| *k != LuaValue::String("customName".into()));
+            if let Some(name) = &self.name {
+                table.rawset(
+                    LuaValue::String("customName".into()),
+                    LuaValue::String(name.clone()),
+                );
+            }
             self.custom_name_entry = Some(self.name.clone());
             if bits.has_flags(128)? {
                 let weight = b.get_float()?;

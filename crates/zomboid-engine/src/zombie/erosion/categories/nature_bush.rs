@@ -150,6 +150,9 @@ impl Default for NatureBush {
 }
 
 impl ErosionCategory for NatureBush {
+    fn object_names(&self) -> Vec<&str> {
+        self.objs.iter().map(|obj| obj.name.as_str()).collect()
+    }
     fn base(&self) -> &CategoryBase {
         &self.base
     }

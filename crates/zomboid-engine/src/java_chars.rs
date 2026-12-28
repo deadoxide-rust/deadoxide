@@ -1710,6 +1710,8 @@ pub fn digit10(c: u16) -> Option<u32> {
 /// when there is none. Rust's `to_lowercase` is the full mapping: the same except where it has more than one character.
 pub fn to_lower_char(c: char) -> char {
     match c {
+        // Rust knows additional case pairs not assigned by the bundled JRE.
+        '\u{a7dd}' | '\u{a7e2}' | '\u{ab6c}' | '\u{ab6d}' => c,
         // full mapping "i" + U+0307, simple mapping U+0069
         '\u{130}' => 'i',
         _ => {
@@ -1728,6 +1730,7 @@ pub fn to_lower_char(c: char) -> char {
 pub fn to_upper_char(c: char) -> char {
     let u = u32::from(c);
     match u {
+        0x0277 | 0x027C | 0xAB4B | 0xAB4C => c,
         0x1F80..=0x1F87 | 0x1F90..=0x1F97 | 0x1FA0..=0x1FA7 => char::from_u32(u + 8).unwrap_or(c),
         0x1FB3 | 0x1FC3 | 0x1FF3 => char::from_u32(u + 9).unwrap_or(c),
         _ => {

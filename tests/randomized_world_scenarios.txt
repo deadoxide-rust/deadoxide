@@ -1,0 +1,88 @@
+# Scenarios of the randomizedworld oracle case (tests/original_probe/RandomizedWorldProbe.java and
+# pz-dump/cases/randomizedworld.rs read this file). '#' starts a comment.
+#
+# time <nightsSurvived> <timeOfDay> <TimeSinceApo>
+#   GameTime's nights and time of day and the TimeSinceApo option: every story's isTimeValid(false) and getChance(),
+#   SandboxOptions.getCurrentRatIndex / getCurrentLootedChance().
+# rbmap <nightsSurvived> <timeOfDay>
+#   RandomizedBuildingBase.initAllRBMapChance() over IsoWorld's building list (its static total is never reset).
+# zone <seed> <ZoneStoryChance> <nightsSurvived> <name> <type> <x> <y> <z> <w> <h> <hourLastSeen> <haveConstruction> <force> <calls>
+#   RandomizedZoneStoryBase.isValidForStory(zone, force) `calls` times on one zone, Rand seeded with `seed`, in a cell
+#   with no chunk loaded (every getGridSquare / getChunk answers null).
+# sandbox <option> <value>
+#   SandboxOptions.instance.getOptionByName(option).asConfigOption().parse(value) (the booted server's own sandbox
+#   values are not the options' defaults, so the four the chances read are set here first).
+sandbox MaximumLooted 50
+sandbox DaysUntilMaximumLooted 90
+sandbox MaximumRatIndex 25
+sandbox DaysUntilMaximumRatIndex 90
+time 0 7.0 1
+time 0 6.0 1
+time 0 19.5 1
+time 2 8.0 1
+time 2 23.99 1
+time 6 7.0 1
+time 29 6.5 1
+time 29 7.0 1
+time 29 7.25 1
+time 59 7.0 1
+time 59 8.0 1
+time 60 7.0 1
+time 89 7.0 1
+time 90 12.0 1
+time 364 12.0 1
+time 0 7.0 2
+time 10 9.0 2
+time 0 7.0 4
+rbmap 10 9.0
+rbmap 120 9.0
+zone 1 3 0 Forest ZoneStory 100 200 0 10 10 0 false false 2
+zone 2 7 0 Forest ZoneStory 100 200 0 10 10 0 false false 2
+zone 3 7 0 Forest ZoneStory 100 200 0 4 4 0 false false 1
+zone 4 7 0 Forest ZoneStory 100 200 0 6 6 0 false false 1
+zone 5 7 0 Forest ZoneStory 100 200 0 6 5 0 false false 1
+zone 6 7 0 Forest ZoneStory 100 200 0 40 40 0 false false 1
+zone 7 7 40 Forest ZoneStory 100 200 0 40 40 0 false false 1
+zone 8 7 0 Beach ZoneStory 3000 4000 0 20 20 0 false false 2
+zone 9 7 0 Beach ZoneStory 3000 4000 0 8 8 0 false false 1
+zone 10 7 0 Lake ZoneStory 3000 4000 0 20 20 0 false false 1
+zone 11 7 0 Baseball ZoneStory 3000 4000 0 30 30 0 false false 2
+zone 12 7 0 Duke ZoneStory 3000 4000 0 30 30 0 false false 1
+zone 13 7 0 JackieJaye ZoneStory 3000 4000 0 30 30 0 false false 1
+zone 14 7 0 MusicFest ZoneStory 3000 4000 0 40 40 0 false false 1
+zone 15 7 0 MusicFestStage ZoneStory 3000 4000 0 40 40 0 false false 1
+zone 16 7 0 FrankHemingway ZoneStory 3000 4000 0 30 30 0 false false 1
+zone 17 7 0 KirstyKormick ZoneStory 3000 4000 0 30 30 0 false false 1
+zone 18 7 0 SirTwiggy ZoneStory 3000 4000 0 30 30 0 false false 1
+zone 19 7 0 Forest Forest 100 200 0 10 10 0 false false 1
+zone 20 7 0 Forest ZoneStory 100 200 0 10 10 3 false false 1
+zone 21 7 0 Forest ZoneStory 100 200 0 10 10 3 false true 1
+zone 22 7 0 Forest ZoneStory 100 200 0 10 10 0 true false 1
+zone 23 7 0 Forest ZoneStory 100 200 0 10 10 0 true true 1
+zone 24 1 0 Forest ZoneStory 100 200 0 10 10 0 false false 1
+zone 25 2 0 Forest ZoneStory 100 200 0 10 10 0 false false 3
+zone 26 4 0 Forest ZoneStory 100 200 0 10 10 0 false false 3
+zone 27 5 0 Forest ZoneStory 100 200 0 10 10 0 false false 3
+zone 28 6 0 Forest ZoneStory 100 200 0 10 10 0 false false 3
+zone 29 3 0 Forest ZoneStory 100 200 0 10 10 0 false true 6
+zone 30 7 0 Nowhere ZoneStory 100 200 0 30 30 0 false false 1
+zone 31 7 0 Forest ZoneStory -40 -30 0 8 8 0 false false 2
+zone 32 7 0 Lake ZoneStory 3000 4000 0 4 4 0 false false 1
+zone 33 7 0 Lake ZoneStory 3000 4000 0 5 5 0 false false 1
+zone 34 7 0 Beach ZoneStory 3000 4000 0 4 4 0 false false 1
+zone 35 7 0 Forest ZoneStory 100 200 0 3 3 0 false false 1
+zone 36 7 0 Forest ZoneStory 100 200 0 2 2 0 false false 1
+zone 37 7 0 Beach ZoneStory 3000 4000 0 6 6 0 false false 1
+sandbox MaximumLooted 200
+sandbox DaysUntilMaximumLooted 0
+sandbox MaximumRatIndex 0
+time 10 9.0 1
+rbmap 10 9.0
+sandbox MaximumLooted 7
+sandbox DaysUntilMaximumLooted 3650
+sandbox MaximumRatIndex 50
+sandbox DaysUntilMaximumRatIndex 0
+time 10 9.0 1
+time 364 9.0 13
+sandbox MaximumLooted 0
+time 10 9.0 1

@@ -761,44 +761,53 @@ pub fn get_cost(cx: &BitsContext, sq: &IsoGridSquare) -> i16 {
     }
 }
 
-/// The bits of a square as libPZPathFind's `updateChunk` stores them: it assembles the eight bytes of the chunk buffer as
-/// `(int64)(int32)bytes[0..4] | bytes[4] << 32 | bytes[5] << 40 | bytes[6] << 48 | bytes[7] << 56` (`movslq` of the low
-/// word, found in the disassembly), so a square with bit 31 (a tall hoppable west wall) gets the bits 32..63 set as well,
-/// among them the farming plant bit. (`updateSquare` stores the 64 bits as they are.)
-pub fn native_chunk_bits(bits: i64) -> i64 {
-    i64::from(bits as i32) | (bits & !0xFFFF_FFFF)
-}
-
 impl ChunkUpdateTask {
     /// Compare the exact payload of ChunkUpdateTask.init without allocating
     /// temporary levels for an unchanged resident chunk.
     pub fn matches_chunk(&self, cx: &BitsContext, chunk: &IsoChunk) -> bool {
         if (self.wx, self.wy, self.min_level, self.max_level)
-            != (chunk.wx, chunk.wy, chunk.get_min_level() + 32, chunk.get_max_level() + 32)
+            != (
+                chunk.wx,
+                chunk.wy,
+                chunk.get_min_level() + 32,
+                chunk.get_max_level() + 32,
+            )
         {
             return false;
         }
         for z in self.min_level..=self.max_level {
-            let Some(level) = self.levels.get((z - self.min_level) as usize) else { return false; };
+            let Some(level) = self.levels.get((z - self.min_level) as usize) else {
+                return false;
+            };
             let mut slopes = level.sloped.iter();
             for y in 0..8 {
                 for x in 0..8 {
                     let i = (x + y * 8) as usize;
                     let square = chunk.get_grid_square(x, y, z - 32);
-                    let (bits, cost) = square.map_or((0, 0), |sq| (get_bits(cx, sq), get_cost(cx, sq)));
+                    let (bits, cost) =
+                        square.map_or((0, 0), |sq| (get_bits(cx, sq), get_cost(cx, sq)));
                     if level.data.get(i) != Some(&bits) || level.cost.get(i) != Some(&cost) {
                         return false;
                     }
                     if let Some(sq) = square {
                         if let Some(dir) = sq.get_sloped_surface_direction(cx.alias) {
-                            let slope = (x, y, dir, sq.get_sloped_surface_height_min(cx.alias),
-                                sq.get_sloped_surface_height_max(cx.alias));
-                            if slopes.next() != Some(&slope) { return false; }
+                            let slope = (
+                                x,
+                                y,
+                                dir,
+                                sq.get_sloped_surface_height_min(cx.alias),
+                                sq.get_sloped_surface_height_max(cx.alias),
+                            );
+                            if slopes.next() != Some(&slope) {
+                                return false;
+                            }
                         }
                     }
                 }
             }
-            if slopes.next().is_some() { return false; }
+            if slopes.next().is_some() {
+                return false;
+            }
         }
         true
     }
@@ -829,7 +838,9 @@ impl ChunkUpdateTask {
                 for x in 0..8 {
                     if let Some(sq) = chunk.get_grid_square(x, y, z - 32) {
                         lv.data[(x + y * 8) as usize] = match native {
-                            Some(nx) => native_chunk_bits(get_bits_native(cx, nx, sq)),
+                            // The Windows 42.23 chunk preserves the full 64-bit mask. Sign-extending
+                            // bit 31 would also mark a tall west wall as a farming plant (bit 32).
+                            Some(nx) => get_bits_native(cx, nx, sq),
                             None => get_bits(cx, sq),
                         };
                         lv.cost[(x + y * 8) as usize] = get_cost(cx, sq);
@@ -865,7 +876,10 @@ mod topology_tests {
     fn exact_chunk_payload_ignores_visual_metadata_but_detects_bits_cost_and_levels() {
         let sm = IsoSpriteManager::new();
         let alias = TilePropertyAliasMap::default();
-        let cx = BitsContext { sm: &sm, alias: &alias };
+        let cx = BitsContext {
+            sm: &sm,
+            alias: &alias,
+        };
         let mut chunk = IsoChunk::new(0, 0);
         let mut sq = IsoGridSquare::new(1, 2, 0);
         sq.properties.set(F::solidfloor);
@@ -877,12 +891,19 @@ mod topology_tests {
         sq.have_roof = true;
         assert!(initial.matches_chunk(&cx, &chunk));
         assert_eq!(initial, ChunkUpdateTask::init(&cx, &chunk));
-        chunk.get_grid_square_mut(1, 2, 0).expect("fixture square").has_tree = true;
+        chunk
+            .get_grid_square_mut(1, 2, 0)
+            .expect("fixture square")
+            .has_tree = true;
         assert!(!initial.matches_chunk(&cx, &chunk));
         let tree = ChunkUpdateTask::init(&cx, &chunk);
         assert_eq!(tree.levels[0].cost[17], 5);
         assert!(tree.matches_chunk(&cx, &chunk));
-        chunk.get_grid_square_mut(1, 2, 0).expect("fixture square").properties.set(F::collideW);
+        chunk
+            .get_grid_square_mut(1, 2, 0)
+            .expect("fixture square")
+            .properties
+            .set(F::collideW);
         assert!(!tree.matches_chunk(&cx, &chunk));
         let wall = ChunkUpdateTask::init(&cx, &chunk);
         assert_eq!(wall.levels[0].data[17], BIT_SOLID_FLOOR | BIT_COLLIDE_W);

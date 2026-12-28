@@ -872,8 +872,8 @@ impl<'a> Conv<'a> {
             out.texture_coords[i] = vec![Vec3::default(); count_vertices];
             out.num_uv_components[i] = 2;
         }
-        for i in 0..num_vcs {
-            out.colors[i] = vec![[0.0; 4]; count_vertices];
+        for colors in out.colors.iter_mut().take(num_vcs) {
+            *colors = vec![[0.0; 4]; count_vertices];
         }
         let _ = vertices;
         let mut cursor = 0usize;
@@ -1139,10 +1139,15 @@ impl<'a> Conv<'a> {
         }
         if let Some(s) = props.opt_float("ShininessExponent", false)? {
             add_float(out, "$mat.shininess", s);
-            // Native Assimp evaluates this FBX conversion in double precision before
-            // storing an ai_real. Rounding each intermediate to f32 changes the
-            // material's roughness by one ULP (BookHand.fbx: 0.8585786 vs 0.8585787).
-            let r = (1.0f64 - f64::from(s).sqrt() / 10.0f64) as f32;
+            // `1.0f - (sqrt(ShininessExponent) / 10.0f)`: the Linux library calls the C `sqrt(double)` and works in
+            // double precision before storing the float; MSVC picks the `float` overload of `<cmath>` and rounds
+            // each step to f32. The two differ by one ULP for BookHand.fbx (0.8585786 Linux, 0.8585787 Windows).
+            // Measured: the `fbxscene` oracle on Linux x86-64 and on Windows x86-64.
+            let r = if cfg!(windows) {
+                1.0f32 - s.sqrt() / 10.0f32
+            } else {
+                (1.0f64 - f64::from(s).sqrt() / 10.0f64) as f32
+            };
             add_float(out, "$mat.roughnessFactor", r);
         }
         let mut opacity = 1.0f32;
@@ -1248,6 +1253,7 @@ impl<'a> Conv<'a> {
         out: &mut Material,
         props: &PropertyTable,
         textures: &BTreeMap<String, Rc<Object>>,
+        texture_order: &[String],
         mesh: Option<&MeshGeometry>,
     ) -> R<()> {
         for (name, p) in props.unparsed()? {
@@ -1270,7 +1276,10 @@ impl<'a> Conv<'a> {
                 Prop::ULong(_) | Prop::Int64(_) => {}
             }
         }
-        for (name, tex_obj) in textures {
+        for name in texture_order {
+            let Some(tex_obj) = textures.get(name) else {
+                continue;
+            };
             let Kind::Texture(tex) = &tex_obj.kind else {
                 continue;
             };
@@ -1486,7 +1495,13 @@ impl<'a> Conv<'a> {
         }
         let r = (|| -> R<()> {
             Self::set_shading_properties_common(&mut out, &props)?;
-            Self::set_shading_properties_raw(&mut out, &props, &material.textures, mesh)?;
+            Self::set_shading_properties_raw(
+                &mut out,
+                &props,
+                &material.textures,
+                &material.texture_order,
+                mesh,
+            )?;
             Self::set_texture_properties(&mut out, &material.textures, mesh)?;
             Ok(())
         })();

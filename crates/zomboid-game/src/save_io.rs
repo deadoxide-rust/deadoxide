@@ -166,6 +166,7 @@ fn try_load_iso_player(
         &factory,
         &dictionary,
         &body_sandbox,
+        &mut zomboid_engine::zombie::characters::iso_player::load_rand(),
     )
     .ok()
 }

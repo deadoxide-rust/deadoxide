@@ -16,7 +16,7 @@ public class FishingActionProbe {
   }
   @SuppressWarnings("unchecked")
   public static void main(String[] args) throws Exception {
-    ZomboidFileSystem.instance.setCacheDir("/tmp/pz-fishing-action-probe"); ZomboidFileSystem.instance.init(); RandStandard.INSTANCE.init(); LuaManager.init();
+    ZomboidFileSystem.instance.setCacheDir("/tmp/pz-fishing-action-probe"); ZomboidFileSystem.instance.init(); LuaManager.init();
     GameTime time=new GameTime(); GameTime.setInstance(time); GregorianCalendar c=new GregorianCalendar(TimeZone.getTimeZone("UTC")); c.clear(); time.setCalender(new PZCalendar(c)); time.setYear(1993); time.setMonth(6); time.setDay(8); time.setTimeOfDay(10f);
     FishSchoolManager manager=FishSchoolManager.getInstance();
     Field f=FishSchoolManager.class.getDeclaredField("chumPoints"); f.setAccessible(true); TLongObjectHashMap<FishSchoolManager.ChumData> chum=(TLongObjectHashMap<FishSchoolManager.ChumData>)f.get(null); chum.clear();

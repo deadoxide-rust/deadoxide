@@ -95,6 +95,19 @@ public class ClimateProbe {
         return "[" + String.join(",", l) + "]";
     }
 
+    /** The colours OnClimateManagerInit sets. */
+    static void colours(PrintStream out, ClimateManager cm) throws Exception {
+        out.println("COL night " + col(cm.getColNight()) + " | noMoon " + col(cm.getColNightNoMoon()) + " | moon " + col(cm.getColNightMoon()));
+        out.println("COL fog " + col(cm.getColFog()) + " | legacy " + col(cm.getColFogLegacy()) + " | new " + col(cm.getColFogNew()));
+        out.println("COL storm " + col(cm.getFogTintStorm()) + " | tropical " + col(cm.getFogTintTropical()));
+        WeatherPeriod wpm = cm.getWeatherPeriod();
+        out.println("COL clouds " + col(wpm.getCloudColorReddish()) + " | " + col(wpm.getCloudColorGreenish()) + " | " + col(wpm.getCloudColorBlueish())
+            + " | " + col(wpm.getCloudColorPurplish()) + " | " + col(wpm.getCloudColorTropical()) + " | " + col(wpm.getCloudColorBlizzard()));
+        for (int seg = 0; seg < 3; seg++)
+            for (int temp = 0; temp < 3; temp++)
+                for (int s = 0; s < 4; s++) out.println("SEASONCOL " + seg + " " + temp + " " + s + " " + col(cm.getSeasonColor(seg, temp, s)));
+    }
+
     static void forecasts(PrintStream out, ClimateManager cm) throws Exception {
         ClimateForecaster fc = cm.getClimateForecaster();
         Object[] arr = (Object[]) g(fc, "forecasts");
@@ -200,15 +213,7 @@ public class ClimateProbe {
         out.println("OFFSETS " + cm.getSimplexOffsetA() + " " + cm.getSimplexOffsetB() + " " + cm.getSimplexOffsetC() + " " + cm.getSimplexOffsetD()
             + " map=" + ThunderStorm.mapMinX + "," + ThunderStorm.mapMaxX + "," + ThunderStorm.mapMinY + "," + ThunderStorm.mapMaxY
             + " rand=" + g(RandStandard.INSTANCE, "id"));
-        out.println("COL night " + col(cm.getColNight()) + " | noMoon " + col(cm.getColNightNoMoon()) + " | moon " + col(cm.getColNightMoon()));
-        out.println("COL fog " + col(cm.getColFog()) + " | legacy " + col(cm.getColFogLegacy()) + " | new " + col(cm.getColFogNew()));
-        out.println("COL storm " + col(cm.getFogTintStorm()) + " | tropical " + col(cm.getFogTintTropical()));
-        WeatherPeriod wpm = cm.getWeatherPeriod();
-        out.println("COL clouds " + col(wpm.getCloudColorReddish()) + " | " + col(wpm.getCloudColorGreenish()) + " | " + col(wpm.getCloudColorBlueish())
-            + " | " + col(wpm.getCloudColorPurplish()) + " | " + col(wpm.getCloudColorTropical()) + " | " + col(wpm.getCloudColorBlizzard()));
-        for (int seg = 0; seg < 3; seg++)
-            for (int temp = 0; temp < 3; temp++)
-                for (int s = 0; s < 4; s++) out.println("SEASONCOL " + seg + " " + temp + " " + s + " " + col(cm.getSeasonColor(seg, temp, s)));
+        colours(out, cm);
         forecasts(out, cm);
 
         int minutesMod = (int) ((gt.getTimeOfDay() - (int) gt.getTimeOfDay()) * 60.0F) / 10;

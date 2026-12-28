@@ -1,0 +1,8 @@
+# The window of a drying rack and what it works with (branch feat/oficios)
+zombie.entity.components.crafting.CraftLogic
+zombie.entity.components.crafting.CraftLogicUILogic
+zombie.entity.components.crafting.CraftUtil
+zombie.entity.components.crafting.StartMode
+zombie.entity.components.resources.ResourceChannel
+zombie.entity.components.resources.ResourceFlag
+zombie.entity.components.resources.ResourceIO

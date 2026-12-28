@@ -1,4 +1,4 @@
-//! Standard AnimationPlayer pose slice with resolved sublayer masks, no twist/reparent/ragdoll/parent player.
+//! Standard AnimationPlayer pose slice with resolved sublayer masks, no twist/reparent/parent player.
 //! The engine's LWJGL matrices have the game's row-vector convention (translation m03/m13/m23).
 use super::animation_track::AnimationTrack;
 use crate::org::lwjgl::util::vector::{
@@ -74,25 +74,50 @@ impl SkeletonPose {
     /// hierarchy keeps rigid equipment and skinned meshes in the same pose.
     /// Never feed this result back to AnimationPlayer or root motion.
     pub fn interpolate_render(
-        skinning:&SkinningData, previous:&Self, current:&Self, alpha:f32,
-    )->Result<Self,String>{
-        let n=skinning.num_bones();
-        if !alpha.is_finite() || previous.local_prs.len()!=n || current.local_prs.len()!=n
-            || previous.blend_weights.len()!=n || current.blend_weights.len()!=n {
+        skinning: &SkinningData,
+        previous: &Self,
+        current: &Self,
+        alpha: f32,
+    ) -> Result<Self, String> {
+        let n = skinning.num_bones();
+        if !alpha.is_finite()
+            || previous.local_prs.len() != n
+            || current.local_prs.len() != n
+            || previous.blend_weights.len() != n
+            || current.blend_weights.len() != n
+        {
             return Err("render interpolation: pose size or alpha mismatch".into());
         }
-        if alpha<=0.0{return Ok(previous.clone());}
-        if alpha>=1.0{return Ok(current.clone());}
-        let lerp=|a:Vector3f,b:Vector3f|Vector3f::of(
-            a.x+(b.x-a.x)*alpha,a.y+(b.y-a.y)*alpha,a.z+(b.z-a.z)*alpha);
-        let local=previous.local_prs.iter().zip(&current.local_prs).map(|(a,b)|BonePose{
-            position:lerp(a.position,b.position),
-            rotation:helper_functions::slerp(&a.rotation,&b.rotation,alpha),
-            scale:lerp(a.scale,b.scale),
-        }).collect();
-        let weights=previous.blend_weights.iter().zip(&current.blend_weights)
-            .map(|(a,b)|a+(b-a)*alpha).collect();
-        Self::from_local(skinning,local,weights)
+        if alpha <= 0.0 {
+            return Ok(previous.clone());
+        }
+        if alpha >= 1.0 {
+            return Ok(current.clone());
+        }
+        let lerp = |a: Vector3f, b: Vector3f| {
+            Vector3f::of(
+                a.x + (b.x - a.x) * alpha,
+                a.y + (b.y - a.y) * alpha,
+                a.z + (b.z - a.z) * alpha,
+            )
+        };
+        let local = previous
+            .local_prs
+            .iter()
+            .zip(&current.local_prs)
+            .map(|(a, b)| BonePose {
+                position: lerp(a.position, b.position),
+                rotation: helper_functions::slerp(&a.rotation, &b.rotation, alpha),
+                scale: lerp(a.scale, b.scale),
+            })
+            .collect();
+        let weights = previous
+            .blend_weights
+            .iter()
+            .zip(&current.blend_weights)
+            .map(|(a, b)| a + (b - a) * alpha)
+            .collect();
+        Self::from_local(skinning, local, weights)
     }
     /// Sample one already-started track (set a nonzero blend weight).
     pub fn sample(skinning: &SkinningData, track: &AnimationTrack) -> Result<Self, String> {
@@ -160,6 +185,29 @@ impl SkeletonPose {
             weights.push(total);
         }
         Self::from_local(skinning, local, weights)
+    }
+
+    /// The pose of saved bones, `(bone, position xyz, rotation xyzw, scale xyz)`: IsoDeadBody.diedBoneTransforms. None
+    /// when they are not this skeleton's.
+    pub fn from_saved_bones(skinning: &SkinningData, bones: &[(i32, [f32; 10])]) -> Option<Self> {
+        let n = skinning.num_bones();
+        if bones.len() != n {
+            return None;
+        }
+        let mut local = vec![BonePose::default(); n];
+        for (i, [px, py, pz, qx, qy, qz, qw, sx, sy, sz]) in bones {
+            *local.get_mut(usize::try_from(*i).ok()?)? = BonePose {
+                position: Vector3f::of(*px, *py, *pz),
+                rotation: Quaternion {
+                    x: *qx,
+                    y: *qy,
+                    z: *qz,
+                    w: *qw,
+                },
+                scale: Vector3f::of(*sx, *sy, *sz),
+            };
+        }
+        Self::from_local(skinning, local, vec![1.0; n]).ok()
     }
 
     pub(super) fn from_local(
@@ -244,9 +292,6 @@ pub(super) fn live_entries(
     // truncate to 32, and normalize first root layer only if sum is less than one.
     let mut entries = Vec::new();
     for track in tracks {
-        if track.blend_curve_set {
-            return Err("UNPORTED pose: track blend curve".into());
-        }
         let weight = track.get_blend_weight();
         if !weight.is_finite() {
             return Err("pose: non-finite track weight".into());
@@ -258,16 +303,12 @@ pub(super) fn live_entries(
             continue;
         }
         if track.bone_mask_unported
-            || track.is_ragdoll()
-            || track.is_grappler()
             || (track.use_deferred_rotation && counter_rotation_bone.is_none())
         {
-            return Err(
-                "UNPORTED pose: mask, ragdoll, grapple or deferred counter-rotation".into(),
-            );
+            return Err("UNPORTED pose: mask or deferred counter-rotation".into());
         }
         let clip = track.current_clip.as_ref().ok_or("pose: missing clip")?;
-        if clip.get_keyframes().is_empty() {
+        if clip.get_keyframes().is_empty() && !clip.is_ragdoll {
             return Err("UNPORTED pose: duration-only clip; load full keyframes".into());
         }
         entries.push((track, weight));
@@ -295,8 +336,14 @@ pub(super) fn live_entries(
             }
         }
         if total == 0.0 && first_layer != 0 {
-            // Original's zero layer-zero count produces 1/0. Such a graph has no base layer.
-            return Err("UNPORTED pose: no active root-layer track on first frame".into());
+            // No live track in layer zero: 1.0F / layerTrackCount is 1.0F / 0, so the top track of
+            // the lowest live layer takes the whole pose.
+            for entry in entries
+                .iter_mut()
+                .take_while(|e| e.0.layer_depth == first_layer)
+            {
+                entry.1 = f32::INFINITY;
+            }
         }
     }
     Ok(entries)
@@ -330,10 +377,11 @@ pub(super) fn blend_bone(
         let weight = raw.clamp(0.0, remaining);
         remaining = (remaining - raw).max(0.0);
         let mut p = sample(track)?;
-        if counter_rotation_bone == Some(bone) && track.use_deferred_rotation {
+        let is_ragdoll = track.is_ragdoll();
+        if counter_rotation_bone == Some(bone) && !is_ragdoll && track.use_deferred_rotation {
             p.rotation = counter_rotation(p.rotation);
         }
-        if track.get_deferred_movement_bone_idx() == bone as i32 {
+        if !is_ragdoll && track.get_deferred_movement_bone_idx() == bone as i32 {
             let c = track.deferred_counter_position();
             p.position.x += c.x;
             p.position.y += c.y;
@@ -538,48 +586,78 @@ mod tests {
     fn turn_around_flip_skeleton_preserves_track_scope_and_rebuilds_descendants() {
         use crate::zombie::core::skinnedmodel::animation::animation_player::AnimationPlayer;
         use std::sync::Arc;
-        let skin=Arc::new(skeleton(&["Dummy01","Bip01","Bip01_Pelvis","Translation_Data"],
-            vec![-1,0,1,0],vec![Matrix4f::new();4]));
-        let frames=[pos_frame(0,0.,0.),pos_frame(1,0.,2.),pos_frame(2,0.,3.),pos_frame(3,0.,7.)];
-        let mut t=track(&frames,0.,1.);
-        let other=track(&frames,0.,1.);
-        let mut p=AnimationPlayer::default();
-        p.update_standard_pose(&skin,std::slice::from_ref(&t),true).unwrap();
-        near(p.standard_pose().unwrap().model_transforms[2].m03,5.);
-        p.set_target_and_current_direction(-1.,0.);
-        p.turn_around_flip_skeleton(&mut t,"Bip01").unwrap();
-        let flipped=p.standard_pose().unwrap();
-        near(flipped.local_transforms[1].m00,-1.);
-        near(flipped.local_transforms[1].m11,1.);
-        near(flipped.local_transforms[1].m22,-1.);
-        near(flipped.local_transforms[1].m03,2.);
-        near(flipped.model_transforms[2].m03,-1.);
-        near(flipped.model_transforms[3].m03,7.);
-        near(p.angle.abs(),std::f32::consts::PI);
-        assert_eq!(p.target_twist_angle,0.);
-        let adjusted=t.sample_bone(1,true).unwrap();
-        near(adjusted.rotation.y.abs(),1.);
-        near(adjusted.position.x,2.);
-        assert_eq!(other.sample_bone(1,true).unwrap().rotation,Quaternion::new());
-        assert_eq!(t.sample_bone(2,true).unwrap().rotation,Quaternion::new());
+        let skin = Arc::new(skeleton(
+            &["Dummy01", "Bip01", "Bip01_Pelvis", "Translation_Data"],
+            vec![-1, 0, 1, 0],
+            vec![Matrix4f::new(); 4],
+        ));
+        let frames = [
+            pos_frame(0, 0., 0.),
+            pos_frame(1, 0., 2.),
+            pos_frame(2, 0., 3.),
+            pos_frame(3, 0., 7.),
+        ];
+        let mut t = track(&frames, 0., 1.);
+        let other = track(&frames, 0., 1.);
+        let mut p = AnimationPlayer::default();
+        p.update_standard_pose(&skin, std::slice::from_ref(&t), true)
+            .unwrap();
+        near(p.standard_pose().unwrap().model_transforms[2].m03, 5.);
+        p.set_target_and_current_direction(-1., 0.);
+        p.turn_around_flip_skeleton(&mut t, "Bip01").unwrap();
+        let flipped = p.standard_pose().unwrap();
+        near(flipped.local_transforms[1].m00, -1.);
+        near(flipped.local_transforms[1].m11, 1.);
+        near(flipped.local_transforms[1].m22, -1.);
+        near(flipped.local_transforms[1].m03, 2.);
+        near(flipped.model_transforms[2].m03, -1.);
+        near(flipped.model_transforms[3].m03, 7.);
+        near(p.angle.abs(), std::f32::consts::PI);
+        assert_eq!(p.target_twist_angle, 0.);
+        let adjusted = t.sample_bone(1, true).unwrap();
+        near(adjusted.rotation.y.abs(), 1.);
+        near(adjusted.position.x, 2.);
+        assert_eq!(
+            other.sample_bone(1, true).unwrap().rotation,
+            Quaternion::new()
+        );
+        assert_eq!(t.sample_bone(2, true).unwrap().rotation, Quaternion::new());
         // On the next visual frame the adjusted track keeps the outgoing pose
         // flipped. A fresh clip resets the adjustment, without touching others.
-        p.update_standard_pose(&skin,std::slice::from_ref(&t),true).unwrap();
-        near(p.standard_pose().unwrap().model_transforms[2].m03,-1.);
-        t.start_clip(Rc::new(AnimationClip::new(2.,&frames,"reset",true)),true,5.);
-        assert_eq!(t.sample_bone(1,true).unwrap().rotation,Quaternion::new());
+        p.update_standard_pose(&skin, std::slice::from_ref(&t), true)
+            .unwrap();
+        near(p.standard_pose().unwrap().model_transforms[2].m03, -1.);
+        t.start_clip(
+            Rc::new(AnimationClip::new(2., &frames, "reset", true)),
+            true,
+            5.,
+        );
+        assert_eq!(t.sample_bone(1, true).unwrap().rotation, Quaternion::new());
     }
 
     #[test]
     fn track_pose_adjustment_replaces_and_extracts_unit_scale() {
-        let mut t=track(&[frame(1,0.,v(2.,3.,4.),Quaternion::new(),v(2.,2.,2.))],0.,1.);
-        let a=BonePose{position:v(1.,0.,0.),..BonePose::default()};
-        t.set_bone_pose_adjustment(1,a).unwrap();
-        assert_eq!(t.sample_bone(1,true).unwrap().position,v(4.,3.,4.));
-        assert_eq!(t.sample_bone(1,true).unwrap().scale,v(1.,1.,1.));
-        t.set_bone_pose_adjustment(1,BonePose::default()).unwrap();
-        assert_eq!(t.sample_bone(1,true).unwrap().position,v(2.,3.,4.));
-        assert_eq!(t.sample_bone(1,true).unwrap().scale,v(1.,1.,1.));
+        let mut t = track(
+            &[frame(
+                1,
+                0.,
+                v(2., 3., 4.),
+                Quaternion::new(),
+                v(2., 2., 2.),
+            )],
+            0.,
+            1.,
+        );
+        let a = BonePose {
+            position: v(1., 0., 0.),
+            ..BonePose::default()
+        };
+        t.set_bone_pose_adjustment(1, a).unwrap();
+        assert_eq!(t.sample_bone(1, true).unwrap().position, v(4., 3., 4.));
+        assert_eq!(t.sample_bone(1, true).unwrap().scale, v(1., 1., 1.));
+        t.set_bone_pose_adjustment(1, BonePose::default()).unwrap();
+        assert_eq!(t.sample_bone(1, true).unwrap().position, v(2., 3., 4.));
+        assert_eq!(t.sample_bone(1, true).unwrap().scale, v(1., 1., 1.));
     }
 
     #[test]
@@ -603,21 +681,53 @@ mod tests {
     }
 
     #[test]
-    fn render_interpolation_rebuilds_parent_and_preserves_endpoints(){
-        let skin=skeleton(&["root","child"],vec![-1,0],vec![Matrix4f::new();2]);
-        let a=SkeletonPose::from_local(&skin,vec![
-            BonePose{position:v(0.,0.,0.),..BonePose::default()},
-            BonePose{position:v(2.,0.,0.),..BonePose::default()},
-        ],vec![1.;2]).unwrap();
-        let b=SkeletonPose::from_local(&skin,vec![
-            BonePose{position:v(4.,0.,0.),..BonePose::default()},
-            BonePose{position:v(2.,0.,0.),..BonePose::default()},
-        ],vec![1.;2]).unwrap();
-        let half=SkeletonPose::interpolate_render(&skin,&a,&b,0.5).unwrap();
-        near(half.model_transforms[1].m03,4.);
-        assert_eq!(SkeletonPose::interpolate_render(&skin,&a,&b,0.).unwrap().model_transforms,a.model_transforms);
-        assert_eq!(SkeletonPose::interpolate_render(&skin,&a,&b,1.).unwrap().model_transforms,b.model_transforms);
-        assert!(SkeletonPose::interpolate_render(&skin,&a,&b,f32::NAN).is_err());
+    fn render_interpolation_rebuilds_parent_and_preserves_endpoints() {
+        let skin = skeleton(&["root", "child"], vec![-1, 0], vec![Matrix4f::new(); 2]);
+        let a = SkeletonPose::from_local(
+            &skin,
+            vec![
+                BonePose {
+                    position: v(0., 0., 0.),
+                    ..BonePose::default()
+                },
+                BonePose {
+                    position: v(2., 0., 0.),
+                    ..BonePose::default()
+                },
+            ],
+            vec![1.; 2],
+        )
+        .unwrap();
+        let b = SkeletonPose::from_local(
+            &skin,
+            vec![
+                BonePose {
+                    position: v(4., 0., 0.),
+                    ..BonePose::default()
+                },
+                BonePose {
+                    position: v(2., 0., 0.),
+                    ..BonePose::default()
+                },
+            ],
+            vec![1.; 2],
+        )
+        .unwrap();
+        let half = SkeletonPose::interpolate_render(&skin, &a, &b, 0.5).unwrap();
+        near(half.model_transforms[1].m03, 4.);
+        assert_eq!(
+            SkeletonPose::interpolate_render(&skin, &a, &b, 0.)
+                .unwrap()
+                .model_transforms,
+            a.model_transforms
+        );
+        assert_eq!(
+            SkeletonPose::interpolate_render(&skin, &a, &b, 1.)
+                .unwrap()
+                .model_transforms,
+            b.model_transforms
+        );
+        assert!(SkeletonPose::interpolate_render(&skin, &a, &b, f32::NAN).is_err());
     }
 
     #[test]

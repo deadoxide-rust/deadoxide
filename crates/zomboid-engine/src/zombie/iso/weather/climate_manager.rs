@@ -17,7 +17,7 @@ use super::weather_period::{PeriodCtx, WeatherPeriod};
 use crate::java::{math_max_f32, math_min_f32, JavaRandom};
 use crate::java_calendar::GregorianCalendar;
 use crate::java_fdlibm;
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTable;
 use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::erosion::season::erosion_season::ErosionSeason;
@@ -106,6 +106,19 @@ impl Default for AirFront {
 }
 
 impl AirFront {
+    /// zombie.iso.weather.ClimateManager.AirFront.save(DataOutputStream): front fields and noise cache.
+    pub fn save(&self, output: &mut ByteBufferWriter) {
+        output.put_float(self.days);
+        output.put_float(self.max_noise);
+        output.put_float(self.total_noise);
+        output.put_int(self.type_);
+        output.put_float(self.strength);
+        output.put_float(self.front_wind_angle_degrees);
+        output.put_int(self.noise_cache.len() as i32);
+        for &noise in &self.noise_cache {
+            output.put_float(noise);
+        }
+    }
     /// zombie.iso.weather.ClimateManager.AirFront.setFrontType: reset, then the type.
     pub fn set_front_type(&mut self, type_: i32) {
         self.reset();
@@ -744,10 +757,8 @@ pub struct ClimateManager {
     pub col_fog_new: ClimateColorInfo,
     pub fog_tint_storm: ClimateColorInfo,
     pub fog_tint_tropical: ClimateColorInfo,
-    /// ClimateManager.winterIsComing, theDescendingFog, aStormIsComing (statics set by `init` from the game mode).
+    /// ClimateManager.winterIsComing (static set by `init` from the game mode).
     pub winter_is_coming: bool,
-    pub the_descending_fog: bool,
-    pub a_storm_is_coming: bool,
     pub climate_values: ClimateValues,
     pub climate_forecaster: ClimateForecaster,
     pub day_light_lagged: f32,
@@ -785,6 +796,29 @@ impl Default for ClimateManager {
 }
 
 impl ClimateManager {
+    /// zombie.iso.weather.ClimateManager.save(DataOutputStream): climate, period, thunder and mod data in file order.
+    /// Server admin overrides are outside the single-player new-game save path.
+    pub fn save_single_player(&self, output: &mut ByteBufferWriter) -> Result<(), String> {
+        output.put(1);
+        for offset in self.offsets() {
+            output.put_double(offset);
+        }
+        self.current_front.save(output);
+        output.put_float(self.snow_frac_now);
+        output.put_float(self.snow_strength);
+        output.put(i8::from(self.can_do_winter_sprites));
+        output.put(i8::from(self.day_do_fog));
+        output.put_float(self.day_fog_strength);
+        self.weather_period.save(output, false)?;
+        self.thunder_storm.save(output, false);
+        if let Some(table) = &self.mod_data_table {
+            output.put(1);
+            table.save_stream(output);
+        } else {
+            output.put(0);
+        }
+        Ok(())
+    }
     /// zombie.iso.weather.ClimateManager(): the colours, four simplex offsets drawn from Rand (A in [0, 8000),
     /// B in [8000, 16000), C in [-8000, 0), D in [-16000, -8000)), the season colours, the climate values and
     /// the rest. The original then triggers the Lua event OnClimateManagerInit with itself, whose handler (the
@@ -854,8 +888,6 @@ impl ClimateManager {
             fog_tint_storm: ClimateColorInfo::new8(0.5, 0.45, 0.4, 1.0, 0.5, 0.45, 0.4, 1.0),
             fog_tint_tropical: ClimateColorInfo::new8(0.8, 0.75, 0.55, 1.0, 0.8, 0.75, 0.55, 1.0),
             winter_is_coming: false,
-            the_descending_fog: false,
-            a_storm_is_coming: false,
             climate_values,
             climate_forecaster: ClimateForecaster::default(),
             day_light_lagged: 0.0,
@@ -1112,8 +1144,6 @@ impl ClimateManager {
         self.thunder_storm.map_max_y = meta_max_y * 256 + 4000;
         self.wind_noise_offset = 0.0;
         self.winter_is_coming = game_mode == "Winter is Coming";
-        self.the_descending_fog = game_mode == "The Descending Fog";
-        self.a_storm_is_coming = game_mode == "A Storm is Coming";
         let mut fc = std::mem::take(&mut self.climate_forecaster);
         fc.init(self, gt, env);
         self.climate_forecaster = fc;
@@ -1412,19 +1442,14 @@ impl ClimateManager {
                     && (!self.winter_is_coming || gt.get_world_age_hours() > 96.0)
                 {
                     let mut front = self.current_front;
-                    if self.the_descending_fog {
-                        front.type_ = -1;
-                        front.strength = rand.next_float(0.2, 0.45);
-                    } else {
-                        self.calculate_weather_front_strength(
-                            gt.year,
-                            gt.month,
-                            gt.get_day_plus_one(),
-                            &mut front,
-                            gt,
-                            env,
-                        );
-                    }
+                    self.calculate_weather_front_strength(
+                        gt.year,
+                        gt.month,
+                        gt.get_day_plus_one(),
+                        &mut front,
+                        gt,
+                        env,
+                    );
                     self.current_front = front;
                     let mut wp = std::mem::take(&mut self.weather_period);
                     {
@@ -1452,7 +1477,6 @@ impl ClimateManager {
             }
             let age = gt.get_world_age_hours();
             if !self.winter_is_coming
-                && !self.the_descending_fog
                 && (72.0..=96.0).contains(&age)
                 && !self.disable_weather_generation
                 && !self.weather_period.is_running
@@ -1548,49 +1572,26 @@ impl ClimateManager {
         let noon = cv.get_noon();
         let fog_duration = cv.get_day_fog_duration();
         let fl = &mut self.climate_floats;
-        if !self.the_descending_fog {
-            if self.day_do_fog
-                && self.day_fog_strength > 0.0
-                && time > dawn - 2.0
-                && time < dawn + fog_duration
-            {
-                let mut lerpfog = get_time_lerp_hours(time, dawn - 2.0, dawn + fog_duration, true);
-                lerpfog = clamp(0.0, 1.0, lerpfog * (fog_duration / 3.0));
-                self.fog_lerp_value = lerpfog;
-                fl[FLOAT_CLOUD_INTENSITY].internal_value =
-                    lerp(lerpfog, fl[FLOAT_CLOUD_INTENSITY].internal_value, 0.0);
-                let fog_val = self.day_fog_strength;
-                fl[FLOAT_FOG_INTENSITY].internal_value = clerp(lerpfog, 0.0, fog_val);
-                let desat = fl[FLOAT_DESATURATION].internal_value;
-                fl[FLOAT_DESATURATION].internal_value =
-                    if !env.weather_shader || env.fog_quality == 2 {
-                        clerp(lerpfog, desat, 0.8 * fog_val)
-                    } else {
-                        clerp(lerpfog, desat, 0.65 * fog_val)
-                    };
+        if self.day_do_fog
+            && self.day_fog_strength > 0.0
+            && time > dawn - 2.0
+            && time < dawn + fog_duration
+        {
+            let mut lerpfog = get_time_lerp_hours(time, dawn - 2.0, dawn + fog_duration, true);
+            lerpfog = clamp(0.0, 1.0, lerpfog * (fog_duration / 3.0));
+            self.fog_lerp_value = lerpfog;
+            fl[FLOAT_CLOUD_INTENSITY].internal_value =
+                lerp(lerpfog, fl[FLOAT_CLOUD_INTENSITY].internal_value, 0.0);
+            let fog_val = self.day_fog_strength;
+            fl[FLOAT_FOG_INTENSITY].internal_value = clerp(lerpfog, 0.0, fog_val);
+            let desat = fl[FLOAT_DESATURATION].internal_value;
+            fl[FLOAT_DESATURATION].internal_value = if !env.weather_shader || env.fog_quality == 2 {
+                clerp(lerpfog, desat, 0.8 * fog_val)
             } else {
-                fl[FLOAT_FOG_INTENSITY].internal_value = 0.0;
-            }
+                clerp(lerpfog, desat, 0.65 * fog_val)
+            };
         } else {
-            let age = gt.get_world_age_hours();
-            fl[FLOAT_FOG_INTENSITY].internal_value =
-                if age < 72.0 { age as f32 / 72.0 } else { 1.0 };
-            fl[FLOAT_CLOUD_INTENSITY].internal_value = math_min_f32(
-                fl[FLOAT_CLOUD_INTENSITY].internal_value,
-                1.0 - fl[FLOAT_FOG_INTENSITY].internal_value,
-            );
-            if self.weather_period.is_running {
-                fl[FLOAT_FOG_INTENSITY].internal_value =
-                    math_min_f32(fl[FLOAT_FOG_INTENSITY].internal_value, 0.6);
-            }
-            if env.fog_quality == 2 {
-                fl[FLOAT_FOG_INTENSITY].internal_value *= 0.93;
-                fl[FLOAT_DESATURATION].internal_value =
-                    0.8 * fl[FLOAT_FOG_INTENSITY].internal_value;
-            } else {
-                fl[FLOAT_DESATURATION].internal_value =
-                    0.65 * fl[FLOAT_FOG_INTENSITY].internal_value;
-            }
+            fl[FLOAT_FOG_INTENSITY].internal_value = 0.0;
         }
         fl[FLOAT_HUMIDITY].internal_value = clamp01(
             fl[FLOAT_HUMIDITY].internal_value + fl[FLOAT_FOG_INTENSITY].internal_value * 0.6,
@@ -1755,7 +1756,7 @@ impl ClimateManager {
 
     /// zombie.iso.weather.ClimateManager.updateDayInfo: on a new date (day 1-based), the current, previous and
     /// next day infos; a day change is only flagged once there was a current day.
-    fn update_day_info(&mut self, day: i32, month: i32, year: i32) {
+    pub(crate) fn update_day_info(&mut self, day: i32, month: i32, year: i32) {
         self.tick_is_day_change = false;
         let changed = match &self.current_day {
             None => true,

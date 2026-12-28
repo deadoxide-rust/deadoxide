@@ -1,0 +1,3 @@
+# the Temperature tab of the character window (ISClothingInsPanel)
+zombie.characters.BodyDamage.Thermoregulator
+zombie.characters.BodyDamage.Thermoregulator$ThermalNode

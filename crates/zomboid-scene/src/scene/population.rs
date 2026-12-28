@@ -123,7 +123,7 @@ mod lifecycle_tests {
 #[derive(Default)]
 pub struct PopulationLifecycle {
     resident: HashSet<[i32; 2]>,
-    next_resident:HashSet<[i32;2]>,
+    next_resident: HashSet<[i32; 2]>,
     spotted: VecDeque<RoomRef>,
     chunk_jobs: VecDeque<([i32; 2], RoomRef)>,
     spawned_rooms: HashMap<[i32; 2], Vec<i64>>,
@@ -149,10 +149,12 @@ impl PopulationLifecycle {
     ) {
         self.restore_chunk_flags(state);
         self.next_resident.clear();
-        self.next_resident.extend(state.chunks.iter().map(|c|[c.wx,c.wy]));
-        self.chunk_jobs.retain(|(c, _)| self.next_resident.contains(c));
+        self.next_resident
+            .extend(state.chunks.iter().map(|c| [c.wx, c.wy]));
+        self.chunk_jobs
+            .retain(|(c, _)| self.next_resident.contains(c));
         if !rules.client {
-            for chunk in state.chunks.iter().map(|c|[c.wx,c.wy]) {
+            for chunk in state.chunks.iter().map(|c| [c.wx, c.wy]) {
                 if !self.resident.contains(&chunk) {
                     for room in state.population_chunk_rooms(chunk, &[player_square[2]]) {
                         self.chunk_jobs.push_back((chunk, room));
@@ -164,11 +166,12 @@ impl PopulationLifecycle {
                     self.enqueue(state, r);
                 }
             }
+            state.population_visit_building(player_square);
             for room in state.population_check_seen_rooms(player_square) {
                 self.enqueue(state, room);
             }
         }
-        std::mem::swap(&mut self.resident,&mut self.next_resident);
+        std::mem::swap(&mut self.resident, &mut self.next_resident);
     }
 
     fn enqueue(&mut self, state: &SceneState, room: RoomRef) {
@@ -181,7 +184,7 @@ impl PopulationLifecycle {
     // Restore before considering a new chunk eligible, not after allocation.
     fn restore_chunk_flags(&mut self, state: &mut SceneState) {
         for i in 0..state.chunks.len() {
-            let p=[state.chunks[i].wx,state.chunks[i].wy];
+            let p = [state.chunks[i].wx, state.chunks[i].wy];
             if let Some(save) = state.chunks[i].save.as_ref() {
                 if !save.spawned_rooms.is_empty() {
                     let known = self.spawned_rooms.entry(p).or_default();
@@ -215,7 +218,9 @@ impl PopulationLifecycle {
             IsoDirections,
         ) -> Result<Option<T>, String>,
     ) -> PopulationUpdate<T> {
-        self.process_with_scene(state, rules, rand, seen, |_, rand, square, dir| create(rand, square, dir))
+        self.process_with_scene(state, rules, rand, seen, |_, rand, square, dir| {
+            create(rand, square, dir)
+        })
     }
 
     /// The constructor may inspect the actual resident square and room
@@ -226,7 +231,12 @@ impl PopulationLifecycle {
         rules: PopulationRules,
         rand: &mut RandAbstract<R>,
         seen: impl Fn([i32; 3]) -> Option<bool>,
-        mut create: impl FnMut(&SceneState, &mut RandAbstract<R>, [i32; 3], IsoDirections) -> Result<Option<T>, String>,
+        mut create: impl FnMut(
+            &SceneState,
+            &mut RandAbstract<R>,
+            [i32; 3],
+            IsoDirections,
+        ) -> Result<Option<T>, String>,
     ) -> PopulationUpdate<T> {
         let mut update = PopulationUpdate {
             spawned: Vec::new(),
@@ -298,6 +308,20 @@ impl PopulationLifecycle {
 }
 
 impl SceneState {
+    /// zombie.util.AddCoopPlayer (CheckMapLoading): the new character's room and building are explored.
+    pub fn explore_spawn(&mut self, (x, y, z): (i32, i32, i32)) {
+        let g = &mut self.world.meta_grid;
+        let Some(room) = g.get_room_at(x, y, z) else {
+            return;
+        };
+        g.room_defs[room.0 as usize].explored = true;
+        if let Some(b) = g.room(room).building {
+            for r in g.building(b).rooms.clone() {
+                g.room_defs[r.0 as usize].explored = true;
+            }
+        }
+    }
+
     // The foreground and asynchronous worker create runtime IsoRoom indices
     // independently. A streamed square's stable room ID, unlike sq.room, can
     // identify the original metadata without trusting the worker's index.
@@ -339,6 +363,18 @@ impl SceneState {
         let grid = &self.world.meta_grid;
         let id = grid.room_defs.get(room.0 as usize)?.id;
         grid.iso_room_by_id.get(&id).copied()
+    }
+
+    /// IsoPlayer.updateInternal2: the building the player stands in has been visited (BuildingDef.setHasBeenVisited; its
+    /// stashes leave the session's list when the game is saved). An invisible player does not exist here.
+    fn population_visit_building(&mut self, player_square: [i32; 3]) {
+        let grid = &self.world.meta_grid;
+        let building = self
+            .population_room_at(player_square)
+            .and_then(|room| grid.room(room).building);
+        if let Some(building) = building {
+            self.world.meta_grid.building_defs[building.0 as usize].has_been_visited = true;
+        }
     }
 
     /// FBORenderCell.checkSeenRooms: the player's actual current building,
@@ -516,7 +552,9 @@ impl SceneState {
             .meta_grid
             .building(building)
             .overlapped_chunks
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .all(|p| {
                 self.chunk_index
                     .contains_key(&(i32::from(p[0]), i32::from(p[1])))
@@ -551,13 +589,26 @@ impl SceneState {
         rules: PopulationRules,
         rand: &mut RandAbstract<R>,
         seen: impl Fn([i32; 3]) -> Option<bool>,
-        mut create: impl FnMut(&mut RandAbstract<R>, [i32; 3], IsoDirections) -> Result<Option<T>, String>,
+        mut create: impl FnMut(
+            &mut RandAbstract<R>,
+            [i32; 3],
+            IsoDirections,
+        ) -> Result<Option<T>, String>,
     ) -> Result<Vec<RoomSpawned<T>>, String> {
         let mut out = Vec::new();
-        self.population_spawn_room_into(room, chunk, rules, rand, seen, |_, rand, square, dir| create(rand, square, dir), &mut out)?;
+        self.population_spawn_room_into(
+            room,
+            chunk,
+            rules,
+            rand,
+            seen,
+            |_, rand, square, dir| create(rand, square, dir),
+            &mut out,
+        )?;
         Ok(out)
     }
 
+    #[allow(clippy::too_many_arguments)] // the state is passed explicitly (no globals)
     fn population_spawn_room_into<R: JavaRandom, T>(
         &mut self,
         room: RoomRef,

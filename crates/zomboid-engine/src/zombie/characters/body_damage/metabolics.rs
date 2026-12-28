@@ -30,6 +30,34 @@ pub enum Metabolics {
 }
 
 impl Metabolics {
+    /// `values()`
+    pub const VALUES: [Metabolics; 24] = [
+        Metabolics::Sleeping,
+        Metabolics::SeatedResting,
+        Metabolics::StandingAtRest,
+        Metabolics::SedentaryActivity,
+        Metabolics::Default,
+        Metabolics::DrivingCar,
+        Metabolics::LightDomestic,
+        Metabolics::HeavyDomestic,
+        Metabolics::DefaultExercise,
+        Metabolics::UsingTools,
+        Metabolics::LightWork,
+        Metabolics::MediumWork,
+        Metabolics::DiggingSpade,
+        Metabolics::HeavyWork,
+        Metabolics::ForestryAxe,
+        Metabolics::Walking2kmh,
+        Metabolics::Walking5kmh,
+        Metabolics::Running10kmh,
+        Metabolics::Running15kmh,
+        Metabolics::JumpFence,
+        Metabolics::ClimbRope,
+        Metabolics::Fitness,
+        Metabolics::FitnessHeavy,
+        Metabolics::Max,
+    ];
+
     /// `getMet`
     pub fn get_met(self) -> f32 {
         match self {

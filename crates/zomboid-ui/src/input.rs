@@ -4,9 +4,9 @@ use crate::hud::{
     charcreate_random_rect, craft_action_button_rect, craft_button_rect, health_button_rect,
     inventory_button_rect, inventory_item_rect, load_back_rect, load_play_rect, loot_item_rect,
     map_button_rect, newgame_back_rect, newgame_next_rect, newgame_playstyle_rect,
-    options_back_rect, options_tab_rect, pause_menu_layout, sandbox_category_rect,
-    title_continue_rect, title_load_rect, title_options_rect, title_solo_rect, watch_speed_rect,
-    worldmap_close_rect, INV_MAX_ROWS, PANEL_X,
+    options_back_rect, options_tab_rect, sandbox_category_rect, title_continue_rect,
+    title_load_rect, title_options_rect, title_solo_rect, watch_speed_rect, worldmap_close_rect,
+    INV_MAX_ROWS, PANEL_X,
 };
 use crate::UiState;
 use zomboid_game::{GameCommand, GameSnapshot};
@@ -47,10 +47,6 @@ pub enum UiHitAction {
         container_id: String,
         item_index: usize,
     },
-    MenuResume,
-    MenuOptions,
-    MenuSave,
-    MenuQuit,
     OptionsBack,
 }
 
@@ -165,24 +161,6 @@ pub fn hit_test(
         return UiHitAction::None;
     }
 
-    // Pause / main menu modal intercepts all clicks while visible.
-    if state.show_main_menu {
-        let menu = pause_menu_layout(vw, vh);
-        if menu.resume.contains(x, y) {
-            return UiHitAction::MenuResume;
-        }
-        if menu.options.contains(x, y) {
-            return UiHitAction::MenuOptions;
-        }
-        if menu.save.contains(x, y) {
-            return UiHitAction::MenuSave;
-        }
-        if menu.quit.contains(x, y) {
-            return UiHitAction::MenuQuit;
-        }
-        return UiHitAction::None;
-    }
-
     // Left rail buttons (ISEquippedItem.lua)
     if health_button_rect().contains(x, y) {
         return UiHitAction::ToggleHealth;
@@ -254,7 +232,7 @@ pub fn handle_click(
 }
 
 /// Same as [`handle_click`], also returning the matched [`UiHitAction`] (useful for shell-level
-/// actions such as [`UiHitAction::MenuSave`] and [`UiHitAction::MenuQuit`]).
+/// actions).
 pub fn handle_click_with_action(
     viewport: (u32, u32),
     snap: &GameSnapshot,
@@ -329,7 +307,13 @@ pub fn handle_click_with_action(
         UiHitAction::CharCreateRandom => {
             let next = (state.selected_occupation + 3) % 10;
             state.apply_occupation(next);
-            let names = ["Taylor Stallworth", "Alex Mercer", "Kate Baldspot", "Bob Smith", "Morgan Reed"];
+            let names = [
+                "Taylor Stallworth",
+                "Alex Mercer",
+                "Kate Baldspot",
+                "Bob Smith",
+                "Morgan Reed",
+            ];
             state.char_info.name = names[next % names.len()].into();
         }
         UiHitAction::CharCreateBack => {
@@ -394,23 +378,9 @@ pub fn handle_click_with_action(
                 item_index: *item_index,
             });
         }
-        UiHitAction::MenuResume => {
-            state.show_main_menu = false;
-            state.show_options = false;
-            if snap.paused {
-                cmds.push(GameCommand::SetSpeed { speed: 1 });
-            }
-        }
-        UiHitAction::MenuOptions => {
-            state.show_options = true;
-        }
         UiHitAction::OptionsBack => {
             state.show_options = false;
         }
-        UiHitAction::MenuSave => {
-            state.toast_message = Some("Game Saved".into());
-        }
-        UiHitAction::MenuQuit => {}
     }
 
     (action, cmds)

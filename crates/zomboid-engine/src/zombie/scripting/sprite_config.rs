@@ -4,9 +4,11 @@ use std::collections::HashSet;
 
 use super::script_parser::Block;
 use crate::java;
+use crate::zombie::core::math::pz_math;
 use crate::zombie::core::tile_property_alias_map::TilePropertyAliasMap;
 use crate::zombie::iso::sprite::iso_sprite_manager::{IsoSpriteManager, SpriteRef};
 use crate::zombie::iso::sprite_details::iso_flag_type::IsoFlagType;
+use crate::zombie::world::version_hash::VersionHash;
 
 /// zombie.scripting.entity.components.spriteconfig.SpriteConfigScript.TileScript
 #[derive(Clone, Debug, PartialEq)]
@@ -28,17 +30,74 @@ pub struct FaceScript {
     pub total_width: usize,
     pub total_height: usize,
     pub layers: Vec<ZLayer>,
+    /// `lightsourceOffsetX`, `lightsourceOffsetY`, `lightsourceOffsetZ`
+    pub lightsource_offset: [i32; 3],
 }
 
 /// zombie.scripting.entity.components.spriteconfig.SpriteConfigScript: which tiles make up a buildable/world entity,
-/// per facing. Only the tile layout and validity are ported; health, lights and callbacks are not.
-#[derive(Clone, Debug, PartialEq, Default)]
+/// per facing, and how the built object behaves.
+#[derive(Clone, Debug, PartialEq)]
 pub struct SpriteConfigScript {
     pub faces: [Option<FaceScript>; 6],
     pub is_single_face: bool,
     pub is_multi_tile: bool,
     pub is_valid: bool,
     pub all_tile_names: Vec<String>,
+    pub is_prop: bool,
+    pub corner_sprite: Option<String>,
+    pub health: i32,
+    pub skill_base_health: i32,
+    pub is_thumpable: bool,
+    pub light_radius: i32,
+    pub lightsource_item: Option<String>,
+    pub lightsource_fuel: Option<String>,
+    pub debug_item: Option<String>,
+    pub lightsource_tag_item: Option<Vec<String>>,
+    pub break_sound: String,
+    pub dont_need_frame: bool,
+    pub need_window_frame: bool,
+    pub is_pole: bool,
+    pub previous_stage: Vec<String>,
+    pub bonus_health: i32,
+    pub on_create: Option<String>,
+    pub on_is_valid: Option<String>,
+    pub timed_action_on_is_valid: Option<String>,
+    pub need_to_be_against_wall: bool,
+    pub can_be_padlocked: bool,
+}
+
+impl Default for SpriteConfigScript {
+    /// zombie.scripting.entity.components.spriteconfig.SpriteConfigScript(): the field initialisers
+    fn default() -> Self {
+        SpriteConfigScript {
+            faces: Default::default(),
+            is_single_face: false,
+            is_multi_tile: false,
+            is_valid: false,
+            all_tile_names: Vec::new(),
+            is_prop: false,
+            corner_sprite: None,
+            health: -1,
+            skill_base_health: 20,
+            is_thumpable: true,
+            light_radius: 0,
+            lightsource_item: None,
+            lightsource_fuel: None,
+            debug_item: None,
+            lightsource_tag_item: None,
+            break_sound: "BreakObject".to_string(),
+            dont_need_frame: false,
+            need_window_frame: false,
+            is_pole: false,
+            previous_stage: Vec::new(),
+            bonus_health: 0,
+            on_create: None,
+            on_is_valid: None,
+            timed_action_on_is_valid: None,
+            need_to_be_against_wall: false,
+            can_be_padlocked: false,
+        }
+    }
 }
 
 /// zombie.entity.components.spriteconfig.SpriteConfigManager.GetFaceIdForString
@@ -63,7 +122,8 @@ pub fn get_face_id_for_string(face: &str) -> Option<usize> {
 
 impl SpriteConfigScript {
     /// zombie.scripting.entity.components.spriteconfig.SpriteConfigScript.load: reads the `face` blocks of a
-    /// `component SpriteConfig` block. Loading a second body adds to the first, as in the original.
+    /// `component SpriteConfig` block. Loading a second body adds to the first, as in the original, which also reads the
+    /// block's values again after each child: the previous stages are there once per face.
     pub fn load(&mut self, block: &Block) {
         for child in &block.children {
             if java::equals_ignore_case(&child.r#type, "face") && !self.is_single_face {
@@ -83,8 +143,66 @@ impl SpriteConfigScript {
                     self.is_single_face = true;
                 }
             }
+            self.load_values(block);
         }
         self.check_scripts();
+    }
+
+    fn load_values(&mut self, block: &Block) {
+        let eq = java::equals_ignore_case;
+        for value in &block.values {
+            let (k, v) = (java::trim(value.get_key()), java::trim(value.get_value()));
+            let text = || Some(v.to_string());
+            if eq(k, "health") {
+                self.health = pz_math::try_parse_int(Some(v), -1);
+            } else if eq(k, "isProp") {
+                self.is_prop = eq(v, "true");
+            } else if eq(k, "skillBaseHealth") {
+                self.skill_base_health = pz_math::try_parse_int(Some(v), 0);
+            } else if eq(k, "lightRadius") {
+                self.light_radius = pz_math::try_parse_int(Some(v), 10);
+            } else if eq(k, "lightsourceItem") {
+                if v.contains("tags") {
+                    let tags = v.replace("tags[", "").replace(']', "");
+                    let tags = java::split_char(&tags, ';').into_iter();
+                    let tags = tags.map(|t| java::trim(t).to_string());
+                    self.lightsource_tag_item = Some(tags.collect());
+                } else {
+                    self.lightsource_item = text();
+                }
+            } else if eq(k, "lightsourceFuel") {
+                self.lightsource_fuel = text();
+            } else if eq(k, "debugItem") {
+                self.debug_item = text();
+            } else if eq(k, "OnCreate") {
+                self.on_create = text();
+            } else if eq(k, "OnIsValid") {
+                self.on_is_valid = text();
+            } else if eq(k, "TimedActionOnIsValid") {
+                self.timed_action_on_is_valid = text();
+            } else if eq(k, "isThumpable") {
+                self.is_thumpable = eq(v, "true");
+            } else if eq(k, "breakSound") {
+                self.break_sound = v.to_string();
+            } else if eq(k, "corner") {
+                self.corner_sprite = text();
+            } else if eq(k, "dontNeedFrame") {
+                self.dont_need_frame = eq(v, "true");
+            } else if eq(k, "needWindowFrame") {
+                self.need_window_frame = eq(v, "true");
+            } else if eq(k, "isPole") {
+                self.is_pole = eq(v, "true");
+            } else if eq(k, "needToBeAgainstWall") {
+                self.need_to_be_against_wall = eq(v, "true");
+            } else if eq(k, "canBePadlocked") {
+                self.can_be_padlocked = eq(v, "true");
+            } else if eq(k, "previousStage") {
+                let stages = java::split_char(v, ';').into_iter();
+                self.previous_stage.extend(stages.map(str::to_string));
+            } else if eq(k, "bonusHealth") {
+                self.bonus_health = pz_math::try_parse_int(Some(v), 0);
+            }
+        }
     }
 
     /// zombie.scripting.entity.components.spriteconfig.SpriteConfigScript.loadFace: rows directly inside the face, or
@@ -94,6 +212,17 @@ impl SpriteConfigScript {
         if !layer.is_empty() {
             face.layers.push(layer);
         } else {
+            for value in &block.values {
+                let (k, v) = (java::trim(value.get_key()), java::trim(value.get_value()));
+                for (i, name) in ["lightOffsetX", "lightOffsetY", "lightOffsetZ"]
+                    .iter()
+                    .enumerate()
+                {
+                    if java::equals_ignore_case(k, name) {
+                        face.lightsource_offset[i] = java::parse_int(v).unwrap_or(0);
+                    }
+                }
+            }
             for child in &block.children {
                 if java::equals_ignore_case(&child.r#type, "layer") {
                     face.layers.push(Self::load_layer(child));
@@ -177,6 +306,35 @@ impl SpriteConfigScript {
         }
         if has_face && !has_duplicates {
             self.is_valid = true;
+        }
+    }
+}
+
+impl SpriteConfigScript {
+    /// zombie.scripting.entity.components.spriteconfig.SpriteConfigScript.getVersion: the owner's name, validity, and
+    /// (when valid) every face's name, layer count and each layer's rows and tiles. `name` is `ComponentScript.getName`,
+    /// the owning entity's script name.
+    pub fn get_version(&self, name: &str, hash: &mut VersionHash) {
+        hash.add(name);
+        hash.add(if self.is_valid { "true" } else { "false" });
+        if self.is_valid {
+            for face in self.faces.iter().flatten() {
+                hash.add(&face.face_name);
+                hash.add(&face.layers.len().to_string());
+                for layer in &face.layers {
+                    hash.add(&layer.len().to_string());
+                    for row in layer {
+                        hash.add(&row.len().to_string());
+                        for tile in row {
+                            if let Some(tile_name) = &tile.tile_name {
+                                hash.add(tile_name);
+                            }
+                            hash.add(if tile.is_empty_space { "true" } else { "false" });
+                            hash.add(if tile.blocks_square { "true" } else { "false" });
+                        }
+                    }
+                }
+            }
         }
     }
 }

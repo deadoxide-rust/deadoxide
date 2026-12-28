@@ -547,13 +547,20 @@ impl ItemPickerJava {
 
     /// ItemPickerJava.InitSandboxLootSettings
     pub fn init_sandbox_loot_settings(&mut self, so: &SandboxOptions) {
+        self.modifiers.init(so);
+    }
+}
+
+impl LootModifiers {
+    /// ItemPickerJava.InitSandboxLootSettings
+    pub fn init(&mut self, so: &SandboxOptions) {
         let f = |name: &str| -> f32 {
             match so.get(name) {
                 Some(Value::Double(d)) => *d as f32,
                 _ => 0.0,
             }
         };
-        let m = &mut self.modifiers;
+        let m = self;
         m.other = f("OtherLootNew");
         m.food = f("FoodLootNew");
         m.weapon = f("WeaponLootNew");

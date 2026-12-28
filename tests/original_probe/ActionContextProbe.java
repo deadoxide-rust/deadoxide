@@ -227,7 +227,7 @@ public class ActionContextProbe {
             sc.changed = 0;
             ctx.update();
             ActionState next = ctx.peekNextState();
-            out.println("T " + t + " root=" + ctx.getCurrentStateName() + " child=" + list(ctx.getChildStates()) + " prev=" + ctx.peekPreviousStateName()
+            out.println("T " + t + " root=" + ctx.getCurrentStateName() + " child=" + list(ctx.getChildStates(s -> s)) + " prev=" + ctx.peekPreviousStateName()
                 + " next=" + (next == null ? "-" : next.getName()) + " changed=" + sc.changed
                 + " can(" + can + ")=" + (ctx.canTransitionToState(can) ? 1 : 0) + (ctx.canTransitionToState(can, false) ? 1 : 0)
                 + " ev=" + (ne > 0 ? (ctx.hasEventOccurred(events.get(t % ne)) ? 1 : 0) : 0));
@@ -564,7 +564,7 @@ public class ActionContextProbe {
             z.postupdate();
             int draws = (Integer) g(RandStandard.INSTANCE, "id");
             StringBuilder sb = new StringBuilder("T " + n + " dt=" + f(z.getAnimationTimeDelta()) + " upd=" + (z.isAnimationUpdatingThisFrame() ? 1 : 0)
-                + " draws=" + (draws - prev) + " ctx=" + z.getActionContext().getCurrentStateName() + " child=" + list(z.getActionContext().getChildStates())
+                + " draws=" + (draws - prev) + " ctx=" + z.getActionContext().getCurrentStateName() + " child=" + list(z.getActionContext().getChildStates(s -> s))
                 + " ai=" + (z.getCurrentState() == null ? "null" : z.getCurrentState().getClass().getSimpleName())
                 + " vars=" + gameVars(z));
             out.println(sb);

@@ -29,7 +29,12 @@ impl RoadNexus {
     ) -> Self {
         let mut road_edges = Vec::new();
         for remote in &delaunay_remotes {
-            road_edges.push(RoadEdge::new(delaunay_point, *remote, tile_groups, probability));
+            road_edges.push(RoadEdge::new(
+                delaunay_point,
+                *remote,
+                tile_groups,
+                probability,
+            ));
         }
         RoadNexus {
             delaunay_point,

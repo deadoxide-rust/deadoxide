@@ -1,6 +1,6 @@
 //! zombie.iso.IsoMetaGrid: the world's meta data. So far: map folders, cell headers, rooms and buildings.
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use super::building_def::BuildingDef;
@@ -31,8 +31,18 @@ pub struct ZoneRef(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub struct AnimalZoneRef(pub u32);
 
+/// Handle to a `VehicleZone` in `IsoMetaGrid::vehicle_zones`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct VehicleZoneRef(pub u32);
+/// Handle to a `MannequinZone` in `IsoMetaGrid::mannequin_zones`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct MannequinZoneRef(pub u32);
+/// Handle to a `WorldGenZone` in `IsoMetaGrid::world_gen_zones`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct WorldGenZoneRef(pub u32);
+
 /// zombie.iso.areas.IsoRoom: the runtime room made from a `RoomDef` the first time a square of it is loaded.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct IsoRoom {
     pub def: RoomRef,
     /// Index into `IsoMetaGrid::iso_buildings`.
@@ -40,7 +50,7 @@ pub struct IsoRoom {
 }
 
 /// zombie.iso.areas.IsoBuilding: the runtime building; `rooms` are indices into `IsoMetaGrid::iso_rooms`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct IsoBuilding {
     pub id: i32,
     pub score_update: i32,
@@ -62,7 +72,7 @@ pub struct AlarmSettings {
 }
 
 /// zombie.iso.IsoMetaGrid. Also holds what the original keeps in statics of `IsoLot` (`MapFiles`).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct IsoMetaGrid {
     pub min_x: i32,
     pub min_y: i32,
@@ -74,9 +84,13 @@ pub struct IsoMetaGrid {
     pub max_non_procedural_y: i32,
     width: i32,
     height: i32,
-    grid: Vec<Option<Box<IsoMetaCell>>>,
+    /// Shared by the clones of a grid (the menu session's, the World Streamer's, the scene's: ~75 MiB of chunk tables); a
+    /// cell that one of them changes becomes its own (`Arc::make_mut`).
+    grid: Vec<Option<Arc<IsoMetaCell>>>,
     /// zombie.iso.IsoLot.MapFiles, in priority order.
     pub map_files: Vec<MapFiles>,
+    /// The tile names read so far by the running load, which its headers share.
+    tile_names: HashSet<Arc<str>>,
     pub room_defs: Vec<RoomDef>,
     pub building_defs: Vec<BuildingDef>,
     /// zombie.iso.IsoMetaGrid.buildings
@@ -94,9 +108,28 @@ pub struct IsoMetaGrid {
     pub animal_zones: Vec<crate::zombie::characters::animals::animal_zone::AnimalZone>,
     /// zombie.iso.IsoMetaGrid.animalZoneHandler (`ZoneHandler<AnimalZone>`): zone id -> zone.
     pub animal_zone_handler: std::collections::HashMap<(i64, i64), AnimalZoneRef>,
+    /// Every vehicle, mannequin and world generation zone registered (what the lists of handles point at).
+    pub vehicle_zones: Vec<super::zones::vehicle_zone::VehicleZone>,
+    pub mannequin_zones: Vec<super::objects::iso_mannequin::MannequinZone>,
+    pub world_gen_zones: Vec<super::worldgen::zones::world_gen_zone::WorldGenZone>,
+    /// zombie.iso.IsoMetaGrid.vehiclesZones
+    pub vehicles_zones: Vec<VehicleZoneRef>,
 }
 
 impl IsoMetaGrid {
+    /// A grid of one empty cell at 0,0.
+    #[cfg(test)]
+    pub(crate) fn one_cell() -> Self {
+        IsoMetaGrid {
+            width: 1,
+            height: 1,
+            max_x: 0,
+            max_y: 0,
+            grid: vec![None],
+            ..Default::default()
+        }
+    }
+
     /// LotHeader has no runtime room/building handles. Its mutation during
     /// CreateStep1/2 is complete before this call; the independent map index
     /// may still temporarily remove/reinsert a header during chunk loading.
@@ -105,14 +138,16 @@ impl IsoMetaGrid {
     /// or zone state.
     pub(crate) fn share_static_headers(
         &mut self,
-        cache: &mut HashMap<(usize, i32, i32), Weak<LotHeader>>,
+        cache: &mut HashMap<(Arc<str>, i32, i32), Weak<LotHeader>>,
     ) -> (usize, usize, usize) {
         let (mut count, mut bytes, mut mismatches) = (0, 0, 0);
         for map in &mut self.map_files {
+            // not the priority: the menu's load lists the map groups' folders before this one, a scene only its own
+            let dir: Arc<str> = map.map_directory_name.as_str().into();
             for header in map.info_headers.values_mut() {
-                let key = (map.priority, header.cell_x, header.cell_y);
+                let key = (dir.clone(), header.cell_x, header.cell_y);
                 if let Some(existing) = cache.get(&key).and_then(Weak::upgrade) {
-                    if existing.as_ref() == header.as_ref() {
+                    if existing.same_cell(header) {
                         if !Arc::ptr_eq(&existing, header) {
                             count += 1;
                             bytes += header.allocated_payload_bytes();
@@ -179,7 +214,7 @@ impl IsoMetaGrid {
         self.max_y = -10000000;
         self.map_files.clear();
         for (i, lot_dir) in lot_dirs.iter().enumerate() {
-            let path = media.join("maps").join(lot_dir);
+            let path = crate::zombie::modding::loaded_mods::map_folder(media, lot_dir);
             if crate::vfs::is_dir(&path) {
                 self.map_files.push(MapFiles::new(lot_dir, &path, i));
             }
@@ -226,16 +261,16 @@ impl IsoMetaGrid {
             .then(|| (gx * self.height + gy) as usize)
     }
     /// zombie.iso.IsoMetaGrid.setCell (by grid index).
-    pub(crate) fn set_cell(&mut self, idx: usize, cell: IsoMetaCell) {
-        self.grid[idx] = Some(Box::new(cell));
+    pub fn set_cell(&mut self, idx: usize, cell: IsoMetaCell) {
+        self.grid[idx] = Some(Arc::new(cell));
     }
     /// Takes the cell at cell coordinates out of the grid, so that it can be changed while the grid is read.
-    pub(crate) fn take_cell(&mut self, x: i32, y: i32) -> Option<Box<IsoMetaCell>> {
+    pub(crate) fn take_cell(&mut self, x: i32, y: i32) -> Option<Arc<IsoMetaCell>> {
         let idx = self.cell_index(x, y)?;
         self.grid[idx].take()
     }
     /// Puts a cell taken with `take_cell` back.
-    pub(crate) fn put_cell(&mut self, cell: Box<IsoMetaCell>) {
+    pub(crate) fn put_cell(&mut self, cell: Arc<IsoMetaCell>) {
         if let Some(idx) = self.cell_index(cell.get_x(), cell.get_y()) {
             self.grid[idx] = Some(cell);
         }
@@ -248,7 +283,7 @@ impl IsoMetaGrid {
     pub fn grid_y(&self) -> i32 {
         self.height
     }
-    pub(crate) fn room_mut(&mut self, r: RoomRef) -> &mut RoomDef {
+    pub fn room_mut(&mut self, r: RoomRef) -> &mut RoomDef {
         &mut self.room_defs[r.0 as usize]
     }
     pub(crate) fn building_mut(&mut self, b: BuildingRef) -> &mut BuildingDef {
@@ -261,7 +296,7 @@ impl IsoMetaGrid {
 
     pub(crate) fn get_cell_data_mut(&mut self, x: i32, y: i32) -> Option<&mut IsoMetaCell> {
         self.cell_index(x, y)
-            .and_then(|i| self.grid[i].as_deref_mut())
+            .and_then(|i| self.grid[i].as_mut().map(Arc::make_mut))
     }
 
     /// zombie.iso.IsoMetaGrid.getBuildingsIntersecting with IsoMetaCell/IsoMetaChunk.getBuildingsIntersecting:
@@ -302,18 +337,21 @@ impl IsoMetaGrid {
     pub fn add_room_list_to_adjacent_cells(&mut self, b: BuildingRef, rooms: &[RoomRef]) {
         let def = &self.building_defs[b.0 as usize];
         let (cell_x, cell_y) = (
-            pz_math::fastfloor(def.x as f32 / 256.0),
-            pz_math::fastfloor(def.y as f32 / 256.0),
+            pz_math::coorddivision(def.x, 256),
+            pz_math::coorddivision(def.y, 256),
         );
-        let (cell_x2, cell_y2) = ((def.x2 - 1) / 256, (def.y2 - 1) / 256);
+        let (cell_x2, cell_y2) = (
+            pz_math::coorddivision(def.x2 - 1, 256),
+            pz_math::coorddivision(def.y2 - 1, 256),
+        );
         if cell_x2 == cell_x && cell_y2 == cell_y {
             return;
         }
-        for dy in 0..=1 {
-            for dx in 0..=1 {
-                if dx != 0 || dy != 0 {
+        for y in cell_y..=cell_y2 {
+            for x in cell_x..=cell_x2 {
+                if x != cell_x || y != cell_y {
                     for &r in rooms {
-                        self.add_room_to_cell(cell_x + dx, cell_y + dy, r);
+                        self.add_room_to_cell(x, y, r);
                     }
                 }
             }
@@ -378,7 +416,27 @@ impl IsoMetaGrid {
                 }
             }
         }
+        self.tile_names = HashSet::new();
         errors
+    }
+
+    /// zombie.iso.IsoMetaGrid.processZones: the most zones on one chunk, for its log line. The two compactions only trim
+    /// the arrays' spare room, which the port's lists do not have.
+    pub fn process_zones(&self) -> String {
+        let mut max_zone = 0;
+        for x in self.min_x..=self.max_x {
+            for y in self.min_y..=self.max_y {
+                let Some(cell) = self.get_cell_data(x, y) else {
+                    continue;
+                };
+                for i in 0..32 * 32 {
+                    if let Some(chunk) = cell.chunk(i) {
+                        max_zone = max_zone.max(chunk.get_zones_size());
+                    }
+                }
+            }
+        }
+        format!("Max #ZONES on one chunk is {max_zone}")
     }
 
     /// zombie.iso.IsoMetaGrid.MetaGridLoaderThread.loadCell (MapFiles, int, int): reads one lotheader (tile names, size,
@@ -387,6 +445,8 @@ impl IsoMetaGrid {
     /// `rand_next` is `Rand.Next(int)` (one draw of 4 per room, deciding `lightsActive`). `voronoi_values` are the
     /// `ZombieVoronoi.evaluateCellCutoff` tables multiplied into the intensities; pass none until world generation is
     /// ported. `Err` is the exception the original logs before moving on: whatever was stored before it stays.
+    /// `Ok` is how many bytes of `data` the reads consumed (the file position after the last read; not returned by the
+    /// original, it measures how much of the file the format reader covers); 0 when the folder has no such header.
     pub fn load_cell(
         &mut self,
         priority: usize,
@@ -395,16 +455,16 @@ impl IsoMetaGrid {
         w_y: i32,
         rand_next: &mut dyn FnMut(i32) -> i32,
         voronoi_values: &[Vec<f64>],
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let name = format!("{w_x}_{w_y}.lotheader");
         let Some(mut info) = self.map_files[priority].info_headers.remove(&name) else {
-            return Ok(());
+            return Ok(0);
         };
         let cell_idx = self
             .cell_index(w_x, w_y)
             .ok_or("java.lang.ArrayIndexOutOfBoundsException: cell outside the grid")?;
         if self.grid[cell_idx].is_none() {
-            self.grid[cell_idx] = Some(Box::new(IsoMetaCell::new(w_x, w_y, Some(priority))));
+            self.grid[cell_idx] = Some(Arc::new(IsoMetaCell::new(w_x, w_y, Some(priority))));
         }
         let r = self.load_cell_inner(
             priority,
@@ -431,7 +491,7 @@ impl IsoMetaGrid {
         w_y: i32,
         rand_next: &mut dyn FnMut(i32) -> i32,
         voronoi_values: &[Vec<f64>],
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let mut input = RandomAccess::new(data);
         if input.read_bytes(4) != LOTHEADER_MAGIC {
             input.seek(0);
@@ -447,7 +507,16 @@ impl IsoMetaGrid {
         for _ in 0..tilecount {
             let s = iso_lot::read_string(&mut input)
                 .ok_or("java.lang.NullPointerException: tile name")?;
-            info.tiles_used.push(java::trim(&s).to_string());
+            let s = java::trim(&s);
+            let name = match self.tile_names.get(s) {
+                Some(name) => name.clone(),
+                None => {
+                    let name: Arc<str> = s.into();
+                    self.tile_names.insert(name.clone());
+                    name
+                }
+            };
+            info.tiles_used.push(name);
         }
         if info.version == 0 {
             input.read();
@@ -509,7 +578,7 @@ impl IsoMetaGrid {
         let base = self.room_defs.len();
         let file_rooms = room_list.len();
         for mut room_def in room_list {
-            let cell = self.grid[cell_idx].as_mut().ok_or("cell")?;
+            let cell = Arc::make_mut(self.grid[cell_idx].as_mut().ok_or("cell")?);
             let r = RoomRef(self.room_defs.len() as u32);
             room_def.id = room_id::make_id(w_x, w_y, cell.room_list.len() as i32);
             room_def.meta_id = room_def.calculate_meta_id(w_x, w_y);
@@ -544,7 +613,7 @@ impl IsoMetaGrid {
             let listed = !self.higher_priority_300x300_cell_exists(priority, cell300_x, cell300_y);
             if listed {
                 building_def.meta_id = building_def.calculate_meta_id(&self.room_defs, w_x, w_y);
-                let cell = self.grid[cell_idx].as_mut().ok_or("cell")?;
+                let cell = Arc::make_mut(self.grid[cell_idx].as_mut().ok_or("cell")?);
                 cell.buildings.push(b);
                 cell.building_by_meta_id.insert(building_def.meta_id, b);
             }
@@ -577,14 +646,14 @@ impl IsoMetaGrid {
                         (w_y * 256 + cy * 8) / 300,
                     )
                 {
-                    if let Some(c) = self.grid[cell_idx].as_mut() {
+                    if let Some(c) = self.grid[cell_idx].as_mut().map(Arc::make_mut) {
                         c.get_chunk(wy * 32 + wx, || 0)
                             .set_zombie_intensity(intensity as u8);
                     }
                 }
             }
         }
-        Ok(())
+        Ok(input.p)
     }
 
     /// zombie.iso.LotHeader.getZombieIntensityForChunk for the header of folder `priority` at this cell: the value from
@@ -624,7 +693,7 @@ impl IsoMetaGrid {
             return;
         };
         let priority = cell.info_priority;
-        cell.add_room(
+        Arc::make_mut(&mut cell).add_room(
             r,
             &self.room_defs[r.0 as usize],
             cell_x * 256,
@@ -720,20 +789,26 @@ impl IsoMetaGrid {
     }
 
     /// zombie.iso.IsoMetaGrid.addRoomsToAdjacentCells (BuildingDef): a building that crosses a cell border also
-    /// registers its rooms in the cells to the east, south and south-east of its origin cell.
+    /// registers its rooms in every other cell it overlaps.
     pub fn add_rooms_to_adjacent_cells(&mut self, b: BuildingRef) {
         let def = &self.building_defs[b.0 as usize];
-        let (cell_x, cell_y) = (def.x / 256, def.y / 256);
-        let (cell_x2, cell_y2) = ((def.x2 - 1) / 256, (def.y2 - 1) / 256);
+        let (cell_x, cell_y) = (
+            pz_math::coorddivision(def.x, 256),
+            pz_math::coorddivision(def.y, 256),
+        );
+        let (cell_x2, cell_y2) = (
+            pz_math::coorddivision(def.x2 - 1, 256),
+            pz_math::coorddivision(def.y2 - 1, 256),
+        );
         if cell_x2 == cell_x && cell_y2 == cell_y {
             return;
         }
         let (rooms, empty) = (def.rooms.clone(), def.emptyoutside.clone());
-        for dy in 0..=1 {
-            for dx in 0..=1 {
-                if dx != 0 || dy != 0 {
+        for y in cell_y..=cell_y2 {
+            for x in cell_x..=cell_x2 {
+                if x != cell_x || y != cell_y {
                     for &r in rooms.iter().chain(&empty) {
-                        self.add_room_to_cell(cell_x + dx, cell_y + dy, r);
+                        self.add_room_to_cell(x, y, r);
                     }
                 }
             }
@@ -884,6 +959,34 @@ impl IsoMetaGrid {
         )
     }
 
+    /// zombie.iso.IsoMetaGrid.getZonesAt: the zones of the square's meta chunk that contain it, in its order.
+    pub fn get_zones_at(&mut self, x: i32, y: i32, z: i32) -> Vec<ZoneRef> {
+        let chunk = self.get_chunk_data_from_tile(x, y);
+        let mut zones = chunk.map_or_else(Vec::new, |c| c.zones().to_vec());
+        zones.retain(|r| self.zones[r.0 as usize].contains(x, y, z));
+        zones
+    }
+
+    /// The type of `IsoGridSquare.getZone()` (IsoMetaChunk.getZoneAt: the last zone, a preferred one first)
+    pub fn zone_type_at(&self, x: i32, y: i32, z: i32) -> Option<&str> {
+        let chunk = self.get_chunk_data_from_tile(x, y)?;
+        let mut own = None;
+        for zone in chunk
+            .zones()
+            .iter()
+            .rev()
+            .map(|r| &self.zones[r.0 as usize])
+        {
+            if (own.is_none() || zone.is_preferred_zone_for_square) && zone.contains_now(x, y, z) {
+                own = Some(zone);
+                if zone.is_preferred_zone_for_square {
+                    break;
+                }
+            }
+        }
+        own?.type_.as_deref()
+    }
+
     /// zombie.iso.IsoMetaGrid.getRoomAt
     pub fn get_room_at(&self, x: i32, y: i32, z: i32) -> Option<RoomRef> {
         self.get_chunk_data_from_tile(x, y)?
@@ -894,5 +997,48 @@ impl IsoMetaGrid {
     pub fn get_empty_outside_at(&self, x: i32, y: i32, z: i32) -> Option<RoomRef> {
         self.get_chunk_data_from_tile(x, y)?
             .get_empty_outside_at(&self.room_defs, x, y, z)
+    }
+    /// zombie.iso.IsoMetaGrid.getAssociatedBuildingAt (int, int): the building the tile belongs to, looked up in the
+    /// tile's meta chunk and, on a chunk border, in the neighbouring meta chunks that can reach it.
+    pub fn get_associated_building_at(&self, x: i32, y: i32) -> Option<BuildingRef> {
+        use super::iso_directions::IsoDirections as D;
+        if let Some(c) = self.get_chunk_data_from_tile(x, y) {
+            if let Some(b) =
+                c.get_associated_building_at(&self.room_defs, &self.building_defs, x, y)
+            {
+                return Some(b);
+            }
+        }
+        let xmod = pz_math::coordmodulo(x, 8);
+        let ymod = pz_math::coordmodulo(y, 8);
+        let tries: [(bool, D); 7] = [
+            (xmod == 7, D::E),
+            (xmod == 0, D::W),
+            (ymod == 0, D::N),
+            (xmod == 0 || ymod == 0, D::NW),
+            (xmod == 7 || ymod == 7, D::SE),
+            (xmod == 0 || ymod == 7, D::SW),
+            (xmod == 7 || ymod == 0, D::NE),
+        ];
+        for (when, dir) in tries {
+            if when {
+                if let Some(b) = self.get_associated_building_at_dir(x, y, dir) {
+                    return Some(b);
+                }
+            }
+        }
+        None
+    }
+
+    /// zombie.iso.IsoMetaGrid.getAssociatedBuildingAt (int, int, IsoDirections): the meta chunk next door is asked
+    /// about the same tile.
+    fn get_associated_building_at_dir(
+        &self,
+        x: i32,
+        y: i32,
+        dir: super::iso_directions::IsoDirections,
+    ) -> Option<BuildingRef> {
+        self.get_chunk_data_from_tile(x + dir.dx(), y + dir.dy())?
+            .get_associated_building_at(&self.room_defs, &self.building_defs, x, y)
     }
 }

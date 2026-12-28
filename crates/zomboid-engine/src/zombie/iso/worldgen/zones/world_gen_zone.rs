@@ -12,7 +12,10 @@ pub struct WorldGenZone {
 impl WorldGenZone {
     /// WorldGenZone.<init>: the caller supplies the parsed Lua Rocks boolean (None retains true).
     pub fn new(zone: Zone, rocks: Option<bool>) -> Self {
-        Self { zone, rocks: rocks.unwrap_or(true) }
+        Self {
+            zone,
+            rocks: rocks.unwrap_or(true),
+        }
     }
 
     /// WorldGenZone.getRocks.

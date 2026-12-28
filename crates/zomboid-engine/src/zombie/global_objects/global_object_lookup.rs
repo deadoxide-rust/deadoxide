@@ -91,6 +91,26 @@ impl GlobalObjectLookup {
         Ok(())
     }
 
+    /// `removeObject`: takes the object off its chunk's list; `Cell.removeObject` throws for one that is not there, and
+    /// outside the grid (or in a cell never made) nothing happens.
+    pub fn remove_object(&mut self, object: ObjectRef, x: i32, y: i32) -> Result<(), String> {
+        let Some(index) = self.cell_index(x, y) else {
+            return Ok(());
+        };
+        let chunk = self.chunk_index(index, x, y);
+        let Some(cell) = self.cells[index].as_mut() else {
+            return Ok(());
+        };
+        let list = cell.chunks[chunk].as_mut();
+        let found = list.and_then(|l| {
+            let at = l.iter().position(|o| *o == object)?;
+            Some(l.remove(at))
+        });
+        found
+            .map(|_| ())
+            .ok_or_else(|| "chunk doesn't contain object".to_string())
+    }
+
     /// `getObjectAt`: the object of `system` at the square, scanning the chunk list in order. `locate` gives the
     /// position of an object (the lookup keeps references only).
     pub fn get_object_at(

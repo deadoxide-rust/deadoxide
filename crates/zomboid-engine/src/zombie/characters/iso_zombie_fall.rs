@@ -5,7 +5,7 @@
 //! `ZombieOnGroundState.execute` also converts a zombie that is to become a crawler (`setCrawler(true)`,
 //! `setCanWalk(false)`, `setReanimate(true)`) once nobody stands on it.
 //!
-//! NOT PORTED (UNKNOWN, each an `Err`): a fake dead zombie, a reanimated-for-grapple zombie, and the previous AI states
+//! NOT PORTED (UNKNOWN, each an `Err`): a reanimated-for-grapple zombie, and the previous AI states
 //! of `ZombieGetUpState` other than the ones a hit leads from.
 use super::iso_zombie::{IsoZombie, ZombieState, ZombieWorld};
 use super::iso_zombie_sp::SpRead;
@@ -56,25 +56,30 @@ fn do_collision_bone_check(
 }
 
 impl IsoZombie {
-    /// The supported branches of IsoZombie.isProne (fake-dead and eat-body
-    /// states are not admitted yet). KnockedDown by itself is not prone.
-    pub fn is_prone(&self)->bool {
-        self.on_floor||self.crawling||self.current_state==Some(ZombieState::OnGround)||self.sp.sit_against_wall
+    /// zombie.characters.IsoZombie.isProne. KnockedDown by itself is
+    /// not prone.
+    pub fn is_prone(&self) -> bool {
+        self.on_floor
+            || self.crawling
+            || self.current_state == Some(ZombieState::EatBody)
+            || self.current_state == Some(ZombieState::FakeDead)
+            || self.current_state == Some(ZombieState::OnGround)
+            || self.sp.sit_against_wall
     }
 
     /// Model.boneToWorldCoords / CombatManager.getPointAlongBoneXAxis.
     /// Sample the already completed live animation, not a second pose update.
-    pub fn live_bone_world(&self,name:&str,offset_x:f32)->Option<[f32;3]> {
-        let player=self.sp.anim_player.as_ref()?;
-        let m=player.standard_bone_transform(name)?;
-        let x=-(m.m03+m.m00*offset_x);
-        let y=m.m13+m.m10*offset_x;
-        let z=m.m23+m.m20*offset_x;
-        let (sin,cos)=f64::from(player.get_rendered_angle()).sin_cos();
-        let rx=(f64::from(x)*cos-f64::from(z)*sin) as f32;
-        let rz=(f64::from(x)*sin+f64::from(z)*cos) as f32;
-        let p=&self.character.moving;
-        Some([p.x+rx*1.5,p.y+rz*1.5,p.z+y*0.61237234])
+    pub fn live_bone_world(&self, name: &str, offset_x: f32) -> Option<[f32; 3]> {
+        let player = self.sp.anim_player.as_ref()?;
+        let m = player.standard_bone_transform(name)?;
+        let x = -(m.m03 + m.m00 * offset_x);
+        let y = m.m13 + m.m10 * offset_x;
+        let z = m.m23 + m.m20 * offset_x;
+        let (sin, cos) = f64::from(player.get_rendered_angle()).sin_cos();
+        let rx = (f64::from(x) * cos - f64::from(z) * sin) as f32;
+        let rz = (f64::from(x) * sin + f64::from(z) * cos) as f32;
+        let p = &self.character.moving;
+        Some([p.x + rx * 1.5, p.y + rz * 1.5, p.z + y * 0.61237234])
     }
 
     /// IsoGameCharacter.isBeingSteppedOn for the single-player zombie: `false` unless it lies on the floor; then each
@@ -98,16 +103,25 @@ impl IsoZombie {
         if !in_reach {
             return Ok(false);
         }
-        if let Some(forward)=self.sp.live_player_forward {
+        if let Some(forward) = self.sp.live_player_forward {
             // ZombieOnGroundState.isCharacterStandingOnOther uses these
             // four actual bones and the standing character's current facing.
-            for (name,radius) in [("Bip01_Spine",0.32f32),("Bip01_L_Calf",0.18),("Bip01_R_Calf",0.18),("Bip01_Head",0.28)] {
-                let Some(b)=self.live_bone_world(name,0.0) else {continue;};
+            for (name, radius) in [
+                ("Bip01_Spine", 0.32f32),
+                ("Bip01_L_Calf", 0.18),
+                ("Bip01_R_Calf", 0.18),
+                ("Bip01_Head", 0.28),
+            ] {
+                let Some(b) = self.live_bone_world(name, 0.0) else {
+                    continue;
+                };
                 for step in 1..=10 {
-                    let delta=step as f32/10.0;
-                    let dx=b[0]-(p.x+forward[0]*0.3*delta);
-                    let dy=b[1]-(p.y+forward[1]*0.3*delta);
-                    if dx*dx+dy*dy<radius*radius {return Ok(true);}
+                    let delta = step as f32 / 10.0;
+                    let dx = b[0] - (p.x + forward[0] * 0.3 * delta);
+                    let dy = b[1] - (p.y + forward[1] * 0.3 * delta);
+                    if dx * dx + dy * dy < radius * radius {
+                        return Ok(true);
+                    }
                 }
             }
             return Ok(false);
@@ -134,14 +148,20 @@ impl IsoZombie {
     }
 
     /// zombie.ai.states.ZombieOnGroundState.enter
-    pub(crate) fn on_ground_enter(&mut self, world: &mut ZombieWorld) -> Result<(), String> {
+    pub(crate) fn on_ground_enter(
+        &mut self,
+        world: &mut ZombieWorld,
+        rd: &SpRead,
+    ) -> Result<(), String> {
         // setCollidable(false): `IsoZombie.updateInternal` sets it back to true before anything reads it
         if self.is_dead() {
             // `!isDead()` guards `setOnFloor(true)` and the whole branch: `die()` (the corpse)
-            return self.die(world);
+            return self.die(world, rd);
         }
         self.on_floor = true;
-        // `!isDead() && !isFakeDead()`
+        if self.is_fake_dead(world.lore.disable_fake_dead, rd) {
+            return self.die(world, rd);
+        }
         self.sp.stagger_back = false;
         self.sp.knocked_down = false;
         self.sp.hit_reaction = String::new();
@@ -150,7 +170,7 @@ impl IsoZombie {
         if !self.sp.become_crawler {
             // "Tutorial" game mode is not the mode: startReanimateTimer
             start_reanimate_timer(self, &mut world.rand);
-            // parameterZombieState.setState(Idle): an FMOD parameter
+            self.sp.notes.state = crate::zombie::audio::zombie_sounds::ZombieState::Idle;
         }
         Ok(())
     }
@@ -161,14 +181,22 @@ impl IsoZombie {
         world: &mut ZombieWorld,
         rd: &SpRead,
     ) -> Result<(), String> {
-        if self.is_dead() {
-            // `!isRagdollSimulationActive()` (no ragdoll is simulated): `die()`
-            return self.die(world);
+        if self.is_dead() || self.is_fake_dead(world.lore.disable_fake_dead, rd) {
+            if self.is_ragdoll_simulation_active(rd) {
+                return Ok(());
+            }
+            return self.die(world, rd);
+        }
+        if self.sp.dragged.is_some() && self.held_by().is_none() {
+            let height = self.height_above_floor(rd);
+            if height > 0.0 {
+                self.set_z(self.character.moving.z - height);
+                self.sp.current = self.find_current_grid_square(rd);
+            }
+            return self.die(world, rd);
         }
         if self.sp.become_crawler {
-            // isBeingSteppedOn / isUnderVehicle, then setCrawler(true), setCanWalk(false), setReanimate(true)
-            // `!isBeingSteppedOn() && !isUnderVehicle()` (no vehicle exists)
-            if !self.is_being_stepped_on(rd)? {
+            if !self.is_being_stepped_on(rd)? && !self.is_under_vehicle(rd) {
                 self.crawling = true;
                 self.sp.can_walk = false;
                 self.sp.reanimate = true;
@@ -193,9 +221,17 @@ impl IsoZombie {
 
     /// zombie.ai.states.ZombieGetUpState.enter: remembers the previous AI state, `setOnFloor(true)`.
     pub(crate) fn get_up_enter(&mut self) -> Result<(), String> {
+        self.sp.notes.state = crate::zombie::audio::zombie_sounds::ZombieState::GettingUp;
         let previous = self.sp.previous_state;
         match previous {
-            Some(ZombieState::OnGround | ZombieState::FallDown | ZombieState::Sitting | ZombieState::EatBody) | None => {}
+            Some(
+                ZombieState::OnGround
+                | ZombieState::FallDown
+                | ZombieState::Sitting
+                | ZombieState::EatBody
+                | ZombieState::RagdollOnGround,
+            )
+            | None => {}
             Some(other) => {
                 return Err(format!(
                     "ZombieGetUpState: getting up from {} is not ported",
@@ -213,7 +249,9 @@ impl IsoZombie {
         // setCollidable(true)
         self.sp.plain.clear_variable("SprinterTripped");
         self.sp.plain.clear_variable("ShouldStandUp");
-        if self.sp.hit_reaction.is_empty(){self.sp.sit_against_wall = false;}
+        if self.sp.hit_reaction.is_empty() {
+            self.sp.sit_against_wall = false;
+        }
         self.sp.knocked_down = false;
         self.allow_repath_delay = 0.0;
         // PREV_STATE PathFind / WalkToward: refused on entry
@@ -221,6 +259,9 @@ impl IsoZombie {
 }
 
 /// zombie.ai.states.ZombieOnGroundState.startReanimateTimer: `Rand.Next(60) + 30`
-fn start_reanimate_timer(z: &mut IsoZombie, rand: &mut RandAbstract<crate::java::Random>) {
+pub(super) fn start_reanimate_timer(
+    z: &mut IsoZombie,
+    rand: &mut RandAbstract<crate::java::Random>,
+) {
     z.sp.reanimate_timer = (rand.next(60) + 30) as f32;
 }

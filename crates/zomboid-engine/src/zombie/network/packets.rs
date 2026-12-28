@@ -3,7 +3,15 @@
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NetworkSubpackage {
-    Core, Packets, Fields, AntiCheats, Chat, Server, Statistics, Id, Other,
+    Core,
+    Packets,
+    Fields,
+    AntiCheats,
+    Chat,
+    Server,
+    Statistics,
+    Id,
+    Other,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -895,1286 +903,4776 @@ pub struct NetworkClassSpec {
 }
 
 pub const NETWORK_CLASSES: &[NetworkClassSpec] = &[
-    NetworkClassSpec { class: NetworkClass::Account, fq_name: "zombie.network.Account", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::BanSystem, fq_name: "zombie.network.BanSystem", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::BodyDamageSync, fq_name: "zombie.network.BodyDamageSync", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ChunkChecksum, fq_name: "zombie.network.ChunkChecksum", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ClientChunkRequest, fq_name: "zombie.network.ClientChunkRequest", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ClientServerMap, fq_name: "zombie.network.ClientServerMap", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ConnectionDetails, fq_name: "zombie.network.ConnectionDetails", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ConnectionManager, fq_name: "zombie.network.ConnectionManager", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::CoopMaster, fq_name: "zombie.network.CoopMaster", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::CoopSlave, fq_name: "zombie.network.CoopSlave", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::DBBannedIP, fq_name: "zombie.network.DBBannedIP", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::DBBannedSteamID, fq_name: "zombie.network.DBBannedSteamID", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::DBResult, fq_name: "zombie.network.DBResult", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::DBTicket, fq_name: "zombie.network.DBTicket", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::DesktopBrowser, fq_name: "zombie.network.DesktopBrowser", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::DevGameServer, fq_name: "zombie.network.DevGameServer", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::DiscordBot, fq_name: "zombie.network.DiscordBot", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::DiscordSender, fq_name: "zombie.network.DiscordSender", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::FakeClientManager, fq_name: "zombie.network.FakeClientManager", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::GameClient, fq_name: "zombie.network.GameClient", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::GameServer, fq_name: "zombie.network.GameServer", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::GameServerWorkshopItems, fq_name: "zombie.network.GameServerWorkshopItems", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::IConnection, fq_name: "zombie.network.IConnection", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ICoopServerMessageListener, fq_name: "zombie.network.ICoopServerMessageListener", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::IZomboidPacket, fq_name: "zombie.network.IZomboidPacket", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::IsoObjectID, fq_name: "zombie.network.IsoObjectID", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::JSONField, fq_name: "zombie.network.JSONField", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::LoginQueue, fq_name: "zombie.network.LoginQueue", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::MD5Checksum, fq_name: "zombie.network.MD5Checksum", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::NetChecksum, fq_name: "zombie.network.NetChecksum", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::NetworkAIParams, fq_name: "zombie.network.NetworkAIParams", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::NetworkPlayerManager, fq_name: "zombie.network.NetworkPlayerManager", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::NetworkVariables, fq_name: "zombie.network.NetworkVariables", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PVPLogTool, fq_name: "zombie.network.PVPLogTool", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PZNetKahluaNull, fq_name: "zombie.network.PZNetKahluaNull", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PZNetKahluaTableImpl, fq_name: "zombie.network.PZNetKahluaTableImpl", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PacketSetting, fq_name: "zombie.network.PacketSetting", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PacketTypes, fq_name: "zombie.network.PacketTypes", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PacketsCache, fq_name: "zombie.network.PacketsCache", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PassengerMap, fq_name: "zombie.network.PassengerMap", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PlayerDownloadServer, fq_name: "zombie.network.PlayerDownloadServer", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::RCONClient, fq_name: "zombie.network.RCONClient", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::RCONServer, fq_name: "zombie.network.RCONServer", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::RequestDataManager, fq_name: "zombie.network.RequestDataManager", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::Server, fq_name: "zombie.network.Server", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerChunkLoader, fq_name: "zombie.network.ServerChunkLoader", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerGUI, fq_name: "zombie.network.ServerGUI", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerLOS, fq_name: "zombie.network.ServerLOS", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerMap, fq_name: "zombie.network.ServerMap", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerOptions, fq_name: "zombie.network.ServerOptions", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerPlayersVehicles, fq_name: "zombie.network.ServerPlayersVehicles", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerSettings, fq_name: "zombie.network.ServerSettings", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerSettingsManager, fq_name: "zombie.network.ServerSettingsManager", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ServerWorldDatabase, fq_name: "zombie.network.ServerWorldDatabase", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::SpawnRegions, fq_name: "zombie.network.SpawnRegions", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::StackBot, fq_name: "zombie.network.StackBot", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::TableNetworkUtils, fq_name: "zombie.network.TableNetworkUtils", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Account,
+        fq_name: "zombie.network.Account",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::BanSystem,
+        fq_name: "zombie.network.BanSystem",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::BodyDamageSync,
+        fq_name: "zombie.network.BodyDamageSync",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ChunkChecksum,
+        fq_name: "zombie.network.ChunkChecksum",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ClientChunkRequest,
+        fq_name: "zombie.network.ClientChunkRequest",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ClientServerMap,
+        fq_name: "zombie.network.ClientServerMap",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ConnectionDetails,
+        fq_name: "zombie.network.ConnectionDetails",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ConnectionManager,
+        fq_name: "zombie.network.ConnectionManager",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::CoopMaster,
+        fq_name: "zombie.network.CoopMaster",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::CoopSlave,
+        fq_name: "zombie.network.CoopSlave",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DBBannedIP,
+        fq_name: "zombie.network.DBBannedIP",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DBBannedSteamID,
+        fq_name: "zombie.network.DBBannedSteamID",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DBResult,
+        fq_name: "zombie.network.DBResult",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DBTicket,
+        fq_name: "zombie.network.DBTicket",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DesktopBrowser,
+        fq_name: "zombie.network.DesktopBrowser",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DevGameServer,
+        fq_name: "zombie.network.DevGameServer",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DiscordBot,
+        fq_name: "zombie.network.DiscordBot",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DiscordSender,
+        fq_name: "zombie.network.DiscordSender",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::FakeClientManager,
+        fq_name: "zombie.network.FakeClientManager",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::GameClient,
+        fq_name: "zombie.network.GameClient",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::GameServer,
+        fq_name: "zombie.network.GameServer",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::GameServerWorkshopItems,
+        fq_name: "zombie.network.GameServerWorkshopItems",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IConnection,
+        fq_name: "zombie.network.IConnection",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ICoopServerMessageListener,
+        fq_name: "zombie.network.ICoopServerMessageListener",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IZomboidPacket,
+        fq_name: "zombie.network.IZomboidPacket",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IsoObjectID,
+        fq_name: "zombie.network.IsoObjectID",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::JSONField,
+        fq_name: "zombie.network.JSONField",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::LoginQueue,
+        fq_name: "zombie.network.LoginQueue",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::MD5Checksum,
+        fq_name: "zombie.network.MD5Checksum",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::NetChecksum,
+        fq_name: "zombie.network.NetChecksum",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::NetworkAIParams,
+        fq_name: "zombie.network.NetworkAIParams",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::NetworkPlayerManager,
+        fq_name: "zombie.network.NetworkPlayerManager",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::NetworkVariables,
+        fq_name: "zombie.network.NetworkVariables",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PVPLogTool,
+        fq_name: "zombie.network.PVPLogTool",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PZNetKahluaNull,
+        fq_name: "zombie.network.PZNetKahluaNull",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PZNetKahluaTableImpl,
+        fq_name: "zombie.network.PZNetKahluaTableImpl",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PacketSetting,
+        fq_name: "zombie.network.PacketSetting",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PacketTypes,
+        fq_name: "zombie.network.PacketTypes",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PacketsCache,
+        fq_name: "zombie.network.PacketsCache",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PassengerMap,
+        fq_name: "zombie.network.PassengerMap",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerDownloadServer,
+        fq_name: "zombie.network.PlayerDownloadServer",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::RCONClient,
+        fq_name: "zombie.network.RCONClient",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::RCONServer,
+        fq_name: "zombie.network.RCONServer",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::RequestDataManager,
+        fq_name: "zombie.network.RequestDataManager",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::Server,
+        fq_name: "zombie.network.Server",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerChunkLoader,
+        fq_name: "zombie.network.ServerChunkLoader",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerGUI,
+        fq_name: "zombie.network.ServerGUI",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerLOS,
+        fq_name: "zombie.network.ServerLOS",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerMap,
+        fq_name: "zombie.network.ServerMap",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerOptions,
+        fq_name: "zombie.network.ServerOptions",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerPlayersVehicles,
+        fq_name: "zombie.network.ServerPlayersVehicles",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerSettings,
+        fq_name: "zombie.network.ServerSettings",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerSettingsManager,
+        fq_name: "zombie.network.ServerSettingsManager",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ServerWorldDatabase,
+        fq_name: "zombie.network.ServerWorldDatabase",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::SpawnRegions,
+        fq_name: "zombie.network.SpawnRegions",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::StackBot,
+        fq_name: "zombie.network.StackBot",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::TableNetworkUtils,
+        fq_name: "zombie.network.TableNetworkUtils",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.Userlog.write
-    NetworkClassSpec { class: NetworkClass::Userlog, fq_name: "zombie.network.Userlog", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: true, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::WarManager, fq_name: "zombie.network.WarManager", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::WorldItemTypes, fq_name: "zombie.network.WorldItemTypes", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ZomboidNetData, fq_name: "zombie.network.ZomboidNetData", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ZomboidNetDataPool, fq_name: "zombie.network.ZomboidNetDataPool", subpackage: NetworkSubpackage::Core, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AbstractAntiCheat, fq_name: "zombie.network.anticheats.AbstractAntiCheat", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheat, fq_name: "zombie.network.anticheats.AntiCheat", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatCapability, fq_name: "zombie.network.anticheats.AntiCheatCapability", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatChecksumUpdate, fq_name: "zombie.network.anticheats.AntiCheatChecksumUpdate", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatHitDamage, fq_name: "zombie.network.anticheats.AntiCheatHitDamage", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatHitLongDistance, fq_name: "zombie.network.anticheats.AntiCheatHitLongDistance", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatHitShortDistance, fq_name: "zombie.network.anticheats.AntiCheatHitShortDistance", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatHitVehicle, fq_name: "zombie.network.anticheats.AntiCheatHitVehicle", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatHitWeapon, fq_name: "zombie.network.anticheats.AntiCheatHitWeapon", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatNoClip, fq_name: "zombie.network.anticheats.AntiCheatNoClip", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatNone, fq_name: "zombie.network.anticheats.AntiCheatNone", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatPacketException, fq_name: "zombie.network.anticheats.AntiCheatPacketException", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatPacketRakNet, fq_name: "zombie.network.anticheats.AntiCheatPacketRakNet", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatPacketType, fq_name: "zombie.network.anticheats.AntiCheatPacketType", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatPlayer, fq_name: "zombie.network.anticheats.AntiCheatPlayer", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatPlayerUpdate, fq_name: "zombie.network.anticheats.AntiCheatPlayerUpdate", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatPower, fq_name: "zombie.network.anticheats.AntiCheatPower", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatSafeHouseMember, fq_name: "zombie.network.anticheats.AntiCheatSafeHouseMember", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatSafeHouseNotMember, fq_name: "zombie.network.anticheats.AntiCheatSafeHouseNotMember", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatSafeHouseOwner, fq_name: "zombie.network.anticheats.AntiCheatSafeHouseOwner", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatSafety, fq_name: "zombie.network.anticheats.AntiCheatSafety", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatSpeed, fq_name: "zombie.network.anticheats.AntiCheatSpeed", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatTarget, fq_name: "zombie.network.anticheats.AntiCheatTarget", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AntiCheatXPUpdate, fq_name: "zombie.network.anticheats.AntiCheatXPUpdate", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PacketValidator, fq_name: "zombie.network.anticheats.PacketValidator", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::SuspiciousActivity, fq_name: "zombie.network.anticheats.SuspiciousActivity", subpackage: NetworkSubpackage::AntiCheats, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AttackRateChecker, fq_name: "zombie.network.characters.AttackRateChecker", subpackage: NetworkSubpackage::Other, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ChatServer, fq_name: "zombie.network.chat.ChatServer", subpackage: NetworkSubpackage::Chat, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ChatType, fq_name: "zombie.network.chat.ChatType", subpackage: NetworkSubpackage::Chat, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PredictionTypes, fq_name: "zombie.network.constants.PredictionTypes", subpackage: NetworkSubpackage::Other, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Userlog,
+        fq_name: "zombie.network.Userlog",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::WarManager,
+        fq_name: "zombie.network.WarManager",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::WorldItemTypes,
+        fq_name: "zombie.network.WorldItemTypes",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ZomboidNetData,
+        fq_name: "zombie.network.ZomboidNetData",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ZomboidNetDataPool,
+        fq_name: "zombie.network.ZomboidNetDataPool",
+        subpackage: NetworkSubpackage::Core,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AbstractAntiCheat,
+        fq_name: "zombie.network.anticheats.AbstractAntiCheat",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheat,
+        fq_name: "zombie.network.anticheats.AntiCheat",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatCapability,
+        fq_name: "zombie.network.anticheats.AntiCheatCapability",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatChecksumUpdate,
+        fq_name: "zombie.network.anticheats.AntiCheatChecksumUpdate",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatHitDamage,
+        fq_name: "zombie.network.anticheats.AntiCheatHitDamage",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatHitLongDistance,
+        fq_name: "zombie.network.anticheats.AntiCheatHitLongDistance",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatHitShortDistance,
+        fq_name: "zombie.network.anticheats.AntiCheatHitShortDistance",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatHitVehicle,
+        fq_name: "zombie.network.anticheats.AntiCheatHitVehicle",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatHitWeapon,
+        fq_name: "zombie.network.anticheats.AntiCheatHitWeapon",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatNoClip,
+        fq_name: "zombie.network.anticheats.AntiCheatNoClip",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatNone,
+        fq_name: "zombie.network.anticheats.AntiCheatNone",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatPacketException,
+        fq_name: "zombie.network.anticheats.AntiCheatPacketException",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatPacketRakNet,
+        fq_name: "zombie.network.anticheats.AntiCheatPacketRakNet",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatPacketType,
+        fq_name: "zombie.network.anticheats.AntiCheatPacketType",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatPlayer,
+        fq_name: "zombie.network.anticheats.AntiCheatPlayer",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatPlayerUpdate,
+        fq_name: "zombie.network.anticheats.AntiCheatPlayerUpdate",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatPower,
+        fq_name: "zombie.network.anticheats.AntiCheatPower",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatSafeHouseMember,
+        fq_name: "zombie.network.anticheats.AntiCheatSafeHouseMember",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatSafeHouseNotMember,
+        fq_name: "zombie.network.anticheats.AntiCheatSafeHouseNotMember",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatSafeHouseOwner,
+        fq_name: "zombie.network.anticheats.AntiCheatSafeHouseOwner",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatSafety,
+        fq_name: "zombie.network.anticheats.AntiCheatSafety",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatSpeed,
+        fq_name: "zombie.network.anticheats.AntiCheatSpeed",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatTarget,
+        fq_name: "zombie.network.anticheats.AntiCheatTarget",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AntiCheatXPUpdate,
+        fq_name: "zombie.network.anticheats.AntiCheatXPUpdate",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PacketValidator,
+        fq_name: "zombie.network.anticheats.PacketValidator",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::SuspiciousActivity,
+        fq_name: "zombie.network.anticheats.SuspiciousActivity",
+        subpackage: NetworkSubpackage::AntiCheats,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AttackRateChecker,
+        fq_name: "zombie.network.characters.AttackRateChecker",
+        subpackage: NetworkSubpackage::Other,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ChatServer,
+        fq_name: "zombie.network.chat.ChatServer",
+        subpackage: NetworkSubpackage::Chat,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ChatType,
+        fq_name: "zombie.network.chat.ChatType",
+        subpackage: NetworkSubpackage::Chat,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PredictionTypes,
+        fq_name: "zombie.network.constants.PredictionTypes",
+        subpackage: NetworkSubpackage::Other,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.ContainerID.parse
     // zombie.network.fields.ContainerID.write
-    NetworkClassSpec { class: NetworkClass::ContainerID, fq_name: "zombie.network.fields.ContainerID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ContainerID,
+        fq_name: "zombie.network.fields.ContainerID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.FactionId.parse
-    NetworkClassSpec { class: NetworkClass::FactionId, fq_name: "zombie.network.fields.FactionId", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::FactionId,
+        fq_name: "zombie.network.fields.FactionId",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.FactionPlayer.parse
     // zombie.network.fields.FactionPlayer.write
-    NetworkClassSpec { class: NetworkClass::FactionPlayer, fq_name: "zombie.network.fields.FactionPlayer", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::FactionPlayer,
+        fq_name: "zombie.network.fields.FactionPlayer",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.FactionTag.parse
     // zombie.network.fields.FactionTag.write
-    NetworkClassSpec { class: NetworkClass::FactionTag, fq_name: "zombie.network.fields.FactionTag", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::FactionTag,
+        fq_name: "zombie.network.fields.FactionTag",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.GameEntityID.parse
     // zombie.network.fields.GameEntityID.write
-    NetworkClassSpec { class: NetworkClass::GameEntityID, fq_name: "zombie.network.fields.GameEntityID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::GameEntityID,
+        fq_name: "zombie.network.fields.GameEntityID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.Group.parse
     // zombie.network.fields.Group.write
-    NetworkClassSpec { class: NetworkClass::Group, fq_name: "zombie.network.fields.Group", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Group,
+        fq_name: "zombie.network.fields.Group",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.IDInteger.parse
     // zombie.network.fields.IDInteger.write
-    NetworkClassSpec { class: NetworkClass::IDInteger, fq_name: "zombie.network.fields.IDInteger", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::IDInteger,
+        fq_name: "zombie.network.fields.IDInteger",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.IDShort.parse
     // zombie.network.fields.IDShort.write
-    NetworkClassSpec { class: NetworkClass::IDShort, fq_name: "zombie.network.fields.IDShort", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::IDShort,
+        fq_name: "zombie.network.fields.IDShort",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.IDString.parse
     // zombie.network.fields.IDString.write
-    NetworkClassSpec { class: NetworkClass::IDString, fq_name: "zombie.network.fields.IDString", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::IMovable, fq_name: "zombie.network.fields.IMovable", subpackage: NetworkSubpackage::Fields, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::INetworkPacketField, fq_name: "zombie.network.fields.INetworkPacketField", subpackage: NetworkSubpackage::Fields, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::IPositional, fq_name: "zombie.network.fields.IPositional", subpackage: NetworkSubpackage::Fields, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::IDString,
+        fq_name: "zombie.network.fields.IDString",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IMovable,
+        fq_name: "zombie.network.fields.IMovable",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::INetworkPacketField,
+        fq_name: "zombie.network.fields.INetworkPacketField",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IPositional,
+        fq_name: "zombie.network.fields.IPositional",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.Invite.parse
     // zombie.network.fields.Invite.write
-    NetworkClassSpec { class: NetworkClass::Invite, fq_name: "zombie.network.fields.Invite", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Invite,
+        fq_name: "zombie.network.fields.Invite",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.LongField.parse
     // zombie.network.fields.LongField.write
-    NetworkClassSpec { class: NetworkClass::LongField, fq_name: "zombie.network.fields.LongField", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::LongField,
+        fq_name: "zombie.network.fields.LongField",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.MovingObject.parse
     // zombie.network.fields.MovingObject.write
-    NetworkClassSpec { class: NetworkClass::MovingObject, fq_name: "zombie.network.fields.MovingObject", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::MovingObject,
+        fq_name: "zombie.network.fields.MovingObject",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.NetObject.parse
     // zombie.network.fields.NetObject.write
-    NetworkClassSpec { class: NetworkClass::NetObject, fq_name: "zombie.network.fields.NetObject", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::NetObject,
+        fq_name: "zombie.network.fields.NetObject",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.Perk.parse
     // zombie.network.fields.Perk.write
-    NetworkClassSpec { class: NetworkClass::Perk, fq_name: "zombie.network.fields.Perk", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Perk,
+        fq_name: "zombie.network.fields.Perk",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.PlayerItem.parse
     // zombie.network.fields.PlayerItem.write
-    NetworkClassSpec { class: NetworkClass::PlayerItem, fq_name: "zombie.network.fields.PlayerItem", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerItem,
+        fq_name: "zombie.network.fields.PlayerItem",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.Position.parse
     // zombie.network.fields.Position.write
-    NetworkClassSpec { class: NetworkClass::Position, fq_name: "zombie.network.fields.Position", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Position,
+        fq_name: "zombie.network.fields.Position",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.ResourceID.parse
     // zombie.network.fields.ResourceID.write
-    NetworkClassSpec { class: NetworkClass::ResourceID, fq_name: "zombie.network.fields.ResourceID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ResourceID,
+        fq_name: "zombie.network.fields.ResourceID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.SafeHousePlayer.parse
     // zombie.network.fields.SafeHousePlayer.write
-    NetworkClassSpec { class: NetworkClass::SafeHousePlayer, fq_name: "zombie.network.fields.SafeHousePlayer", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafeHousePlayer,
+        fq_name: "zombie.network.fields.SafeHousePlayer",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.SafeHouseTitle.parse
     // zombie.network.fields.SafeHouseTitle.write
-    NetworkClassSpec { class: NetworkClass::SafeHouseTitle, fq_name: "zombie.network.fields.SafeHouseTitle", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafeHouseTitle,
+        fq_name: "zombie.network.fields.SafeHouseTitle",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.SafehouseID.parse
     // zombie.network.fields.SafehouseID.write
-    NetworkClassSpec { class: NetworkClass::SafehouseID, fq_name: "zombie.network.fields.SafehouseID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseID,
+        fq_name: "zombie.network.fields.SafehouseID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.SafehouseInvite.parse
     // zombie.network.fields.SafehouseInvite.write
-    NetworkClassSpec { class: NetworkClass::SafehouseInvite, fq_name: "zombie.network.fields.SafehouseInvite", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseInvite,
+        fq_name: "zombie.network.fields.SafehouseInvite",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.Square.parse
     // zombie.network.fields.Square.write
-    NetworkClassSpec { class: NetworkClass::Square, fq_name: "zombie.network.fields.Square", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Square,
+        fq_name: "zombie.network.fields.Square",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.StateID.parse
-    NetworkClassSpec { class: NetworkClass::StateID, fq_name: "zombie.network.fields.StateID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::StateID,
+        fq_name: "zombie.network.fields.StateID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.Trading.parse
     // zombie.network.fields.Trading.write
-    NetworkClassSpec { class: NetworkClass::Trading, fq_name: "zombie.network.fields.Trading", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Trading,
+        fq_name: "zombie.network.fields.Trading",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.Variables.parse
     // zombie.network.fields.Variables.write
-    NetworkClassSpec { class: NetworkClass::Variables, fq_name: "zombie.network.fields.Variables", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Variables,
+        fq_name: "zombie.network.fields.Variables",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.character.AnimalID.parse
     // zombie.network.fields.character.AnimalID.write
-    NetworkClassSpec { class: NetworkClass::AnimalID, fq_name: "zombie.network.fields.character.AnimalID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AnimalStateVariables, fq_name: "zombie.network.fields.character.AnimalStateVariables", subpackage: NetworkSubpackage::Fields, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalID,
+        fq_name: "zombie.network.fields.character.AnimalID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalStateVariables,
+        fq_name: "zombie.network.fields.character.AnimalStateVariables",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.character.CharacterID.parse
     // zombie.network.fields.character.CharacterID.write
-    NetworkClassSpec { class: NetworkClass::CharacterID, fq_name: "zombie.network.fields.character.CharacterID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::CharacterID,
+        fq_name: "zombie.network.fields.character.CharacterID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.character.PFBData.parse
     // zombie.network.fields.character.PFBData.write
-    NetworkClassSpec { class: NetworkClass::PFBData, fq_name: "zombie.network.fields.character.PFBData", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PFBData,
+        fq_name: "zombie.network.fields.character.PFBData",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.character.PlayerID.parse
     // zombie.network.fields.character.PlayerID.write
-    NetworkClassSpec { class: NetworkClass::PlayerID, fq_name: "zombie.network.fields.character.PlayerID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerID,
+        fq_name: "zombie.network.fields.character.PlayerID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.character.PlayerVariables.parse
     // zombie.network.fields.character.PlayerVariables.write
-    NetworkClassSpec { class: NetworkClass::PlayerVariables, fq_name: "zombie.network.fields.character.PlayerVariables", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerVariables,
+        fq_name: "zombie.network.fields.character.PlayerVariables",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.character.Prediction.parse
     // zombie.network.fields.character.Prediction.write
-    NetworkClassSpec { class: NetworkClass::Prediction, fq_name: "zombie.network.fields.character.Prediction", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Prediction,
+        fq_name: "zombie.network.fields.character.Prediction",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.character.ZombieID.parse
     // zombie.network.fields.character.ZombieID.write
-    NetworkClassSpec { class: NetworkClass::ZombieID, fq_name: "zombie.network.fields.character.ZombieID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieID,
+        fq_name: "zombie.network.fields.character.ZombieID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.AttackVars.parse
     // zombie.network.fields.hit.AttackVars.write
-    NetworkClassSpec { class: NetworkClass::AttackVars, fq_name: "zombie.network.fields.hit.AttackVars", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AttackVars,
+        fq_name: "zombie.network.fields.hit.AttackVars",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Bite.parse
     // zombie.network.fields.hit.Bite.write
-    NetworkClassSpec { class: NetworkClass::Bite, fq_name: "zombie.network.fields.hit.Bite", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Bite,
+        fq_name: "zombie.network.fields.hit.Bite",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Character.parse
     // zombie.network.fields.hit.Character.write
-    NetworkClassSpec { class: NetworkClass::Character, fq_name: "zombie.network.fields.hit.Character", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Character,
+        fq_name: "zombie.network.fields.hit.Character",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Damage.parse
     // zombie.network.fields.hit.Damage.write
-    NetworkClassSpec { class: NetworkClass::Damage, fq_name: "zombie.network.fields.hit.Damage", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Damage,
+        fq_name: "zombie.network.fields.hit.Damage",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Fall.parse
     // zombie.network.fields.hit.Fall.write
-    NetworkClassSpec { class: NetworkClass::Fall, fq_name: "zombie.network.fields.hit.Fall", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Fall,
+        fq_name: "zombie.network.fields.hit.Fall",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Hit.parse
     // zombie.network.fields.hit.Hit.write
-    NetworkClassSpec { class: NetworkClass::Hit, fq_name: "zombie.network.fields.hit.Hit", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Hit,
+        fq_name: "zombie.network.fields.hit.Hit",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.HitInfo.parse
     // zombie.network.fields.hit.HitInfo.write
-    NetworkClassSpec { class: NetworkClass::HitInfo, fq_name: "zombie.network.fields.hit.HitInfo", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::HitInfo,
+        fq_name: "zombie.network.fields.hit.HitInfo",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Player.parse
     // zombie.network.fields.hit.Player.write
-    NetworkClassSpec { class: NetworkClass::Player, fq_name: "zombie.network.fields.hit.Player", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Player,
+        fq_name: "zombie.network.fields.hit.Player",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Thumpable.parse
     // zombie.network.fields.hit.Thumpable.write
-    NetworkClassSpec { class: NetworkClass::Thumpable, fq_name: "zombie.network.fields.hit.Thumpable", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Thumpable,
+        fq_name: "zombie.network.fields.hit.Thumpable",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.TracerInfo.parse
     // zombie.network.fields.hit.TracerInfo.write
-    NetworkClassSpec { class: NetworkClass::TracerInfo, fq_name: "zombie.network.fields.hit.TracerInfo", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::TracerInfo,
+        fq_name: "zombie.network.fields.hit.TracerInfo",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.VehicleHitField.parse
     // zombie.network.fields.hit.VehicleHitField.write
-    NetworkClassSpec { class: NetworkClass::VehicleHitField, fq_name: "zombie.network.fields.hit.VehicleHitField", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleHitField,
+        fq_name: "zombie.network.fields.hit.VehicleHitField",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Weapon.parse
     // zombie.network.fields.hit.Weapon.write
-    NetworkClassSpec { class: NetworkClass::Weapon, fq_name: "zombie.network.fields.hit.Weapon", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Weapon,
+        fq_name: "zombie.network.fields.hit.Weapon",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.WeaponHit.parse
     // zombie.network.fields.hit.WeaponHit.write
-    NetworkClassSpec { class: NetworkClass::WeaponHit, fq_name: "zombie.network.fields.hit.WeaponHit", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::WeaponHit,
+        fq_name: "zombie.network.fields.hit.WeaponHit",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.hit.Zombie.parse
     // zombie.network.fields.hit.Zombie.write
-    NetworkClassSpec { class: NetworkClass::Zombie, fq_name: "zombie.network.fields.hit.Zombie", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::Zombie,
+        fq_name: "zombie.network.fields.hit.Zombie",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehicleAuthorization.parse
     // zombie.network.fields.vehicle.VehicleAuthorization.write
-    NetworkClassSpec { class: NetworkClass::VehicleAuthorization, fq_name: "zombie.network.fields.vehicle.VehicleAuthorization", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleAuthorization,
+        fq_name: "zombie.network.fields.vehicle.VehicleAuthorization",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehicleEngine.parse
     // zombie.network.fields.vehicle.VehicleEngine.write
-    NetworkClassSpec { class: NetworkClass::VehicleEngine, fq_name: "zombie.network.fields.vehicle.VehicleEngine", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::VehicleField, fq_name: "zombie.network.fields.vehicle.VehicleField", subpackage: NetworkSubpackage::Fields, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleEngine,
+        fq_name: "zombie.network.fields.vehicle.VehicleEngine",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleField,
+        fq_name: "zombie.network.fields.vehicle.VehicleField",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehicleID.parse
     // zombie.network.fields.vehicle.VehicleID.write
-    NetworkClassSpec { class: NetworkClass::VehicleID, fq_name: "zombie.network.fields.vehicle.VehicleID", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleID,
+        fq_name: "zombie.network.fields.vehicle.VehicleID",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehicleLights.parse
     // zombie.network.fields.vehicle.VehicleLights.write
-    NetworkClassSpec { class: NetworkClass::VehicleLights, fq_name: "zombie.network.fields.vehicle.VehicleLights", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleLights,
+        fq_name: "zombie.network.fields.vehicle.VehicleLights",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehiclePartCondition.parse
     // zombie.network.fields.vehicle.VehiclePartCondition.write
-    NetworkClassSpec { class: NetworkClass::VehiclePartCondition, fq_name: "zombie.network.fields.vehicle.VehiclePartCondition", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePartCondition,
+        fq_name: "zombie.network.fields.vehicle.VehiclePartCondition",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehiclePartDoor.parse
     // zombie.network.fields.vehicle.VehiclePartDoor.write
-    NetworkClassSpec { class: NetworkClass::VehiclePartDoor, fq_name: "zombie.network.fields.vehicle.VehiclePartDoor", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePartDoor,
+        fq_name: "zombie.network.fields.vehicle.VehiclePartDoor",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehiclePartItem.parse
     // zombie.network.fields.vehicle.VehiclePartItem.write
-    NetworkClassSpec { class: NetworkClass::VehiclePartItem, fq_name: "zombie.network.fields.vehicle.VehiclePartItem", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePartItem,
+        fq_name: "zombie.network.fields.vehicle.VehiclePartItem",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehiclePartModData.parse
     // zombie.network.fields.vehicle.VehiclePartModData.write
-    NetworkClassSpec { class: NetworkClass::VehiclePartModData, fq_name: "zombie.network.fields.vehicle.VehiclePartModData", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePartModData,
+        fq_name: "zombie.network.fields.vehicle.VehiclePartModData",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehiclePartModels.parse
     // zombie.network.fields.vehicle.VehiclePartModels.write
-    NetworkClassSpec { class: NetworkClass::VehiclePartModels, fq_name: "zombie.network.fields.vehicle.VehiclePartModels", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePartModels,
+        fq_name: "zombie.network.fields.vehicle.VehiclePartModels",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehiclePartUsedDelta.parse
     // zombie.network.fields.vehicle.VehiclePartUsedDelta.write
-    NetworkClassSpec { class: NetworkClass::VehiclePartUsedDelta, fq_name: "zombie.network.fields.vehicle.VehiclePartUsedDelta", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePartUsedDelta,
+        fq_name: "zombie.network.fields.vehicle.VehiclePartUsedDelta",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehiclePartWindow.parse
     // zombie.network.fields.vehicle.VehiclePartWindow.write
-    NetworkClassSpec { class: NetworkClass::VehiclePartWindow, fq_name: "zombie.network.fields.vehicle.VehiclePartWindow", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePartWindow,
+        fq_name: "zombie.network.fields.vehicle.VehiclePartWindow",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehiclePassengers.parse
     // zombie.network.fields.vehicle.VehiclePassengers.write
-    NetworkClassSpec { class: NetworkClass::VehiclePassengers, fq_name: "zombie.network.fields.vehicle.VehiclePassengers", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePassengers,
+        fq_name: "zombie.network.fields.vehicle.VehiclePassengers",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehicleProperties.parse
     // zombie.network.fields.vehicle.VehicleProperties.write
-    NetworkClassSpec { class: NetworkClass::VehicleProperties, fq_name: "zombie.network.fields.vehicle.VehicleProperties", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleProperties,
+        fq_name: "zombie.network.fields.vehicle.VehicleProperties",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.fields.vehicle.VehicleSounds.parse
     // zombie.network.fields.vehicle.VehicleSounds.write
-    NetworkClassSpec { class: NetworkClass::VehicleSounds, fq_name: "zombie.network.fields.vehicle.VehicleSounds", subpackage: NetworkSubpackage::Fields, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::IIdentifiable, fq_name: "zombie.network.id.IIdentifiable", subpackage: NetworkSubpackage::Id, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleSounds,
+        fq_name: "zombie.network.fields.vehicle.VehicleSounds",
+        subpackage: NetworkSubpackage::Fields,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IIdentifiable,
+        fq_name: "zombie.network.id.IIdentifiable",
+        subpackage: NetworkSubpackage::Id,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.id.ObjectID.parse
     // zombie.network.id.ObjectID.write
-    NetworkClassSpec { class: NetworkClass::ObjectID, fq_name: "zombie.network.id.ObjectID", subpackage: NetworkSubpackage::Id, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ObjectIDManager, fq_name: "zombie.network.id.ObjectIDManager", subpackage: NetworkSubpackage::Id, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ObjectIDType, fq_name: "zombie.network.id.ObjectIDType", subpackage: NetworkSubpackage::Id, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ObjectID,
+        fq_name: "zombie.network.id.ObjectID",
+        subpackage: NetworkSubpackage::Id,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ObjectIDManager,
+        fq_name: "zombie.network.id.ObjectIDManager",
+        subpackage: NetworkSubpackage::Id,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ObjectIDType,
+        fq_name: "zombie.network.id.ObjectIDType",
+        subpackage: NetworkSubpackage::Id,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.AddBrokenGlassPacket.parse
     // zombie.network.packets.AddBrokenGlassPacket.write
     // zombie.network.packets.AddBrokenGlassPacket.processServer
     // zombie.network.packets.AddBrokenGlassPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddBrokenGlassPacket, fq_name: "zombie.network.packets.AddBrokenGlassPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddBrokenGlassPacket,
+        fq_name: "zombie.network.packets.AddBrokenGlassPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.AddExplosiveTrapPacket.parse
     // zombie.network.packets.AddExplosiveTrapPacket.write
     // zombie.network.packets.AddExplosiveTrapPacket.processServer
     // zombie.network.packets.AddExplosiveTrapPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddExplosiveTrapPacket, fq_name: "zombie.network.packets.AddExplosiveTrapPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddExplosiveTrapPacket,
+        fq_name: "zombie.network.packets.AddExplosiveTrapPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.AddInventoryItemToContainerPacket.parse
     // zombie.network.packets.AddInventoryItemToContainerPacket.write
     // zombie.network.packets.AddInventoryItemToContainerPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddInventoryItemToContainerPacket, fq_name: "zombie.network.packets.AddInventoryItemToContainerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddInventoryItemToContainerPacket,
+        fq_name: "zombie.network.packets.AddInventoryItemToContainerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.AddItemInInventoryPacket.parse
     // zombie.network.packets.AddItemInInventoryPacket.write
     // zombie.network.packets.AddItemInInventoryPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddItemInInventoryPacket, fq_name: "zombie.network.packets.AddItemInInventoryPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddItemInInventoryPacket,
+        fq_name: "zombie.network.packets.AddItemInInventoryPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.AddItemToMapPacket.parse
     // zombie.network.packets.AddItemToMapPacket.write
     // zombie.network.packets.AddItemToMapPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddItemToMapPacket, fq_name: "zombie.network.packets.AddItemToMapPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddItemToMapPacket,
+        fq_name: "zombie.network.packets.AddItemToMapPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.AddObjectToMapPacket.parse
     // zombie.network.packets.AddObjectToMapPacket.write
     // zombie.network.packets.AddObjectToMapPacket.processServer
     // zombie.network.packets.AddObjectToMapPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddObjectToMapPacket, fq_name: "zombie.network.packets.AddObjectToMapPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddObjectToMapPacket,
+        fq_name: "zombie.network.packets.AddObjectToMapPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.AddTicketPacket.parse
     // zombie.network.packets.AddTicketPacket.write
     // zombie.network.packets.AddTicketPacket.processServer
-    NetworkClassSpec { class: NetworkClass::AddTicketPacket, fq_name: "zombie.network.packets.AddTicketPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AddTicketPacket,
+        fq_name: "zombie.network.packets.AddTicketPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.AddTrackPacket.parse
     // zombie.network.packets.AddTrackPacket.write
     // zombie.network.packets.AddTrackPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddTrackPacket, fq_name: "zombie.network.packets.AddTrackPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddTrackPacket,
+        fq_name: "zombie.network.packets.AddTrackPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.AddUserlogPacket.parse
     // zombie.network.packets.AddUserlogPacket.write
     // zombie.network.packets.AddUserlogPacket.processServer
-    NetworkClassSpec { class: NetworkClass::AddUserlogPacket, fq_name: "zombie.network.packets.AddUserlogPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AddUserlogPacket,
+        fq_name: "zombie.network.packets.AddUserlogPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.AddWarningPointPacket.parse
     // zombie.network.packets.AddWarningPointPacket.write
     // zombie.network.packets.AddWarningPointPacket.processServer
-    NetworkClassSpec { class: NetworkClass::AddWarningPointPacket, fq_name: "zombie.network.packets.AddWarningPointPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AddWarningPointPacket,
+        fq_name: "zombie.network.packets.AddWarningPointPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.AddXPMultiplierPacket.parse
     // zombie.network.packets.AddXPMultiplierPacket.write
     // zombie.network.packets.AddXPMultiplierPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddXPMultiplierPacket, fq_name: "zombie.network.packets.AddXPMultiplierPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddXPMultiplierPacket,
+        fq_name: "zombie.network.packets.AddXPMultiplierPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.BanUnbanUserActionPacket.parse
     // zombie.network.packets.BanUnbanUserActionPacket.write
     // zombie.network.packets.BanUnbanUserActionPacket.processServer
-    NetworkClassSpec { class: NetworkClass::BanUnbanUserActionPacket, fq_name: "zombie.network.packets.BanUnbanUserActionPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::BanUnbanUserActionPacket,
+        fq_name: "zombie.network.packets.BanUnbanUserActionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.BodyDamageUpdatePacket.parse
     // zombie.network.packets.BodyDamageUpdatePacket.write
     // zombie.network.packets.BodyDamageUpdatePacket.processServer
     // zombie.network.packets.BodyDamageUpdatePacket.processClient
-    NetworkClassSpec { class: NetworkClass::BodyDamageUpdatePacket, fq_name: "zombie.network.packets.BodyDamageUpdatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::BodyDamageUpdatePacket,
+        fq_name: "zombie.network.packets.BodyDamageUpdatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.BodyPartSyncPacket.parse
     // zombie.network.packets.BodyPartSyncPacket.write
-    NetworkClassSpec { class: NetworkClass::BodyPartSyncPacket, fq_name: "zombie.network.packets.BodyPartSyncPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::BodyPartSyncPacket,
+        fq_name: "zombie.network.packets.BodyPartSyncPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.BuildActionPacket.processServer
     // zombie.network.packets.BuildActionPacket.processClient
-    NetworkClassSpec { class: NetworkClass::BuildActionPacket, fq_name: "zombie.network.packets.BuildActionPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::BuildActionPacket,
+        fq_name: "zombie.network.packets.BuildActionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.ChunkNotReadyPacket.parse
     // zombie.network.packets.ChunkNotReadyPacket.write
-    NetworkClassSpec { class: NetworkClass::ChunkNotReadyPacket, fq_name: "zombie.network.packets.ChunkNotReadyPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ChunkNotReadyPacket,
+        fq_name: "zombie.network.packets.ChunkNotReadyPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.ChunkObjectStateRequestPacket.parse
     // zombie.network.packets.ChunkObjectStateRequestPacket.write
-    NetworkClassSpec { class: NetworkClass::ChunkObjectStateRequestPacket, fq_name: "zombie.network.packets.ChunkObjectStateRequestPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ChunkObjectStateRequestPacket,
+        fq_name: "zombie.network.packets.ChunkObjectStateRequestPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.CustomColorPacket.parse
     // zombie.network.packets.CustomColorPacket.write
     // zombie.network.packets.CustomColorPacket.processClient
-    NetworkClassSpec { class: NetworkClass::CustomColorPacket, fq_name: "zombie.network.packets.CustomColorPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::CustomColorPacket,
+        fq_name: "zombie.network.packets.CustomColorPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.EquipPacket.parse
     // zombie.network.packets.EquipPacket.write
     // zombie.network.packets.EquipPacket.processServer
     // zombie.network.packets.EquipPacket.processClient
-    NetworkClassSpec { class: NetworkClass::EquipPacket, fq_name: "zombie.network.packets.EquipPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::EquipPacket,
+        fq_name: "zombie.network.packets.EquipPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.ExtraInfoPacket.parse
     // zombie.network.packets.ExtraInfoPacket.write
     // zombie.network.packets.ExtraInfoPacket.processServer
     // zombie.network.packets.ExtraInfoPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ExtraInfoPacket, fq_name: "zombie.network.packets.ExtraInfoPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ExtraInfoPacket,
+        fq_name: "zombie.network.packets.ExtraInfoPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.FishingActionPacket.processServer
     // zombie.network.packets.FishingActionPacket.processClient
-    NetworkClassSpec { class: NetworkClass::FishingActionPacket, fq_name: "zombie.network.packets.FishingActionPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::FishingActionPacket,
+        fq_name: "zombie.network.packets.FishingActionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.GameCharacterAttachedItemPacket.parse
     // zombie.network.packets.GameCharacterAttachedItemPacket.write
     // zombie.network.packets.GameCharacterAttachedItemPacket.processServer
     // zombie.network.packets.GameCharacterAttachedItemPacket.processClient
-    NetworkClassSpec { class: NetworkClass::GameCharacterAttachedItemPacket, fq_name: "zombie.network.packets.GameCharacterAttachedItemPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::GameCharacterAttachedItemPacket,
+        fq_name: "zombie.network.packets.GameCharacterAttachedItemPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.GeneralActionPacket.parse
     // zombie.network.packets.GeneralActionPacket.write
     // zombie.network.packets.GeneralActionPacket.processServer
-    NetworkClassSpec { class: NetworkClass::GeneralActionPacket, fq_name: "zombie.network.packets.GeneralActionPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::GeneralActionPacket,
+        fq_name: "zombie.network.packets.GeneralActionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.GetModDataPacket.parse
     // zombie.network.packets.GetModDataPacket.write
     // zombie.network.packets.GetModDataPacket.processServer
-    NetworkClassSpec { class: NetworkClass::GetModDataPacket, fq_name: "zombie.network.packets.GetModDataPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::GetModDataPacket,
+        fq_name: "zombie.network.packets.GetModDataPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.GlobalObjectsPacket.parse
     // zombie.network.packets.GlobalObjectsPacket.write
-    NetworkClassSpec { class: NetworkClass::GlobalObjectsPacket, fq_name: "zombie.network.packets.GlobalObjectsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::GlobalObjectsPacket,
+        fq_name: "zombie.network.packets.GlobalObjectsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.HaloTextPacket.parse
     // zombie.network.packets.HaloTextPacket.write
     // zombie.network.packets.HaloTextPacket.processClient
-    NetworkClassSpec { class: NetworkClass::HaloTextPacket, fq_name: "zombie.network.packets.HaloTextPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::HaloTextPacket,
+        fq_name: "zombie.network.packets.HaloTextPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.HiddenAuthorsPacket.parse
     // zombie.network.packets.HiddenAuthorsPacket.write
     // zombie.network.packets.HiddenAuthorsPacket.processServer
     // zombie.network.packets.HiddenAuthorsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::HiddenAuthorsPacket, fq_name: "zombie.network.packets.HiddenAuthorsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::HiddenAuthorsPacket,
+        fq_name: "zombie.network.packets.HiddenAuthorsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.HumanVisualPacket.parse
     // zombie.network.packets.HumanVisualPacket.write
     // zombie.network.packets.HumanVisualPacket.processServer
     // zombie.network.packets.HumanVisualPacket.processClient
-    NetworkClassSpec { class: NetworkClass::HumanVisualPacket, fq_name: "zombie.network.packets.HumanVisualPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
-    NetworkClassSpec { class: NetworkClass::IDescriptor, fq_name: "zombie.network.packets.IDescriptor", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::INetworkPacket, fq_name: "zombie.network.packets.INetworkPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::HumanVisualPacket,
+        fq_name: "zombie.network.packets.HumanVisualPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IDescriptor,
+        fq_name: "zombie.network.packets.IDescriptor",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::INetworkPacket,
+        fq_name: "zombie.network.packets.INetworkPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.ItemStatsPacket.parse
     // zombie.network.packets.ItemStatsPacket.write
     // zombie.network.packets.ItemStatsPacket.processServer
     // zombie.network.packets.ItemStatsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ItemStatsPacket, fq_name: "zombie.network.packets.ItemStatsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ItemStatsPacket,
+        fq_name: "zombie.network.packets.ItemStatsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.ItemTransactionPacket.parse
     // zombie.network.packets.ItemTransactionPacket.write
     // zombie.network.packets.ItemTransactionPacket.processServer
     // zombie.network.packets.ItemTransactionPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ItemTransactionPacket, fq_name: "zombie.network.packets.ItemTransactionPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ItemTransactionPacket,
+        fq_name: "zombie.network.packets.ItemTransactionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.KickedPacket.parse
     // zombie.network.packets.KickedPacket.write
     // zombie.network.packets.KickedPacket.processClient
-    NetworkClassSpec { class: NetworkClass::KickedPacket, fq_name: "zombie.network.packets.KickedPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::KickedPacket,
+        fq_name: "zombie.network.packets.KickedPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.ManageAnimalTrackOnWorldMapPacket.parse
     // zombie.network.packets.ManageAnimalTrackOnWorldMapPacket.write
     // zombie.network.packets.ManageAnimalTrackOnWorldMapPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ManageAnimalTrackOnWorldMapPacket, fq_name: "zombie.network.packets.ManageAnimalTrackOnWorldMapPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ManageAnimalTrackOnWorldMapPacket,
+        fq_name: "zombie.network.packets.ManageAnimalTrackOnWorldMapPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.MessageForAdminPacket.parse
     // zombie.network.packets.MessageForAdminPacket.write
     // zombie.network.packets.MessageForAdminPacket.processClient
-    NetworkClassSpec { class: NetworkClass::MessageForAdminPacket, fq_name: "zombie.network.packets.MessageForAdminPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::MessageForAdminPacket,
+        fq_name: "zombie.network.packets.MessageForAdminPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.MetaGridPacket.parse
     // zombie.network.packets.MetaGridPacket.write
     // zombie.network.packets.MetaGridPacket.processClient
-    NetworkClassSpec { class: NetworkClass::MetaGridPacket, fq_name: "zombie.network.packets.MetaGridPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::MetaGridPacket,
+        fq_name: "zombie.network.packets.MetaGridPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.NetTimedActionPacket.processServer
     // zombie.network.packets.NetTimedActionPacket.processClient
-    NetworkClassSpec { class: NetworkClass::NetTimedActionPacket, fq_name: "zombie.network.packets.NetTimedActionPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::NetTimedActionPacket,
+        fq_name: "zombie.network.packets.NetTimedActionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.NetworkUserActionPacket.parse
     // zombie.network.packets.NetworkUserActionPacket.write
     // zombie.network.packets.NetworkUserActionPacket.processServer
-    NetworkClassSpec { class: NetworkClass::NetworkUserActionPacket, fq_name: "zombie.network.packets.NetworkUserActionPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::NetworkUserActionPacket,
+        fq_name: "zombie.network.packets.NetworkUserActionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.NetworkUsersPacket.parse
     // zombie.network.packets.NetworkUsersPacket.write
     // zombie.network.packets.NetworkUsersPacket.processClient
-    NetworkClassSpec { class: NetworkClass::NetworkUsersPacket, fq_name: "zombie.network.packets.NetworkUsersPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::NetworkUsersPacket,
+        fq_name: "zombie.network.packets.NetworkUsersPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.NotRequiredInZipPacket.parse
     // zombie.network.packets.NotRequiredInZipPacket.write
-    NetworkClassSpec { class: NetworkClass::NotRequiredInZipPacket, fq_name: "zombie.network.packets.NotRequiredInZipPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::NotRequiredInZipPacket,
+        fq_name: "zombie.network.packets.NotRequiredInZipPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.ObjectChangePacket.parse
     // zombie.network.packets.ObjectChangePacket.write
-    NetworkClassSpec { class: NetworkClass::ObjectChangePacket, fq_name: "zombie.network.packets.ObjectChangePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ObjectChangePacket,
+        fq_name: "zombie.network.packets.ObjectChangePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.ObjectModDataPacket.parse
     // zombie.network.packets.ObjectModDataPacket.write
     // zombie.network.packets.ObjectModDataPacket.processServer
-    NetworkClassSpec { class: NetworkClass::ObjectModDataPacket, fq_name: "zombie.network.packets.ObjectModDataPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ObjectModDataPacket,
+        fq_name: "zombie.network.packets.ObjectModDataPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.PVPEventsPacket.parse
     // zombie.network.packets.PVPEventsPacket.write
     // zombie.network.packets.PVPEventsPacket.processServer
-    NetworkClassSpec { class: NetworkClass::PVPEventsPacket, fq_name: "zombie.network.packets.PVPEventsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PVPEventsPacket,
+        fq_name: "zombie.network.packets.PVPEventsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.PlayerXpPacket.parse
     // zombie.network.packets.PlayerXpPacket.write
     // zombie.network.packets.PlayerXpPacket.processServer
-    NetworkClassSpec { class: NetworkClass::PlayerXpPacket, fq_name: "zombie.network.packets.PlayerXpPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerXpPacket,
+        fq_name: "zombie.network.packets.PlayerXpPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.ReadAnnotedMapPacket.parse
     // zombie.network.packets.ReadAnnotedMapPacket.write
     // zombie.network.packets.ReadAnnotedMapPacket.processServer
-    NetworkClassSpec { class: NetworkClass::ReadAnnotedMapPacket, fq_name: "zombie.network.packets.ReadAnnotedMapPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ReadAnnotedMapPacket,
+        fq_name: "zombie.network.packets.ReadAnnotedMapPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.RegisterZonePacket.parse
     // zombie.network.packets.RegisterZonePacket.write
     // zombie.network.packets.RegisterZonePacket.processServer
     // zombie.network.packets.RegisterZonePacket.processClient
-    NetworkClassSpec { class: NetworkClass::RegisterZonePacket, fq_name: "zombie.network.packets.RegisterZonePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RegisterZonePacket,
+        fq_name: "zombie.network.packets.RegisterZonePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.ReloadOptionsPacket.parse
     // zombie.network.packets.ReloadOptionsPacket.write
     // zombie.network.packets.ReloadOptionsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ReloadOptionsPacket, fq_name: "zombie.network.packets.ReloadOptionsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ReloadOptionsPacket,
+        fq_name: "zombie.network.packets.ReloadOptionsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.RemoveContestedItemsFromInventoryPacket.parse
     // zombie.network.packets.RemoveContestedItemsFromInventoryPacket.write
     // zombie.network.packets.RemoveContestedItemsFromInventoryPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RemoveContestedItemsFromInventoryPacket, fq_name: "zombie.network.packets.RemoveContestedItemsFromInventoryPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RemoveContestedItemsFromInventoryPacket,
+        fq_name: "zombie.network.packets.RemoveContestedItemsFromInventoryPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.RemoveInventoryItemFromContainerPacket.parse
     // zombie.network.packets.RemoveInventoryItemFromContainerPacket.write
     // zombie.network.packets.RemoveInventoryItemFromContainerPacket.processServer
     // zombie.network.packets.RemoveInventoryItemFromContainerPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RemoveInventoryItemFromContainerPacket, fq_name: "zombie.network.packets.RemoveInventoryItemFromContainerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RemoveInventoryItemFromContainerPacket,
+        fq_name: "zombie.network.packets.RemoveInventoryItemFromContainerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.RemoveItemFromSquarePacket.parse
     // zombie.network.packets.RemoveItemFromSquarePacket.write
     // zombie.network.packets.RemoveItemFromSquarePacket.processClient
-    NetworkClassSpec { class: NetworkClass::RemoveItemFromSquarePacket, fq_name: "zombie.network.packets.RemoveItemFromSquarePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RemoveItemFromSquarePacket,
+        fq_name: "zombie.network.packets.RemoveItemFromSquarePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.RemoveTicketPacket.parse
     // zombie.network.packets.RemoveTicketPacket.write
     // zombie.network.packets.RemoveTicketPacket.processServer
-    NetworkClassSpec { class: NetworkClass::RemoveTicketPacket, fq_name: "zombie.network.packets.RemoveTicketPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::RemoveTicketPacket,
+        fq_name: "zombie.network.packets.RemoveTicketPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.RemoveUserlogPacket.parse
     // zombie.network.packets.RemoveUserlogPacket.write
     // zombie.network.packets.RemoveUserlogPacket.processServer
-    NetworkClassSpec { class: NetworkClass::RemoveUserlogPacket, fq_name: "zombie.network.packets.RemoveUserlogPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::RemoveUserlogPacket,
+        fq_name: "zombie.network.packets.RemoveUserlogPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.ReplaceInventoryItemInContainerPacket.parse
     // zombie.network.packets.ReplaceInventoryItemInContainerPacket.write
     // zombie.network.packets.ReplaceInventoryItemInContainerPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ReplaceInventoryItemInContainerPacket, fq_name: "zombie.network.packets.ReplaceInventoryItemInContainerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ReplaceInventoryItemInContainerPacket,
+        fq_name: "zombie.network.packets.ReplaceInventoryItemInContainerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.RequestDataPacket.parse
     // zombie.network.packets.RequestDataPacket.write
     // zombie.network.packets.RequestDataPacket.processServer
     // zombie.network.packets.RequestDataPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RequestDataPacket, fq_name: "zombie.network.packets.RequestDataPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RequestDataPacket,
+        fq_name: "zombie.network.packets.RequestDataPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.RequestItemsForContainerPacket.parse
     // zombie.network.packets.RequestItemsForContainerPacket.write
     // zombie.network.packets.RequestItemsForContainerPacket.processServer
-    NetworkClassSpec { class: NetworkClass::RequestItemsForContainerPacket, fq_name: "zombie.network.packets.RequestItemsForContainerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::RequestItemsForContainerPacket,
+        fq_name: "zombie.network.packets.RequestItemsForContainerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.RequestMedicalCheckPacket.parse
     // zombie.network.packets.RequestMedicalCheckPacket.write
     // zombie.network.packets.RequestMedicalCheckPacket.processServer
     // zombie.network.packets.RequestMedicalCheckPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RequestMedicalCheckPacket, fq_name: "zombie.network.packets.RequestMedicalCheckPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RequestMedicalCheckPacket,
+        fq_name: "zombie.network.packets.RequestMedicalCheckPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.RequestNetworkUsersPacket.parse
     // zombie.network.packets.RequestNetworkUsersPacket.write
     // zombie.network.packets.RequestNetworkUsersPacket.processServer
-    NetworkClassSpec { class: NetworkClass::RequestNetworkUsersPacket, fq_name: "zombie.network.packets.RequestNetworkUsersPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::RequestNetworkUsersPacket,
+        fq_name: "zombie.network.packets.RequestNetworkUsersPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.RequestRolesPacket.parse
     // zombie.network.packets.RequestRolesPacket.write
     // zombie.network.packets.RequestRolesPacket.processServer
-    NetworkClassSpec { class: NetworkClass::RequestRolesPacket, fq_name: "zombie.network.packets.RequestRolesPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::RequestRolesPacket,
+        fq_name: "zombie.network.packets.RequestRolesPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.RequestTradingPacket.parse
     // zombie.network.packets.RequestTradingPacket.write
     // zombie.network.packets.RequestTradingPacket.processServer
     // zombie.network.packets.RequestTradingPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RequestTradingPacket, fq_name: "zombie.network.packets.RequestTradingPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RequestTradingPacket,
+        fq_name: "zombie.network.packets.RequestTradingPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.RequestZipListPacket.parse
     // zombie.network.packets.RequestZipListPacket.write
-    NetworkClassSpec { class: NetworkClass::RequestZipListPacket, fq_name: "zombie.network.packets.RequestZipListPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::RequestZipListPacket,
+        fq_name: "zombie.network.packets.RequestZipListPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.RolesEditPacket.parse
     // zombie.network.packets.RolesEditPacket.write
     // zombie.network.packets.RolesEditPacket.processServer
-    NetworkClassSpec { class: NetworkClass::RolesEditPacket, fq_name: "zombie.network.packets.RolesEditPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::RolesEditPacket,
+        fq_name: "zombie.network.packets.RolesEditPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.RolesPacket.parse
     // zombie.network.packets.RolesPacket.write
     // zombie.network.packets.RolesPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RolesPacket, fq_name: "zombie.network.packets.RolesPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RolesPacket,
+        fq_name: "zombie.network.packets.RolesPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.SafetyPacket.parse
     // zombie.network.packets.SafetyPacket.write
     // zombie.network.packets.SafetyPacket.processServer
     // zombie.network.packets.SafetyPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SafetyPacket, fq_name: "zombie.network.packets.SafetyPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SafetyPacket,
+        fq_name: "zombie.network.packets.SafetyPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SentChunkPacket.parse
     // zombie.network.packets.SentChunkPacket.write
-    NetworkClassSpec { class: NetworkClass::SentChunkPacket, fq_name: "zombie.network.packets.SentChunkPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SentChunkPacket,
+        fq_name: "zombie.network.packets.SentChunkPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.ServerMapPacket.parse
     // zombie.network.packets.ServerMapPacket.write
-    NetworkClassSpec { class: NetworkClass::ServerMapPacket, fq_name: "zombie.network.packets.ServerMapPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ServerMapPacket,
+        fq_name: "zombie.network.packets.ServerMapPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.SledgehammerDestroyPacket.processServer
-    NetworkClassSpec { class: NetworkClass::SledgehammerDestroyPacket, fq_name: "zombie.network.packets.SledgehammerDestroyPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SledgehammerDestroyPacket,
+        fq_name: "zombie.network.packets.SledgehammerDestroyPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.SlowFactorPacket.parse
     // zombie.network.packets.SlowFactorPacket.write
     // zombie.network.packets.SlowFactorPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SlowFactorPacket, fq_name: "zombie.network.packets.SlowFactorPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SlowFactorPacket,
+        fq_name: "zombie.network.packets.SlowFactorPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.StartFirePacket.parse
     // zombie.network.packets.StartFirePacket.write
     // zombie.network.packets.StartFirePacket.processServer
     // zombie.network.packets.StartFirePacket.processClient
-    NetworkClassSpec { class: NetworkClass::StartFirePacket, fq_name: "zombie.network.packets.StartFirePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::StartFirePacket,
+        fq_name: "zombie.network.packets.StartFirePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.StopFirePacket.parse
     // zombie.network.packets.StopFirePacket.write
     // zombie.network.packets.StopFirePacket.processServer
     // zombie.network.packets.StopFirePacket.processClient
-    NetworkClassSpec { class: NetworkClass::StopFirePacket, fq_name: "zombie.network.packets.StopFirePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::StopFirePacket,
+        fq_name: "zombie.network.packets.StopFirePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncClothingPacket.parse
     // zombie.network.packets.SyncClothingPacket.write
     // zombie.network.packets.SyncClothingPacket.processServer
     // zombie.network.packets.SyncClothingPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncClothingPacket, fq_name: "zombie.network.packets.SyncClothingPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncClothingPacket,
+        fq_name: "zombie.network.packets.SyncClothingPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncCustomLightSettingsPacket.parse
     // zombie.network.packets.SyncCustomLightSettingsPacket.write
     // zombie.network.packets.SyncCustomLightSettingsPacket.processServer
     // zombie.network.packets.SyncCustomLightSettingsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncCustomLightSettingsPacket, fq_name: "zombie.network.packets.SyncCustomLightSettingsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncCustomLightSettingsPacket,
+        fq_name: "zombie.network.packets.SyncCustomLightSettingsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncEntityResourcePacket.parse
     // zombie.network.packets.SyncEntityResourcePacket.write
-    NetworkClassSpec { class: NetworkClass::SyncEntityResourcePacket, fq_name: "zombie.network.packets.SyncEntityResourcePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SyncEntityResourcePacket,
+        fq_name: "zombie.network.packets.SyncEntityResourcePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.SyncExtendedPlacementPacket.parse
     // zombie.network.packets.SyncExtendedPlacementPacket.write
     // zombie.network.packets.SyncExtendedPlacementPacket.processServer
     // zombie.network.packets.SyncExtendedPlacementPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncExtendedPlacementPacket, fq_name: "zombie.network.packets.SyncExtendedPlacementPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncExtendedPlacementPacket,
+        fq_name: "zombie.network.packets.SyncExtendedPlacementPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncHandWeaponFieldsPacket.parse
     // zombie.network.packets.SyncHandWeaponFieldsPacket.write
     // zombie.network.packets.SyncHandWeaponFieldsPacket.processServer
     // zombie.network.packets.SyncHandWeaponFieldsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncHandWeaponFieldsPacket, fq_name: "zombie.network.packets.SyncHandWeaponFieldsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncHandWeaponFieldsPacket,
+        fq_name: "zombie.network.packets.SyncHandWeaponFieldsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncItemActivatedPacket.parse
     // zombie.network.packets.SyncItemActivatedPacket.write
     // zombie.network.packets.SyncItemActivatedPacket.processServer
     // zombie.network.packets.SyncItemActivatedPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncItemActivatedPacket, fq_name: "zombie.network.packets.SyncItemActivatedPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
-    NetworkClassSpec { class: NetworkClass::SyncItemDeletePacket, fq_name: "zombie.network.packets.SyncItemDeletePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SyncItemActivatedPacket,
+        fq_name: "zombie.network.packets.SyncItemActivatedPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::SyncItemDeletePacket,
+        fq_name: "zombie.network.packets.SyncItemDeletePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.SyncItemFieldsPacket.parse
     // zombie.network.packets.SyncItemFieldsPacket.write
     // zombie.network.packets.SyncItemFieldsPacket.processServer
     // zombie.network.packets.SyncItemFieldsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncItemFieldsPacket, fq_name: "zombie.network.packets.SyncItemFieldsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncItemFieldsPacket,
+        fq_name: "zombie.network.packets.SyncItemFieldsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncItemModDataPacket.parse
     // zombie.network.packets.SyncItemModDataPacket.write
-    NetworkClassSpec { class: NetworkClass::SyncItemModDataPacket, fq_name: "zombie.network.packets.SyncItemModDataPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SyncItemModDataPacket,
+        fq_name: "zombie.network.packets.SyncItemModDataPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.SyncNonPvpZonePacket.parse
     // zombie.network.packets.SyncNonPvpZonePacket.write
     // zombie.network.packets.SyncNonPvpZonePacket.processServer
     // zombie.network.packets.SyncNonPvpZonePacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncNonPvpZonePacket, fq_name: "zombie.network.packets.SyncNonPvpZonePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncNonPvpZonePacket,
+        fq_name: "zombie.network.packets.SyncNonPvpZonePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncPlayerAlarmClockPacket.parse
     // zombie.network.packets.SyncPlayerAlarmClockPacket.write
     // zombie.network.packets.SyncPlayerAlarmClockPacket.processServer
     // zombie.network.packets.SyncPlayerAlarmClockPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncPlayerAlarmClockPacket, fq_name: "zombie.network.packets.SyncPlayerAlarmClockPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncPlayerAlarmClockPacket,
+        fq_name: "zombie.network.packets.SyncPlayerAlarmClockPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncPlayerFieldsPacket.parse
     // zombie.network.packets.SyncPlayerFieldsPacket.write
-    NetworkClassSpec { class: NetworkClass::SyncPlayerFieldsPacket, fq_name: "zombie.network.packets.SyncPlayerFieldsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SyncPlayerFieldsPacket,
+        fq_name: "zombie.network.packets.SyncPlayerFieldsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.SyncPlayerStatsPacket.parse
     // zombie.network.packets.SyncPlayerStatsPacket.write
-    NetworkClassSpec { class: NetworkClass::SyncPlayerStatsPacket, fq_name: "zombie.network.packets.SyncPlayerStatsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SyncPlayerStatsPacket,
+        fq_name: "zombie.network.packets.SyncPlayerStatsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.SyncPuddlesPacket.parse
     // zombie.network.packets.SyncPuddlesPacket.write
     // zombie.network.packets.SyncPuddlesPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncPuddlesPacket, fq_name: "zombie.network.packets.SyncPuddlesPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncPuddlesPacket,
+        fq_name: "zombie.network.packets.SyncPuddlesPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncThumpablePacket.parse
     // zombie.network.packets.SyncThumpablePacket.write
     // zombie.network.packets.SyncThumpablePacket.processServer
     // zombie.network.packets.SyncThumpablePacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncThumpablePacket, fq_name: "zombie.network.packets.SyncThumpablePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncThumpablePacket,
+        fq_name: "zombie.network.packets.SyncThumpablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncVisualsPacket.parse
     // zombie.network.packets.SyncVisualsPacket.write
     // zombie.network.packets.SyncVisualsPacket.processServer
     // zombie.network.packets.SyncVisualsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncVisualsPacket, fq_name: "zombie.network.packets.SyncVisualsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncVisualsPacket,
+        fq_name: "zombie.network.packets.SyncVisualsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncWorldAlarmClockPacket.parse
     // zombie.network.packets.SyncWorldAlarmClockPacket.write
     // zombie.network.packets.SyncWorldAlarmClockPacket.processServer
     // zombie.network.packets.SyncWorldAlarmClockPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncWorldAlarmClockPacket, fq_name: "zombie.network.packets.SyncWorldAlarmClockPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncWorldAlarmClockPacket,
+        fq_name: "zombie.network.packets.SyncWorldAlarmClockPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.SyncZonePacket.parse
     // zombie.network.packets.SyncZonePacket.write
     // zombie.network.packets.SyncZonePacket.processServer
     // zombie.network.packets.SyncZonePacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncZonePacket, fq_name: "zombie.network.packets.SyncZonePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncZonePacket,
+        fq_name: "zombie.network.packets.SyncZonePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.TeleportPacket.parse
     // zombie.network.packets.TeleportPacket.write
     // zombie.network.packets.TeleportPacket.processServer
     // zombie.network.packets.TeleportPacket.processClient
-    NetworkClassSpec { class: NetworkClass::TeleportPacket, fq_name: "zombie.network.packets.TeleportPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::TeleportPacket,
+        fq_name: "zombie.network.packets.TeleportPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.TeleportToHimUserActionPacket.parse
     // zombie.network.packets.TeleportToHimUserActionPacket.write
     // zombie.network.packets.TeleportToHimUserActionPacket.processServer
-    NetworkClassSpec { class: NetworkClass::TeleportToHimUserActionPacket, fq_name: "zombie.network.packets.TeleportToHimUserActionPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::TeleportToHimUserActionPacket,
+        fq_name: "zombie.network.packets.TeleportToHimUserActionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.TeleportUserActionPacket.parse
     // zombie.network.packets.TeleportUserActionPacket.write
     // zombie.network.packets.TeleportUserActionPacket.processServer
-    NetworkClassSpec { class: NetworkClass::TeleportUserActionPacket, fq_name: "zombie.network.packets.TeleportUserActionPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::TeleportUserActionPacket,
+        fq_name: "zombie.network.packets.TeleportUserActionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.TradingUIAddItemPacket.parse
     // zombie.network.packets.TradingUIAddItemPacket.write
     // zombie.network.packets.TradingUIAddItemPacket.processServer
     // zombie.network.packets.TradingUIAddItemPacket.processClient
-    NetworkClassSpec { class: NetworkClass::TradingUIAddItemPacket, fq_name: "zombie.network.packets.TradingUIAddItemPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::TradingUIAddItemPacket,
+        fq_name: "zombie.network.packets.TradingUIAddItemPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.TradingUIRemoveItemPacket.parse
     // zombie.network.packets.TradingUIRemoveItemPacket.write
     // zombie.network.packets.TradingUIRemoveItemPacket.processServer
     // zombie.network.packets.TradingUIRemoveItemPacket.processClient
-    NetworkClassSpec { class: NetworkClass::TradingUIRemoveItemPacket, fq_name: "zombie.network.packets.TradingUIRemoveItemPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::TradingUIRemoveItemPacket,
+        fq_name: "zombie.network.packets.TradingUIRemoveItemPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.TradingUIUpdateStatePacket.parse
     // zombie.network.packets.TradingUIUpdateStatePacket.write
     // zombie.network.packets.TradingUIUpdateStatePacket.processServer
     // zombie.network.packets.TradingUIUpdateStatePacket.processClient
-    NetworkClassSpec { class: NetworkClass::TradingUIUpdateStatePacket, fq_name: "zombie.network.packets.TradingUIUpdateStatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::TradingUIUpdateStatePacket,
+        fq_name: "zombie.network.packets.TradingUIUpdateStatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.UpdateOverlaySpritePacket.parse
     // zombie.network.packets.UpdateOverlaySpritePacket.write
     // zombie.network.packets.UpdateOverlaySpritePacket.processServer
     // zombie.network.packets.UpdateOverlaySpritePacket.processClient
-    NetworkClassSpec { class: NetworkClass::UpdateOverlaySpritePacket, fq_name: "zombie.network.packets.UpdateOverlaySpritePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::UpdateOverlaySpritePacket,
+        fq_name: "zombie.network.packets.UpdateOverlaySpritePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.VariableSyncPacket.parse
     // zombie.network.packets.VariableSyncPacket.write
     // zombie.network.packets.VariableSyncPacket.processServer
     // zombie.network.packets.VariableSyncPacket.processClient
-    NetworkClassSpec { class: NetworkClass::VariableSyncPacket, fq_name: "zombie.network.packets.VariableSyncPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VariableSyncPacket,
+        fq_name: "zombie.network.packets.VariableSyncPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.ViewTicketsPacket.parse
     // zombie.network.packets.ViewTicketsPacket.write
     // zombie.network.packets.ViewTicketsPacket.processServer
-    NetworkClassSpec { class: NetworkClass::ViewTicketsPacket, fq_name: "zombie.network.packets.ViewTicketsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ViewTicketsPacket,
+        fq_name: "zombie.network.packets.ViewTicketsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.ViewedTicketPacket.parse
     // zombie.network.packets.ViewedTicketPacket.write
     // zombie.network.packets.ViewedTicketPacket.processServer
-    NetworkClassSpec { class: NetworkClass::ViewedTicketPacket, fq_name: "zombie.network.packets.ViewedTicketPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ViewedTicketPacket,
+        fq_name: "zombie.network.packets.ViewedTicketPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.WarStateSyncPacket.parse
     // zombie.network.packets.WarStateSyncPacket.write
     // zombie.network.packets.WarStateSyncPacket.processServer
-    NetworkClassSpec { class: NetworkClass::WarStateSyncPacket, fq_name: "zombie.network.packets.WarStateSyncPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::WarStateSyncPacket,
+        fq_name: "zombie.network.packets.WarStateSyncPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.WarSyncPacket.parse
     // zombie.network.packets.WarSyncPacket.write
     // zombie.network.packets.WarSyncPacket.processClient
-    NetworkClassSpec { class: NetworkClass::WarSyncPacket, fq_name: "zombie.network.packets.WarSyncPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::WarSyncPacket,
+        fq_name: "zombie.network.packets.WarSyncPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.WaveSignalPacket.parse
     // zombie.network.packets.WaveSignalPacket.write
     // zombie.network.packets.WaveSignalPacket.processServer
     // zombie.network.packets.WaveSignalPacket.processClient
-    NetworkClassSpec { class: NetworkClass::WaveSignalPacket, fq_name: "zombie.network.packets.WaveSignalPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::WaveSignalPacket,
+        fq_name: "zombie.network.packets.WaveSignalPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.WeatherPacket.parse
     // zombie.network.packets.WeatherPacket.write
-    NetworkClassSpec { class: NetworkClass::WeatherPacket, fq_name: "zombie.network.packets.WeatherPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::WeatherPacket,
+        fq_name: "zombie.network.packets.WeatherPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.WorldMessagePacket.parse
     // zombie.network.packets.WorldMessagePacket.write
     // zombie.network.packets.WorldMessagePacket.processServer
     // zombie.network.packets.WorldMessagePacket.processClient
-    NetworkClassSpec { class: NetworkClass::WorldMessagePacket, fq_name: "zombie.network.packets.WorldMessagePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::WorldMessagePacket,
+        fq_name: "zombie.network.packets.WorldMessagePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.ZombieHelmetFallingPacket.parse
     // zombie.network.packets.ZombieHelmetFallingPacket.write
     // zombie.network.packets.ZombieHelmetFallingPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ZombieHelmetFallingPacket, fq_name: "zombie.network.packets.ZombieHelmetFallingPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieHelmetFallingPacket,
+        fq_name: "zombie.network.packets.ZombieHelmetFallingPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.AddBloodPacket.parse
     // zombie.network.packets.actions.AddBloodPacket.write
     // zombie.network.packets.actions.AddBloodPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AddBloodPacket, fq_name: "zombie.network.packets.actions.AddBloodPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AddBloodPacket,
+        fq_name: "zombie.network.packets.actions.AddBloodPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.AddCorpseToMapPacket.parse
     // zombie.network.packets.actions.AddCorpseToMapPacket.write
-    NetworkClassSpec { class: NetworkClass::AddCorpseToMapPacket, fq_name: "zombie.network.packets.actions.AddCorpseToMapPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AddCorpseToMapPacket,
+        fq_name: "zombie.network.packets.actions.AddCorpseToMapPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.actions.AnimalEventPacket.parse
     // zombie.network.packets.actions.AnimalEventPacket.write
     // zombie.network.packets.actions.AnimalEventPacket.processServer
     // zombie.network.packets.actions.AnimalEventPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AnimalEventPacket, fq_name: "zombie.network.packets.actions.AnimalEventPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalEventPacket,
+        fq_name: "zombie.network.packets.actions.AnimalEventPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.BurnCorpsePacket.parse
     // zombie.network.packets.actions.BurnCorpsePacket.write
     // zombie.network.packets.actions.BurnCorpsePacket.processServer
-    NetworkClassSpec { class: NetworkClass::BurnCorpsePacket, fq_name: "zombie.network.packets.actions.BurnCorpsePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::BurnCorpsePacket,
+        fq_name: "zombie.network.packets.actions.BurnCorpsePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.actions.EatFoodPacket.parse
     // zombie.network.packets.actions.EatFoodPacket.write
     // zombie.network.packets.actions.EatFoodPacket.processServer
     // zombie.network.packets.actions.EatFoodPacket.processClient
-    NetworkClassSpec { class: NetworkClass::EatFoodPacket, fq_name: "zombie.network.packets.actions.EatFoodPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::EatFoodPacket,
+        fq_name: "zombie.network.packets.actions.EatFoodPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.HelicopterPacket.parse
     // zombie.network.packets.actions.HelicopterPacket.write
     // zombie.network.packets.actions.HelicopterPacket.processClient
-    NetworkClassSpec { class: NetworkClass::HelicopterPacket, fq_name: "zombie.network.packets.actions.HelicopterPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::HelicopterPacket,
+        fq_name: "zombie.network.packets.actions.HelicopterPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.RemoveBloodPacket.parse
     // zombie.network.packets.actions.RemoveBloodPacket.write
     // zombie.network.packets.actions.RemoveBloodPacket.processServer
     // zombie.network.packets.actions.RemoveBloodPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RemoveBloodPacket, fq_name: "zombie.network.packets.actions.RemoveBloodPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RemoveBloodPacket,
+        fq_name: "zombie.network.packets.actions.RemoveBloodPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.SmashWindowPacket.parse
     // zombie.network.packets.actions.SmashWindowPacket.write
     // zombie.network.packets.actions.SmashWindowPacket.processServer
     // zombie.network.packets.actions.SmashWindowPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SmashWindowPacket, fq_name: "zombie.network.packets.actions.SmashWindowPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SmashWindowPacket,
+        fq_name: "zombie.network.packets.actions.SmashWindowPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.SneezeCoughPacket.parse
     // zombie.network.packets.actions.SneezeCoughPacket.write
     // zombie.network.packets.actions.SneezeCoughPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SneezeCoughPacket, fq_name: "zombie.network.packets.actions.SneezeCoughPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SneezeCoughPacket,
+        fq_name: "zombie.network.packets.actions.SneezeCoughPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.StatePacket.parse
     // zombie.network.packets.actions.StatePacket.write
     // zombie.network.packets.actions.StatePacket.processServer
     // zombie.network.packets.actions.StatePacket.processClient
-    NetworkClassSpec { class: NetworkClass::StatePacket, fq_name: "zombie.network.packets.actions.StatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::StatePacket,
+        fq_name: "zombie.network.packets.actions.StatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.actions.WakeUpPlayerPacket.processServer
     // zombie.network.packets.actions.WakeUpPlayerPacket.processClient
-    NetworkClassSpec { class: NetworkClass::WakeUpPlayerPacket, fq_name: "zombie.network.packets.actions.WakeUpPlayerPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::WakeUpPlayerPacket,
+        fq_name: "zombie.network.packets.actions.WakeUpPlayerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.AnimalCommandPacket.parse
     // zombie.network.packets.character.AnimalCommandPacket.write
     // zombie.network.packets.character.AnimalCommandPacket.processServer
     // zombie.network.packets.character.AnimalCommandPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AnimalCommandPacket, fq_name: "zombie.network.packets.character.AnimalCommandPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalCommandPacket,
+        fq_name: "zombie.network.packets.character.AnimalCommandPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.AnimalOwnershipPacket.parse
     // zombie.network.packets.character.AnimalOwnershipPacket.write
     // zombie.network.packets.character.AnimalOwnershipPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AnimalOwnershipPacket, fq_name: "zombie.network.packets.character.AnimalOwnershipPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalOwnershipPacket,
+        fq_name: "zombie.network.packets.character.AnimalOwnershipPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.AnimalPacket.parse
     // zombie.network.packets.character.AnimalPacket.write
-    NetworkClassSpec { class: NetworkClass::AnimalPacket, fq_name: "zombie.network.packets.character.AnimalPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalPacket,
+        fq_name: "zombie.network.packets.character.AnimalPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.AnimalTracksPacket.parse
     // zombie.network.packets.character.AnimalTracksPacket.write
     // zombie.network.packets.character.AnimalTracksPacket.processServer
     // zombie.network.packets.character.AnimalTracksPacket.processClient
-    NetworkClassSpec { class: NetworkClass::AnimalTracksPacket, fq_name: "zombie.network.packets.character.AnimalTracksPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalTracksPacket,
+        fq_name: "zombie.network.packets.character.AnimalTracksPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.AnimalUpdatePacket.parse
     // zombie.network.packets.character.AnimalUpdatePacket.write
     // zombie.network.packets.character.AnimalUpdatePacket.processServer
     // zombie.network.packets.character.AnimalUpdatePacket.processClient
-    NetworkClassSpec { class: NetworkClass::AnimalUpdatePacket, fq_name: "zombie.network.packets.character.AnimalUpdatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
-    NetworkClassSpec { class: NetworkClass::AnimalUpdateReliablePacket, fq_name: "zombie.network.packets.character.AnimalUpdateReliablePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AnimalUpdateUnreliablePacket, fq_name: "zombie.network.packets.character.AnimalUpdateUnreliablePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalUpdatePacket,
+        fq_name: "zombie.network.packets.character.AnimalUpdatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalUpdateReliablePacket,
+        fq_name: "zombie.network.packets.character.AnimalUpdateReliablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalUpdateUnreliablePacket,
+        fq_name: "zombie.network.packets.character.AnimalUpdateUnreliablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.ClothingWetnessPacket.parse
     // zombie.network.packets.character.ClothingWetnessPacket.write
     // zombie.network.packets.character.ClothingWetnessPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ClothingWetnessPacket, fq_name: "zombie.network.packets.character.ClothingWetnessPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ClothingWetnessPacket,
+        fq_name: "zombie.network.packets.character.ClothingWetnessPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.CreatePlayerPacket.parse
     // zombie.network.packets.character.CreatePlayerPacket.write
     // zombie.network.packets.character.CreatePlayerPacket.processServer
     // zombie.network.packets.character.CreatePlayerPacket.processClient
-    NetworkClassSpec { class: NetworkClass::CreatePlayerPacket, fq_name: "zombie.network.packets.character.CreatePlayerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
-    NetworkClassSpec { class: NetworkClass::DeadAnimalPacket, fq_name: "zombie.network.packets.character.DeadAnimalPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::CreatePlayerPacket,
+        fq_name: "zombie.network.packets.character.CreatePlayerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::DeadAnimalPacket,
+        fq_name: "zombie.network.packets.character.DeadAnimalPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.DeadCharacterPacket.parse
     // zombie.network.packets.character.DeadCharacterPacket.write
     // zombie.network.packets.character.DeadCharacterPacket.processClient
-    NetworkClassSpec { class: NetworkClass::DeadCharacterPacket, fq_name: "zombie.network.packets.character.DeadCharacterPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::DeadCharacterPacket,
+        fq_name: "zombie.network.packets.character.DeadCharacterPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.DeadPlayerPacket.parse
     // zombie.network.packets.character.DeadPlayerPacket.write
-    NetworkClassSpec { class: NetworkClass::DeadPlayerPacket, fq_name: "zombie.network.packets.character.DeadPlayerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::DeadPlayerPacket,
+        fq_name: "zombie.network.packets.character.DeadPlayerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.DeadZombiePacket.parse
     // zombie.network.packets.character.DeadZombiePacket.write
-    NetworkClassSpec { class: NetworkClass::DeadZombiePacket, fq_name: "zombie.network.packets.character.DeadZombiePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::DeadZombiePacket,
+        fq_name: "zombie.network.packets.character.DeadZombiePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.ForageItemFoundPacket.parse
     // zombie.network.packets.character.ForageItemFoundPacket.write
     // zombie.network.packets.character.ForageItemFoundPacket.processServer
-    NetworkClassSpec { class: NetworkClass::ForageItemFoundPacket, fq_name: "zombie.network.packets.character.ForageItemFoundPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ForageItemFoundPacket,
+        fq_name: "zombie.network.packets.character.ForageItemFoundPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerDamagePacket.parse
     // zombie.network.packets.character.PlayerDamagePacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerDamagePacket, fq_name: "zombie.network.packets.character.PlayerDamagePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerDamagePacket,
+        fq_name: "zombie.network.packets.character.PlayerDamagePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerDataRequestPacket.processServer
-    NetworkClassSpec { class: NetworkClass::PlayerDataRequestPacket, fq_name: "zombie.network.packets.character.PlayerDataRequestPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerDataRequestPacket,
+        fq_name: "zombie.network.packets.character.PlayerDataRequestPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerDropHeldItemsPacket.parse
     // zombie.network.packets.character.PlayerDropHeldItemsPacket.write
     // zombie.network.packets.character.PlayerDropHeldItemsPacket.processServer
-    NetworkClassSpec { class: NetworkClass::PlayerDropHeldItemsPacket, fq_name: "zombie.network.packets.character.PlayerDropHeldItemsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerDropHeldItemsPacket,
+        fq_name: "zombie.network.packets.character.PlayerDropHeldItemsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerEffectsPacket.parse
     // zombie.network.packets.character.PlayerEffectsPacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerEffectsPacket, fq_name: "zombie.network.packets.character.PlayerEffectsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerEffectsPacket,
+        fq_name: "zombie.network.packets.character.PlayerEffectsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerEmptyShotPacket.processServer
     // zombie.network.packets.character.PlayerEmptyShotPacket.processClient
-    NetworkClassSpec { class: NetworkClass::PlayerEmptyShotPacket, fq_name: "zombie.network.packets.character.PlayerEmptyShotPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerEmptyShotPacket,
+        fq_name: "zombie.network.packets.character.PlayerEmptyShotPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.PlayerHealthPacket.parse
     // zombie.network.packets.character.PlayerHealthPacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerHealthPacket, fq_name: "zombie.network.packets.character.PlayerHealthPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHealthPacket,
+        fq_name: "zombie.network.packets.character.PlayerHealthPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerInjuriesPacket.parse
     // zombie.network.packets.character.PlayerInjuriesPacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerInjuriesPacket, fq_name: "zombie.network.packets.character.PlayerInjuriesPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerInjuriesPacket,
+        fq_name: "zombie.network.packets.character.PlayerInjuriesPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerPacket.parse
     // zombie.network.packets.character.PlayerPacket.write
     // zombie.network.packets.character.PlayerPacket.processServer
     // zombie.network.packets.character.PlayerPacket.processClient
-    NetworkClassSpec { class: NetworkClass::PlayerPacket, fq_name: "zombie.network.packets.character.PlayerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
-    NetworkClassSpec { class: NetworkClass::PlayerPacketReliable, fq_name: "zombie.network.packets.character.PlayerPacketReliable", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PlayerPacketUnreliable, fq_name: "zombie.network.packets.character.PlayerPacketUnreliable", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerPacket,
+        fq_name: "zombie.network.packets.character.PlayerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerPacketReliable,
+        fq_name: "zombie.network.packets.character.PlayerPacketReliable",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerPacketUnreliable,
+        fq_name: "zombie.network.packets.character.PlayerPacketUnreliable",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerStatsPacket.parse
     // zombie.network.packets.character.PlayerStatsPacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerStatsPacket, fq_name: "zombie.network.packets.character.PlayerStatsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerStatsPacket,
+        fq_name: "zombie.network.packets.character.PlayerStatsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.PlayerSteppedOnGlassPacket.processServer
-    NetworkClassSpec { class: NetworkClass::PlayerSteppedOnGlassPacket, fq_name: "zombie.network.packets.character.PlayerSteppedOnGlassPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerSteppedOnGlassPacket,
+        fq_name: "zombie.network.packets.character.PlayerSteppedOnGlassPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.RemoveCorpseFromMapPacket.parse
     // zombie.network.packets.character.RemoveCorpseFromMapPacket.write
     // zombie.network.packets.character.RemoveCorpseFromMapPacket.processServer
     // zombie.network.packets.character.RemoveCorpseFromMapPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RemoveCorpseFromMapPacket, fq_name: "zombie.network.packets.character.RemoveCorpseFromMapPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RemoveCorpseFromMapPacket,
+        fq_name: "zombie.network.packets.character.RemoveCorpseFromMapPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.ThumpPacket.parse
     // zombie.network.packets.character.ThumpPacket.write
     // zombie.network.packets.character.ThumpPacket.processServer
     // zombie.network.packets.character.ThumpPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ThumpPacket, fq_name: "zombie.network.packets.character.ThumpPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ThumpPacket,
+        fq_name: "zombie.network.packets.character.ThumpPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.ZombieControlPacket.parse
     // zombie.network.packets.character.ZombieControlPacket.write
     // zombie.network.packets.character.ZombieControlPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ZombieControlPacket, fq_name: "zombie.network.packets.character.ZombieControlPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieControlPacket,
+        fq_name: "zombie.network.packets.character.ZombieControlPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.ZombieDeleteOnClientPacket.parse
     // zombie.network.packets.character.ZombieDeleteOnClientPacket.write
-    NetworkClassSpec { class: NetworkClass::ZombieDeleteOnClientPacket, fq_name: "zombie.network.packets.character.ZombieDeleteOnClientPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieDeleteOnClientPacket,
+        fq_name: "zombie.network.packets.character.ZombieDeleteOnClientPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.ZombieFallPacket.parse
     // zombie.network.packets.character.ZombieFallPacket.write
     // zombie.network.packets.character.ZombieFallPacket.processServer
     // zombie.network.packets.character.ZombieFallPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ZombieFallPacket, fq_name: "zombie.network.packets.character.ZombieFallPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieFallPacket,
+        fq_name: "zombie.network.packets.character.ZombieFallPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.ZombieListPacket.parse
     // zombie.network.packets.character.ZombieListPacket.write
-    NetworkClassSpec { class: NetworkClass::ZombieListPacket, fq_name: "zombie.network.packets.character.ZombieListPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieListPacket,
+        fq_name: "zombie.network.packets.character.ZombieListPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.ZombiePacket.parse
     // zombie.network.packets.character.ZombiePacket.write
-    NetworkClassSpec { class: NetworkClass::ZombiePacket, fq_name: "zombie.network.packets.character.ZombiePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombiePacket,
+        fq_name: "zombie.network.packets.character.ZombiePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.ZombieRequestPacket.parse
     // zombie.network.packets.character.ZombieRequestPacket.write
-    NetworkClassSpec { class: NetworkClass::ZombieRequestPacket, fq_name: "zombie.network.packets.character.ZombieRequestPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieRequestPacket,
+        fq_name: "zombie.network.packets.character.ZombieRequestPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.ZombieSimulationPacket.parse
     // zombie.network.packets.character.ZombieSimulationPacket.write
-    NetworkClassSpec { class: NetworkClass::ZombieSimulationPacket, fq_name: "zombie.network.packets.character.ZombieSimulationPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ZombieSimulationReliablePacket, fq_name: "zombie.network.packets.character.ZombieSimulationReliablePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ZombieSimulationUnreliablePacket, fq_name: "zombie.network.packets.character.ZombieSimulationUnreliablePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieSimulationPacket,
+        fq_name: "zombie.network.packets.character.ZombieSimulationPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieSimulationReliablePacket,
+        fq_name: "zombie.network.packets.character.ZombieSimulationReliablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieSimulationUnreliablePacket,
+        fq_name: "zombie.network.packets.character.ZombieSimulationUnreliablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.character.ZombieStaggerPacket.parse
     // zombie.network.packets.character.ZombieStaggerPacket.write
     // zombie.network.packets.character.ZombieStaggerPacket.processServer
     // zombie.network.packets.character.ZombieStaggerPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ZombieStaggerPacket, fq_name: "zombie.network.packets.character.ZombieStaggerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieStaggerPacket,
+        fq_name: "zombie.network.packets.character.ZombieStaggerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.character.ZombieSynchronizationPacket.parse
     // zombie.network.packets.character.ZombieSynchronizationPacket.write
-    NetworkClassSpec { class: NetworkClass::ZombieSynchronizationPacket, fq_name: "zombie.network.packets.character.ZombieSynchronizationPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ZombieSynchronizationReliablePacket, fq_name: "zombie.network.packets.character.ZombieSynchronizationReliablePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ZombieSynchronizationUnreliablePacket, fq_name: "zombie.network.packets.character.ZombieSynchronizationUnreliablePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieSynchronizationPacket,
+        fq_name: "zombie.network.packets.character.ZombieSynchronizationPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieSynchronizationReliablePacket,
+        fq_name: "zombie.network.packets.character.ZombieSynchronizationReliablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieSynchronizationUnreliablePacket,
+        fq_name: "zombie.network.packets.character.ZombieSynchronizationUnreliablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.ConnectCoopPacket.parse
     // zombie.network.packets.connection.ConnectCoopPacket.write
-    NetworkClassSpec { class: NetworkClass::ConnectCoopPacket, fq_name: "zombie.network.packets.connection.ConnectCoopPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ConnectCoopPacket,
+        fq_name: "zombie.network.packets.connection.ConnectCoopPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.ConnectPacket.parse
     // zombie.network.packets.connection.ConnectPacket.write
-    NetworkClassSpec { class: NetworkClass::ConnectPacket, fq_name: "zombie.network.packets.connection.ConnectPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ConnectPacket,
+        fq_name: "zombie.network.packets.connection.ConnectPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.ConnectedCoopPacket.parse
     // zombie.network.packets.connection.ConnectedCoopPacket.write
     // zombie.network.packets.connection.ConnectedCoopPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ConnectedCoopPacket, fq_name: "zombie.network.packets.connection.ConnectedCoopPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ConnectedCoopPacket,
+        fq_name: "zombie.network.packets.connection.ConnectedCoopPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.connection.ConnectedPacket.parse
     // zombie.network.packets.connection.ConnectedPacket.write
-    NetworkClassSpec { class: NetworkClass::ConnectedPacket, fq_name: "zombie.network.packets.connection.ConnectedPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ConnectedPacket,
+        fq_name: "zombie.network.packets.connection.ConnectedPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.GoogleAuthKeyPacket.parse
     // zombie.network.packets.connection.GoogleAuthKeyPacket.write
     // zombie.network.packets.connection.GoogleAuthKeyPacket.processServer
     // zombie.network.packets.connection.GoogleAuthKeyPacket.processClient
-    NetworkClassSpec { class: NetworkClass::GoogleAuthKeyPacket, fq_name: "zombie.network.packets.connection.GoogleAuthKeyPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::GoogleAuthKeyPacket,
+        fq_name: "zombie.network.packets.connection.GoogleAuthKeyPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.connection.GoogleAuthPacket.parse
     // zombie.network.packets.connection.GoogleAuthPacket.write
     // zombie.network.packets.connection.GoogleAuthPacket.processServer
-    NetworkClassSpec { class: NetworkClass::GoogleAuthPacket, fq_name: "zombie.network.packets.connection.GoogleAuthPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::GoogleAuthPacket,
+        fq_name: "zombie.network.packets.connection.GoogleAuthPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.GoogleAuthRequestPacket.parse
     // zombie.network.packets.connection.GoogleAuthRequestPacket.write
-    NetworkClassSpec { class: NetworkClass::GoogleAuthRequestPacket, fq_name: "zombie.network.packets.connection.GoogleAuthRequestPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::GoogleAuthRequestPacket,
+        fq_name: "zombie.network.packets.connection.GoogleAuthRequestPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.LoadPlayerProfilePacket.parse
     // zombie.network.packets.connection.LoadPlayerProfilePacket.write
     // zombie.network.packets.connection.LoadPlayerProfilePacket.processServer
     // zombie.network.packets.connection.LoadPlayerProfilePacket.processClient
-    NetworkClassSpec { class: NetworkClass::LoadPlayerProfilePacket, fq_name: "zombie.network.packets.connection.LoadPlayerProfilePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::LoadPlayerProfilePacket,
+        fq_name: "zombie.network.packets.connection.LoadPlayerProfilePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.connection.LoginPacket.parse
     // zombie.network.packets.connection.LoginPacket.write
     // zombie.network.packets.connection.LoginPacket.processServer
-    NetworkClassSpec { class: NetworkClass::LoginPacket, fq_name: "zombie.network.packets.connection.LoginPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::LoginPacket,
+        fq_name: "zombie.network.packets.connection.LoginPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.LoginQueueDonePacket.processServer
-    NetworkClassSpec { class: NetworkClass::LoginQueueDonePacket, fq_name: "zombie.network.packets.connection.LoginQueueDonePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::LoginQueueDonePacket,
+        fq_name: "zombie.network.packets.connection.LoginQueueDonePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.MetaDataPacket.parse
     // zombie.network.packets.connection.MetaDataPacket.write
-    NetworkClassSpec { class: NetworkClass::MetaDataPacket, fq_name: "zombie.network.packets.connection.MetaDataPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::MetaDataPacket,
+        fq_name: "zombie.network.packets.connection.MetaDataPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.connection.QueuePacket.parse
     // zombie.network.packets.connection.QueuePacket.write
     // zombie.network.packets.connection.QueuePacket.processServer
-    NetworkClassSpec { class: NetworkClass::QueuePacket, fq_name: "zombie.network.packets.connection.QueuePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::QueuePacket,
+        fq_name: "zombie.network.packets.connection.QueuePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.faction.FactionAcceptPacket.parse
     // zombie.network.packets.faction.FactionAcceptPacket.write
     // zombie.network.packets.faction.FactionAcceptPacket.processServer
     // zombie.network.packets.faction.FactionAcceptPacket.processClient
-    NetworkClassSpec { class: NetworkClass::FactionAcceptPacket, fq_name: "zombie.network.packets.faction.FactionAcceptPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::FactionAcceptPacket,
+        fq_name: "zombie.network.packets.faction.FactionAcceptPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.faction.FactionChangeOwnerPacket.processServer
-    NetworkClassSpec { class: NetworkClass::FactionChangeOwnerPacket, fq_name: "zombie.network.packets.faction.FactionChangeOwnerPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::FactionChangeOwnerPacket,
+        fq_name: "zombie.network.packets.faction.FactionChangeOwnerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.faction.FactionChangeTagPacket.parse
     // zombie.network.packets.faction.FactionChangeTagPacket.write
     // zombie.network.packets.faction.FactionChangeTagPacket.processServer
-    NetworkClassSpec { class: NetworkClass::FactionChangeTagPacket, fq_name: "zombie.network.packets.faction.FactionChangeTagPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::FactionChangeTagPacket,
+        fq_name: "zombie.network.packets.faction.FactionChangeTagPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.faction.FactionChangeTitlePacket.parse
     // zombie.network.packets.faction.FactionChangeTitlePacket.write
     // zombie.network.packets.faction.FactionChangeTitlePacket.processServer
     // zombie.network.packets.faction.FactionChangeTitlePacket.processClient
-    NetworkClassSpec { class: NetworkClass::FactionChangeTitlePacket, fq_name: "zombie.network.packets.faction.FactionChangeTitlePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::FactionChangeTitlePacket,
+        fq_name: "zombie.network.packets.faction.FactionChangeTitlePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.faction.FactionCreatePacket.parse
     // zombie.network.packets.faction.FactionCreatePacket.write
     // zombie.network.packets.faction.FactionCreatePacket.processServer
-    NetworkClassSpec { class: NetworkClass::FactionCreatePacket, fq_name: "zombie.network.packets.faction.FactionCreatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::FactionCreatePacket,
+        fq_name: "zombie.network.packets.faction.FactionCreatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.faction.FactionDisbandPacket.processServer
     // zombie.network.packets.faction.FactionDisbandPacket.processClient
-    NetworkClassSpec { class: NetworkClass::FactionDisbandPacket, fq_name: "zombie.network.packets.faction.FactionDisbandPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::FactionDisbandPacket,
+        fq_name: "zombie.network.packets.faction.FactionDisbandPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.faction.FactionInvitePacket.parse
     // zombie.network.packets.faction.FactionInvitePacket.write
     // zombie.network.packets.faction.FactionInvitePacket.processServer
     // zombie.network.packets.faction.FactionInvitePacket.processClient
-    NetworkClassSpec { class: NetworkClass::FactionInvitePacket, fq_name: "zombie.network.packets.faction.FactionInvitePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::FactionInvitePacket,
+        fq_name: "zombie.network.packets.faction.FactionInvitePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.faction.FactionRemoveMemberPacket.processServer
-    NetworkClassSpec { class: NetworkClass::FactionRemoveMemberPacket, fq_name: "zombie.network.packets.faction.FactionRemoveMemberPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::FactionRemoveMemberPacket,
+        fq_name: "zombie.network.packets.faction.FactionRemoveMemberPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.faction.FactionStatsPacket.parse
     // zombie.network.packets.faction.FactionStatsPacket.write
     // zombie.network.packets.faction.FactionStatsPacket.processServer
     // zombie.network.packets.faction.FactionStatsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::FactionStatsPacket, fq_name: "zombie.network.packets.faction.FactionStatsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::FactionStatsPacket,
+        fq_name: "zombie.network.packets.faction.FactionStatsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.faction.FactionSyncPacket.parse
     // zombie.network.packets.faction.FactionSyncPacket.write
     // zombie.network.packets.faction.FactionSyncPacket.processClient
-    NetworkClassSpec { class: NetworkClass::FactionSyncPacket, fq_name: "zombie.network.packets.faction.FactionSyncPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::FactionSyncPacket,
+        fq_name: "zombie.network.packets.faction.FactionSyncPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.foraging.ForagePoolPacket.parse
     // zombie.network.packets.foraging.ForagePoolPacket.write
     // zombie.network.packets.foraging.ForagePoolPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ForagePoolPacket, fq_name: "zombie.network.packets.foraging.ForagePoolPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ForagePoolPacket,
+        fq_name: "zombie.network.packets.foraging.ForagePoolPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.foraging.ForageRequestZonePacket.parse
     // zombie.network.packets.foraging.ForageRequestZonePacket.write
     // zombie.network.packets.foraging.ForageRequestZonePacket.processServer
-    NetworkClassSpec { class: NetworkClass::ForageRequestZonePacket, fq_name: "zombie.network.packets.foraging.ForageRequestZonePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ForageRequestZonePacket,
+        fq_name: "zombie.network.packets.foraging.ForageRequestZonePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.foraging.ForageSpotPacket.parse
     // zombie.network.packets.foraging.ForageSpotPacket.write
     // zombie.network.packets.foraging.ForageSpotPacket.processServer
-    NetworkClassSpec { class: NetworkClass::ForageSpotPacket, fq_name: "zombie.network.packets.foraging.ForageSpotPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ForageSpotPacket,
+        fq_name: "zombie.network.packets.foraging.ForageSpotPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.AnimalHit.parse
     // zombie.network.packets.hit.AnimalHit.write
-    NetworkClassSpec { class: NetworkClass::AnimalHit, fq_name: "zombie.network.packets.hit.AnimalHit", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalHit,
+        fq_name: "zombie.network.packets.hit.AnimalHit",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.AnimalHitAnimalPacket.parse
     // zombie.network.packets.hit.AnimalHitAnimalPacket.write
-    NetworkClassSpec { class: NetworkClass::AnimalHitAnimalPacket, fq_name: "zombie.network.packets.hit.AnimalHitAnimalPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalHitAnimalPacket,
+        fq_name: "zombie.network.packets.hit.AnimalHitAnimalPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.AnimalHitPlayerPacket.parse
     // zombie.network.packets.hit.AnimalHitPlayerPacket.write
-    NetworkClassSpec { class: NetworkClass::AnimalHitPlayerPacket, fq_name: "zombie.network.packets.hit.AnimalHitPlayerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalHitPlayerPacket,
+        fq_name: "zombie.network.packets.hit.AnimalHitPlayerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.AnimalHitThumpablePacket.parse
     // zombie.network.packets.hit.AnimalHitThumpablePacket.write
-    NetworkClassSpec { class: NetworkClass::AnimalHitThumpablePacket, fq_name: "zombie.network.packets.hit.AnimalHitThumpablePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AnimalHitThumpablePacket,
+        fq_name: "zombie.network.packets.hit.AnimalHitThumpablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.AttackCollisionCheckPacket.parse
     // zombie.network.packets.hit.AttackCollisionCheckPacket.write
     // zombie.network.packets.hit.AttackCollisionCheckPacket.processServer
-    NetworkClassSpec { class: NetworkClass::AttackCollisionCheckPacket, fq_name: "zombie.network.packets.hit.AttackCollisionCheckPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::HitCharacter, fq_name: "zombie.network.packets.hit.HitCharacter", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AttackCollisionCheckPacket,
+        fq_name: "zombie.network.packets.hit.AttackCollisionCheckPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::HitCharacter,
+        fq_name: "zombie.network.packets.hit.HitCharacter",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.PlayerHit.parse
     // zombie.network.packets.hit.PlayerHit.write
-    NetworkClassSpec { class: NetworkClass::PlayerHit, fq_name: "zombie.network.packets.hit.PlayerHit", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHit,
+        fq_name: "zombie.network.packets.hit.PlayerHit",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.PlayerHitAnimalPacket.parse
     // zombie.network.packets.hit.PlayerHitAnimalPacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerHitAnimalPacket, fq_name: "zombie.network.packets.hit.PlayerHitAnimalPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHitAnimalPacket,
+        fq_name: "zombie.network.packets.hit.PlayerHitAnimalPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.PlayerHitCharacter.parse
     // zombie.network.packets.hit.PlayerHitCharacter.write
-    NetworkClassSpec { class: NetworkClass::PlayerHitCharacter, fq_name: "zombie.network.packets.hit.PlayerHitCharacter", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHitCharacter,
+        fq_name: "zombie.network.packets.hit.PlayerHitCharacter",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.PlayerHitObjectPacket.parse
     // zombie.network.packets.hit.PlayerHitObjectPacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerHitObjectPacket, fq_name: "zombie.network.packets.hit.PlayerHitObjectPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHitObjectPacket,
+        fq_name: "zombie.network.packets.hit.PlayerHitObjectPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.PlayerHitPlayerPacket.parse
     // zombie.network.packets.hit.PlayerHitPlayerPacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerHitPlayerPacket, fq_name: "zombie.network.packets.hit.PlayerHitPlayerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHitPlayerPacket,
+        fq_name: "zombie.network.packets.hit.PlayerHitPlayerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.PlayerHitSquarePacket.parse
     // zombie.network.packets.hit.PlayerHitSquarePacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerHitSquarePacket, fq_name: "zombie.network.packets.hit.PlayerHitSquarePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHitSquarePacket,
+        fq_name: "zombie.network.packets.hit.PlayerHitSquarePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.PlayerHitVehiclePacket.parse
     // zombie.network.packets.hit.PlayerHitVehiclePacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerHitVehiclePacket, fq_name: "zombie.network.packets.hit.PlayerHitVehiclePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHitVehiclePacket,
+        fq_name: "zombie.network.packets.hit.PlayerHitVehiclePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.PlayerHitZombiePacket.parse
     // zombie.network.packets.hit.PlayerHitZombiePacket.write
-    NetworkClassSpec { class: NetworkClass::PlayerHitZombiePacket, fq_name: "zombie.network.packets.hit.PlayerHitZombiePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerHitZombiePacket,
+        fq_name: "zombie.network.packets.hit.PlayerHitZombiePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.VehicleHit.parse
     // zombie.network.packets.hit.VehicleHit.write
-    NetworkClassSpec { class: NetworkClass::VehicleHit, fq_name: "zombie.network.packets.hit.VehicleHit", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleHit,
+        fq_name: "zombie.network.packets.hit.VehicleHit",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.VehicleHitAnimalPacket.parse
     // zombie.network.packets.hit.VehicleHitAnimalPacket.write
-    NetworkClassSpec { class: NetworkClass::VehicleHitAnimalPacket, fq_name: "zombie.network.packets.hit.VehicleHitAnimalPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleHitAnimalPacket,
+        fq_name: "zombie.network.packets.hit.VehicleHitAnimalPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.VehicleHitPlayerPacket.parse
     // zombie.network.packets.hit.VehicleHitPlayerPacket.write
-    NetworkClassSpec { class: NetworkClass::VehicleHitPlayerPacket, fq_name: "zombie.network.packets.hit.VehicleHitPlayerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleHitPlayerPacket,
+        fq_name: "zombie.network.packets.hit.VehicleHitPlayerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.VehicleHitZombiePacket.parse
     // zombie.network.packets.hit.VehicleHitZombiePacket.write
-    NetworkClassSpec { class: NetworkClass::VehicleHitZombiePacket, fq_name: "zombie.network.packets.hit.VehicleHitZombiePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleHitZombiePacket,
+        fq_name: "zombie.network.packets.hit.VehicleHitZombiePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.ZombieHit.parse
     // zombie.network.packets.hit.ZombieHit.write
-    NetworkClassSpec { class: NetworkClass::ZombieHit, fq_name: "zombie.network.packets.hit.ZombieHit", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieHit,
+        fq_name: "zombie.network.packets.hit.ZombieHit",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.ZombieHitPlayerPacket.parse
     // zombie.network.packets.hit.ZombieHitPlayerPacket.write
-    NetworkClassSpec { class: NetworkClass::ZombieHitPlayerPacket, fq_name: "zombie.network.packets.hit.ZombieHitPlayerPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieHitPlayerPacket,
+        fq_name: "zombie.network.packets.hit.ZombieHitPlayerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.hit.ZombieHitThumpablePacket.parse
     // zombie.network.packets.hit.ZombieHitThumpablePacket.write
-    NetworkClassSpec { class: NetworkClass::ZombieHitThumpablePacket, fq_name: "zombie.network.packets.hit.ZombieHitThumpablePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ZombieHitThumpablePacket,
+        fq_name: "zombie.network.packets.hit.ZombieHitThumpablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.safehouse.SafehouseAcceptPacket.parse
     // zombie.network.packets.safehouse.SafehouseAcceptPacket.write
     // zombie.network.packets.safehouse.SafehouseAcceptPacket.processServer
     // zombie.network.packets.safehouse.SafehouseAcceptPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SafehouseAcceptPacket, fq_name: "zombie.network.packets.safehouse.SafehouseAcceptPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseAcceptPacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseAcceptPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.safehouse.SafehouseChangeMemberPacket.processServer
-    NetworkClassSpec { class: NetworkClass::SafehouseChangeMemberPacket, fq_name: "zombie.network.packets.safehouse.SafehouseChangeMemberPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseChangeMemberPacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseChangeMemberPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.safehouse.SafehouseChangeOwnerPacket.processServer
-    NetworkClassSpec { class: NetworkClass::SafehouseChangeOwnerPacket, fq_name: "zombie.network.packets.safehouse.SafehouseChangeOwnerPacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseChangeOwnerPacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseChangeOwnerPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.safehouse.SafehouseChangeRespawnPacket.parse
     // zombie.network.packets.safehouse.SafehouseChangeRespawnPacket.write
     // zombie.network.packets.safehouse.SafehouseChangeRespawnPacket.processServer
-    NetworkClassSpec { class: NetworkClass::SafehouseChangeRespawnPacket, fq_name: "zombie.network.packets.safehouse.SafehouseChangeRespawnPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseChangeRespawnPacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseChangeRespawnPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.safehouse.SafehouseChangeTitlePacket.parse
     // zombie.network.packets.safehouse.SafehouseChangeTitlePacket.write
     // zombie.network.packets.safehouse.SafehouseChangeTitlePacket.processServer
-    NetworkClassSpec { class: NetworkClass::SafehouseChangeTitlePacket, fq_name: "zombie.network.packets.safehouse.SafehouseChangeTitlePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseChangeTitlePacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseChangeTitlePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.safehouse.SafehouseClaimPacket.parse
     // zombie.network.packets.safehouse.SafehouseClaimPacket.write
     // zombie.network.packets.safehouse.SafehouseClaimPacket.processServer
-    NetworkClassSpec { class: NetworkClass::SafehouseClaimPacket, fq_name: "zombie.network.packets.safehouse.SafehouseClaimPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseClaimPacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseClaimPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.safehouse.SafehouseInvitePacket.processServer
     // zombie.network.packets.safehouse.SafehouseInvitePacket.processClient
-    NetworkClassSpec { class: NetworkClass::SafehouseInvitePacket, fq_name: "zombie.network.packets.safehouse.SafehouseInvitePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseInvitePacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseInvitePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.safehouse.SafehouseReleasePacket.processServer
     // zombie.network.packets.safehouse.SafehouseReleasePacket.processClient
-    NetworkClassSpec { class: NetworkClass::SafehouseReleasePacket, fq_name: "zombie.network.packets.safehouse.SafehouseReleasePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseReleasePacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseReleasePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.safehouse.SafehouseSyncPacket.parse
     // zombie.network.packets.safehouse.SafehouseSyncPacket.write
     // zombie.network.packets.safehouse.SafehouseSyncPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SafehouseSyncPacket, fq_name: "zombie.network.packets.safehouse.SafehouseSyncPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SafehouseSyncPacket,
+        fq_name: "zombie.network.packets.safehouse.SafehouseSyncPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.safehouse.SafezoneClaimPacket.parse
     // zombie.network.packets.safehouse.SafezoneClaimPacket.write
     // zombie.network.packets.safehouse.SafezoneClaimPacket.processServer
-    NetworkClassSpec { class: NetworkClass::SafezoneClaimPacket, fq_name: "zombie.network.packets.safehouse.SafezoneClaimPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::SafezoneClaimPacket,
+        fq_name: "zombie.network.packets.safehouse.SafezoneClaimPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.service.AccessDeniedPacket.parse
     // zombie.network.packets.service.AccessDeniedPacket.write
-    NetworkClassSpec { class: NetworkClass::AccessDeniedPacket, fq_name: "zombie.network.packets.service.AccessDeniedPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::AccessDeniedPacket,
+        fq_name: "zombie.network.packets.service.AccessDeniedPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.service.ChecksumPacket.parse
     // zombie.network.packets.service.ChecksumPacket.write
-    NetworkClassSpec { class: NetworkClass::ChecksumPacket, fq_name: "zombie.network.packets.service.ChecksumPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ChecksumPacket,
+        fq_name: "zombie.network.packets.service.ChecksumPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.service.GlobalModDataPacket.parse
     // zombie.network.packets.service.GlobalModDataPacket.write
-    NetworkClassSpec { class: NetworkClass::GlobalModDataPacket, fq_name: "zombie.network.packets.service.GlobalModDataPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::GlobalModDataPacket,
+        fq_name: "zombie.network.packets.service.GlobalModDataPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.service.GlobalModDataRequestPacket.parse
     // zombie.network.packets.service.GlobalModDataRequestPacket.write
-    NetworkClassSpec { class: NetworkClass::GlobalModDataRequestPacket, fq_name: "zombie.network.packets.service.GlobalModDataRequestPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::GlobalModDataRequestPacket,
+        fq_name: "zombie.network.packets.service.GlobalModDataRequestPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.service.PlayerInventoryPacket.parse
     // zombie.network.packets.service.PlayerInventoryPacket.write
     // zombie.network.packets.service.PlayerInventoryPacket.processServer
-    NetworkClassSpec { class: NetworkClass::PlayerInventoryPacket, fq_name: "zombie.network.packets.service.PlayerInventoryPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerInventoryPacket,
+        fq_name: "zombie.network.packets.service.PlayerInventoryPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.service.PlayerTimeoutPacket.parse
     // zombie.network.packets.service.PlayerTimeoutPacket.write
     // zombie.network.packets.service.PlayerTimeoutPacket.processClient
-    NetworkClassSpec { class: NetworkClass::PlayerTimeoutPacket, fq_name: "zombie.network.packets.service.PlayerTimeoutPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::PlayerTimeoutPacket,
+        fq_name: "zombie.network.packets.service.PlayerTimeoutPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.PopmanDebugCommandPacket.parse
     // zombie.network.packets.service.PopmanDebugCommandPacket.write
     // zombie.network.packets.service.PopmanDebugCommandPacket.processServer
     // zombie.network.packets.service.PopmanDebugCommandPacket.processClient
-    NetworkClassSpec { class: NetworkClass::PopmanDebugCommandPacket, fq_name: "zombie.network.packets.service.PopmanDebugCommandPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::PopmanDebugCommandPacket,
+        fq_name: "zombie.network.packets.service.PopmanDebugCommandPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.ReceiveContainerModDataPacket.parse
     // zombie.network.packets.service.ReceiveContainerModDataPacket.write
     // zombie.network.packets.service.ReceiveContainerModDataPacket.processServer
     // zombie.network.packets.service.ReceiveContainerModDataPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ReceiveContainerModDataPacket, fq_name: "zombie.network.packets.service.ReceiveContainerModDataPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ReceiveContainerModDataPacket,
+        fq_name: "zombie.network.packets.service.ReceiveContainerModDataPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.ReceiveModDataPacket.parse
     // zombie.network.packets.service.ReceiveModDataPacket.write
     // zombie.network.packets.service.ReceiveModDataPacket.processServer
     // zombie.network.packets.service.ReceiveModDataPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ReceiveModDataPacket, fq_name: "zombie.network.packets.service.ReceiveModDataPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ReceiveModDataPacket,
+        fq_name: "zombie.network.packets.service.ReceiveModDataPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.RequestUserLogPacket.parse
     // zombie.network.packets.service.RequestUserLogPacket.write
     // zombie.network.packets.service.RequestUserLogPacket.processServer
     // zombie.network.packets.service.RequestUserLogPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RequestUserLogPacket, fq_name: "zombie.network.packets.service.RequestUserLogPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RequestUserLogPacket,
+        fq_name: "zombie.network.packets.service.RequestUserLogPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.ScoreboardUpdatePacket.parse
     // zombie.network.packets.service.ScoreboardUpdatePacket.write
     // zombie.network.packets.service.ScoreboardUpdatePacket.processServer
     // zombie.network.packets.service.ScoreboardUpdatePacket.processClient
-    NetworkClassSpec { class: NetworkClass::ScoreboardUpdatePacket, fq_name: "zombie.network.packets.service.ScoreboardUpdatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ScoreboardUpdatePacket,
+        fq_name: "zombie.network.packets.service.ScoreboardUpdatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.ServerDebugInfo.parse
     // zombie.network.packets.service.ServerDebugInfo.write
-    NetworkClassSpec { class: NetworkClass::ServerDebugInfo, fq_name: "zombie.network.packets.service.ServerDebugInfo", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::ServerDebugInfo,
+        fq_name: "zombie.network.packets.service.ServerDebugInfo",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.service.ServerLOSPacket.parse
     // zombie.network.packets.service.ServerLOSPacket.write
     // zombie.network.packets.service.ServerLOSPacket.processServer
     // zombie.network.packets.service.ServerLOSPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ServerLOSPacket, fq_name: "zombie.network.packets.service.ServerLOSPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ServerLOSPacket,
+        fq_name: "zombie.network.packets.service.ServerLOSPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.ServerQuitPacket.parse
     // zombie.network.packets.service.ServerQuitPacket.write
     // zombie.network.packets.service.ServerQuitPacket.processClient
-    NetworkClassSpec { class: NetworkClass::ServerQuitPacket, fq_name: "zombie.network.packets.service.ServerQuitPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::ServerQuitPacket,
+        fq_name: "zombie.network.packets.service.ServerQuitPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.SetMultiplierPacket.parse
     // zombie.network.packets.service.SetMultiplierPacket.write
     // zombie.network.packets.service.SetMultiplierPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SetMultiplierPacket, fq_name: "zombie.network.packets.service.SetMultiplierPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SetMultiplierPacket,
+        fq_name: "zombie.network.packets.service.SetMultiplierPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.StartPausePacket.parse
     // zombie.network.packets.service.StartPausePacket.write
     // zombie.network.packets.service.StartPausePacket.processClient
-    NetworkClassSpec { class: NetworkClass::StartPausePacket, fq_name: "zombie.network.packets.service.StartPausePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::StartPausePacket,
+        fq_name: "zombie.network.packets.service.StartPausePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.StatisticsPacket.parse
     // zombie.network.packets.service.StatisticsPacket.write
     // zombie.network.packets.service.StatisticsPacket.processServer
-    NetworkClassSpec { class: NetworkClass::StatisticsPacket, fq_name: "zombie.network.packets.service.StatisticsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::StatisticsPacket,
+        fq_name: "zombie.network.packets.service.StatisticsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.service.StopPausePacket.parse
     // zombie.network.packets.service.StopPausePacket.write
     // zombie.network.packets.service.StopPausePacket.processClient
-    NetworkClassSpec { class: NetworkClass::StopPausePacket, fq_name: "zombie.network.packets.service.StopPausePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::StopPausePacket,
+        fq_name: "zombie.network.packets.service.StopPausePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.SyncClockPacket.parse
     // zombie.network.packets.service.SyncClockPacket.write
     // zombie.network.packets.service.SyncClockPacket.processClient
-    NetworkClassSpec { class: NetworkClass::SyncClockPacket, fq_name: "zombie.network.packets.service.SyncClockPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::SyncClockPacket,
+        fq_name: "zombie.network.packets.service.SyncClockPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.service.TimeSyncPacket.parse
     // zombie.network.packets.service.TimeSyncPacket.write
     // zombie.network.packets.service.TimeSyncPacket.processServer
     // zombie.network.packets.service.TimeSyncPacket.processClient
-    NetworkClassSpec { class: NetworkClass::TimeSyncPacket, fq_name: "zombie.network.packets.service.TimeSyncPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::TimeSyncPacket,
+        fq_name: "zombie.network.packets.service.TimeSyncPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.sound.LoopedRangedWeaponSoundPacket.parse
     // zombie.network.packets.sound.LoopedRangedWeaponSoundPacket.write
     // zombie.network.packets.sound.LoopedRangedWeaponSoundPacket.processServer
     // zombie.network.packets.sound.LoopedRangedWeaponSoundPacket.processClient
-    NetworkClassSpec { class: NetworkClass::LoopedRangedWeaponSoundPacket, fq_name: "zombie.network.packets.sound.LoopedRangedWeaponSoundPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::LoopedRangedWeaponSoundPacket,
+        fq_name: "zombie.network.packets.sound.LoopedRangedWeaponSoundPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.sound.PlaySoundPacket.parse
     // zombie.network.packets.sound.PlaySoundPacket.write
     // zombie.network.packets.sound.PlaySoundPacket.processServer
     // zombie.network.packets.sound.PlaySoundPacket.processClient
-    NetworkClassSpec { class: NetworkClass::PlaySoundPacket, fq_name: "zombie.network.packets.sound.PlaySoundPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::PlaySoundPacket,
+        fq_name: "zombie.network.packets.sound.PlaySoundPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.sound.PlayWorldSoundPacket.parse
     // zombie.network.packets.sound.PlayWorldSoundPacket.write
     // zombie.network.packets.sound.PlayWorldSoundPacket.processServer
     // zombie.network.packets.sound.PlayWorldSoundPacket.processClient
-    NetworkClassSpec { class: NetworkClass::PlayWorldSoundPacket, fq_name: "zombie.network.packets.sound.PlayWorldSoundPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::PlayWorldSoundPacket,
+        fq_name: "zombie.network.packets.sound.PlayWorldSoundPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.sound.RangedWeaponSoundPacket.parse
     // zombie.network.packets.sound.RangedWeaponSoundPacket.write
     // zombie.network.packets.sound.RangedWeaponSoundPacket.processServer
     // zombie.network.packets.sound.RangedWeaponSoundPacket.processClient
-    NetworkClassSpec { class: NetworkClass::RangedWeaponSoundPacket, fq_name: "zombie.network.packets.sound.RangedWeaponSoundPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::RangedWeaponSoundPacket,
+        fq_name: "zombie.network.packets.sound.RangedWeaponSoundPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.sound.StopSoundPacket.parse
     // zombie.network.packets.sound.StopSoundPacket.write
     // zombie.network.packets.sound.StopSoundPacket.processServer
     // zombie.network.packets.sound.StopSoundPacket.processClient
-    NetworkClassSpec { class: NetworkClass::StopSoundPacket, fq_name: "zombie.network.packets.sound.StopSoundPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::StopSoundPacket,
+        fq_name: "zombie.network.packets.sound.StopSoundPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.sound.WorldSoundPacket.parse
     // zombie.network.packets.sound.WorldSoundPacket.write
     // zombie.network.packets.sound.WorldSoundPacket.processServer
     // zombie.network.packets.sound.WorldSoundPacket.processClient
-    NetworkClassSpec { class: NetworkClass::WorldSoundPacket, fq_name: "zombie.network.packets.sound.WorldSoundPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::WorldSoundPacket,
+        fq_name: "zombie.network.packets.sound.WorldSoundPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehicleCollidePacket.parse
     // zombie.network.packets.vehicle.VehicleCollidePacket.write
     // zombie.network.packets.vehicle.VehicleCollidePacket.processServer
-    NetworkClassSpec { class: NetworkClass::VehicleCollidePacket, fq_name: "zombie.network.packets.vehicle.VehicleCollidePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleCollidePacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleCollidePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.vehicle.VehicleEnterPacket.parse
     // zombie.network.packets.vehicle.VehicleEnterPacket.write
     // zombie.network.packets.vehicle.VehicleEnterPacket.processServer
     // zombie.network.packets.vehicle.VehicleEnterPacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehicleEnterPacket, fq_name: "zombie.network.packets.vehicle.VehicleEnterPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleEnterPacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleEnterPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehicleExitPacket.parse
     // zombie.network.packets.vehicle.VehicleExitPacket.write
     // zombie.network.packets.vehicle.VehicleExitPacket.processServer
     // zombie.network.packets.vehicle.VehicleExitPacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehicleExitPacket, fq_name: "zombie.network.packets.vehicle.VehicleExitPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleExitPacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleExitPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehicleFullUpdatePacket.parse
     // zombie.network.packets.vehicle.VehicleFullUpdatePacket.write
-    NetworkClassSpec { class: NetworkClass::VehicleFullUpdatePacket, fq_name: "zombie.network.packets.vehicle.VehicleFullUpdatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleFullUpdatePacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleFullUpdatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.vehicle.VehicleImpulsePacket.parse
     // zombie.network.packets.vehicle.VehicleImpulsePacket.write
     // zombie.network.packets.vehicle.VehicleImpulsePacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehicleImpulsePacket, fq_name: "zombie.network.packets.vehicle.VehicleImpulsePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleImpulsePacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleImpulsePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehiclePacket.parse
     // zombie.network.packets.vehicle.VehiclePacket.write
-    NetworkClassSpec { class: NetworkClass::VehiclePacket, fq_name: "zombie.network.packets.vehicle.VehiclePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePacket,
+        fq_name: "zombie.network.packets.vehicle.VehiclePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.vehicle.VehiclePassengerPositionPacket.parse
     // zombie.network.packets.vehicle.VehiclePassengerPositionPacket.write
     // zombie.network.packets.vehicle.VehiclePassengerPositionPacket.processServer
     // zombie.network.packets.vehicle.VehiclePassengerPositionPacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehiclePassengerPositionPacket, fq_name: "zombie.network.packets.vehicle.VehiclePassengerPositionPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePassengerPositionPacket,
+        fq_name: "zombie.network.packets.vehicle.VehiclePassengerPositionPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehiclePassengerRequestPacket.parse
     // zombie.network.packets.vehicle.VehiclePassengerRequestPacket.write
     // zombie.network.packets.vehicle.VehiclePassengerRequestPacket.processServer
-    NetworkClassSpec { class: NetworkClass::VehiclePassengerRequestPacket, fq_name: "zombie.network.packets.vehicle.VehiclePassengerRequestPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePassengerRequestPacket,
+        fq_name: "zombie.network.packets.vehicle.VehiclePassengerRequestPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.vehicle.VehiclePassengerResponsePacket.parse
     // zombie.network.packets.vehicle.VehiclePassengerResponsePacket.write
     // zombie.network.packets.vehicle.VehiclePassengerResponsePacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehiclePassengerResponsePacket, fq_name: "zombie.network.packets.vehicle.VehiclePassengerResponsePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePassengerResponsePacket,
+        fq_name: "zombie.network.packets.vehicle.VehiclePassengerResponsePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehiclePhysicsPacket.parse
     // zombie.network.packets.vehicle.VehiclePhysicsPacket.write
     // zombie.network.packets.vehicle.VehiclePhysicsPacket.processServer
     // zombie.network.packets.vehicle.VehiclePhysicsPacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehiclePhysicsPacket, fq_name: "zombie.network.packets.vehicle.VehiclePhysicsPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
-    NetworkClassSpec { class: NetworkClass::VehiclePhysicsReliablePacket, fq_name: "zombie.network.packets.vehicle.VehiclePhysicsReliablePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::VehiclePhysicsUnreliablePacket, fq_name: "zombie.network.packets.vehicle.VehiclePhysicsUnreliablePacket", subpackage: NetworkSubpackage::Packets, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePhysicsPacket,
+        fq_name: "zombie.network.packets.vehicle.VehiclePhysicsPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePhysicsReliablePacket,
+        fq_name: "zombie.network.packets.vehicle.VehiclePhysicsReliablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::VehiclePhysicsUnreliablePacket,
+        fq_name: "zombie.network.packets.vehicle.VehiclePhysicsUnreliablePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.vehicle.VehicleRemovePacket.parse
     // zombie.network.packets.vehicle.VehicleRemovePacket.write
     // zombie.network.packets.vehicle.VehicleRemovePacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehicleRemovePacket, fq_name: "zombie.network.packets.vehicle.VehicleRemovePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleRemovePacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleRemovePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehicleRequestPacket.parse
     // zombie.network.packets.vehicle.VehicleRequestPacket.write
     // zombie.network.packets.vehicle.VehicleRequestPacket.processServer
-    NetworkClassSpec { class: NetworkClass::VehicleRequestPacket, fq_name: "zombie.network.packets.vehicle.VehicleRequestPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleRequestPacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleRequestPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
     // zombie.network.packets.vehicle.VehicleSwitchSeatPacket.parse
     // zombie.network.packets.vehicle.VehicleSwitchSeatPacket.write
     // zombie.network.packets.vehicle.VehicleSwitchSeatPacket.processServer
     // zombie.network.packets.vehicle.VehicleSwitchSeatPacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehicleSwitchSeatPacket, fq_name: "zombie.network.packets.vehicle.VehicleSwitchSeatPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleSwitchSeatPacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleSwitchSeatPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehicleTowingAttachPacket.parse
     // zombie.network.packets.vehicle.VehicleTowingAttachPacket.write
     // zombie.network.packets.vehicle.VehicleTowingAttachPacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehicleTowingAttachPacket, fq_name: "zombie.network.packets.vehicle.VehicleTowingAttachPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleTowingAttachPacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleTowingAttachPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehicleTowingDetachPacket.parse
     // zombie.network.packets.vehicle.VehicleTowingDetachPacket.write
     // zombie.network.packets.vehicle.VehicleTowingDetachPacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehicleTowingDetachPacket, fq_name: "zombie.network.packets.vehicle.VehicleTowingDetachPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleTowingDetachPacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleTowingDetachPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehicleTowingStatePacket.parse
     // zombie.network.packets.vehicle.VehicleTowingStatePacket.write
     // zombie.network.packets.vehicle.VehicleTowingStatePacket.processClient
-    NetworkClassSpec { class: NetworkClass::VehicleTowingStatePacket, fq_name: "zombie.network.packets.vehicle.VehicleTowingStatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: true },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleTowingStatePacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleTowingStatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: true,
+    },
     // zombie.network.packets.vehicle.VehicleUpdatePacket.parse
     // zombie.network.packets.vehicle.VehicleUpdatePacket.write
-    NetworkClassSpec { class: NetworkClass::VehicleUpdatePacket, fq_name: "zombie.network.packets.vehicle.VehicleUpdatePacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::VehicleUpdatePacket,
+        fq_name: "zombie.network.packets.vehicle.VehicleUpdatePacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: false,
+        has_process_client: false,
+    },
     // zombie.network.packets.world.DebugStoryPacket.parse
     // zombie.network.packets.world.DebugStoryPacket.write
     // zombie.network.packets.world.DebugStoryPacket.processServer
-    NetworkClassSpec { class: NetworkClass::DebugStoryPacket, fq_name: "zombie.network.packets.world.DebugStoryPacket", subpackage: NetworkSubpackage::Packets, has_parse: true, has_write: true, has_process_server: true, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::AnimEventEmulator, fq_name: "zombie.network.server.AnimEventEmulator", subpackage: NetworkSubpackage::Server, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::EventManager, fq_name: "zombie.network.server.EventManager", subpackage: NetworkSubpackage::Server, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::IEventController, fq_name: "zombie.network.server.IEventController", subpackage: NetworkSubpackage::Server, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PingManager, fq_name: "zombie.network.statistics.PingManager", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::StatisticManager, fq_name: "zombie.network.statistics.StatisticManager", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::StatusManager, fq_name: "zombie.network.statistics.StatusManager", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::Counter, fq_name: "zombie.network.statistics.counters.Counter", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ICounter, fq_name: "zombie.network.statistics.counters.ICounter", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ObjectPoolCounter, fq_name: "zombie.network.statistics.counters.ObjectPoolCounter", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PoolCounter, fq_name: "zombie.network.statistics.counters.PoolCounter", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::ConnectionQueueStatistic, fq_name: "zombie.network.statistics.data.ConnectionQueueStatistic", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::GameStatistic, fq_name: "zombie.network.statistics.data.GameStatistic", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::IStatistic, fq_name: "zombie.network.statistics.data.IStatistic", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::NetworkStatistic, fq_name: "zombie.network.statistics.data.NetworkStatistic", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PerformanceStatistic, fq_name: "zombie.network.statistics.data.PerformanceStatistic", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::PoolStatistic, fq_name: "zombie.network.statistics.data.PoolStatistic", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::Statistic, fq_name: "zombie.network.statistics.data.Statistic", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
-    NetworkClassSpec { class: NetworkClass::WiresharkPluginUpdater, fq_name: "zombie.network.statistics.tools.WiresharkPluginUpdater", subpackage: NetworkSubpackage::Statistics, has_parse: false, has_write: false, has_process_server: false, has_process_client: false },
+    NetworkClassSpec {
+        class: NetworkClass::DebugStoryPacket,
+        fq_name: "zombie.network.packets.world.DebugStoryPacket",
+        subpackage: NetworkSubpackage::Packets,
+        has_parse: true,
+        has_write: true,
+        has_process_server: true,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::AnimEventEmulator,
+        fq_name: "zombie.network.server.AnimEventEmulator",
+        subpackage: NetworkSubpackage::Server,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::EventManager,
+        fq_name: "zombie.network.server.EventManager",
+        subpackage: NetworkSubpackage::Server,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IEventController,
+        fq_name: "zombie.network.server.IEventController",
+        subpackage: NetworkSubpackage::Server,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PingManager,
+        fq_name: "zombie.network.statistics.PingManager",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::StatisticManager,
+        fq_name: "zombie.network.statistics.StatisticManager",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::StatusManager,
+        fq_name: "zombie.network.statistics.StatusManager",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::Counter,
+        fq_name: "zombie.network.statistics.counters.Counter",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ICounter,
+        fq_name: "zombie.network.statistics.counters.ICounter",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ObjectPoolCounter,
+        fq_name: "zombie.network.statistics.counters.ObjectPoolCounter",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PoolCounter,
+        fq_name: "zombie.network.statistics.counters.PoolCounter",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::ConnectionQueueStatistic,
+        fq_name: "zombie.network.statistics.data.ConnectionQueueStatistic",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::GameStatistic,
+        fq_name: "zombie.network.statistics.data.GameStatistic",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::IStatistic,
+        fq_name: "zombie.network.statistics.data.IStatistic",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::NetworkStatistic,
+        fq_name: "zombie.network.statistics.data.NetworkStatistic",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PerformanceStatistic,
+        fq_name: "zombie.network.statistics.data.PerformanceStatistic",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::PoolStatistic,
+        fq_name: "zombie.network.statistics.data.PoolStatistic",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::Statistic,
+        fq_name: "zombie.network.statistics.data.Statistic",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
+    NetworkClassSpec {
+        class: NetworkClass::WiresharkPluginUpdater,
+        fq_name: "zombie.network.statistics.tools.WiresharkPluginUpdater",
+        subpackage: NetworkSubpackage::Statistics,
+        has_parse: false,
+        has_write: false,
+        has_process_server: false,
+        has_process_client: false,
+    },
 ];
 
 pub fn find_network_class(name: &str) -> Option<&'static NetworkClassSpec> {
-    NETWORK_CLASSES.iter().find(|c| c.fq_name == name || c.fq_name.ends_with(&format!(".{name}")))
+    NETWORK_CLASSES
+        .iter()
+        .find(|c| c.fq_name == name || c.fq_name.ends_with(&format!(".{name}")))
 }
 
 #[cfg(test)]
@@ -2184,7 +5682,10 @@ mod tests {
     #[test]
     fn network_packet_catalog_covers_all_436_classes() {
         assert_eq!(NETWORK_CLASSES.len(), 436);
-        let packets: usize = NETWORK_CLASSES.iter().filter(|c| c.subpackage == NetworkSubpackage::Packets).count();
+        let packets: usize = NETWORK_CLASSES
+            .iter()
+            .filter(|c| c.subpackage == NetworkSubpackage::Packets)
+            .count();
         assert!(packets > 100);
         assert!(find_network_class("PacketTypes").is_some());
     }

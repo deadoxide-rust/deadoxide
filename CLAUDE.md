@@ -1,13 +1,25 @@
 # Zomboid-rs: a map for agents
 
 Project Zomboid 42.21.0 (Steam build 25485521) as a compatible Rust runtime over the player's **own** install in `..`
-(same idea as Horizon for Minecraft). The real game is the specification. Reply to the user in Russian.
+(same idea as Horizon for Minecraft). The real game is the specification. Reply to the user in Brazilian Portuguese (pt-BR).
 Status and every measured/UNKNOWN fact: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md); plan: [docs/PORT.md](docs/PORT.md).
+
+Location (since 2026-12-05): the game is at `C:\Program Files (x86)\Steam\steamapps\common\ProjectZomboid` and the repo
+is a real folder inside it (`.../ProjectZomboid/project_zomboid_rust`). Not a junction: cargo canonicalizes the
+workspace root, so `CARGO_MANIFEST_DIR/../../..` must really be the game folder; and junctions from another drive into the
+game break `ZomboidFileSystem.init` (it relativizes `./` against the canonical `media`). `../pz-rosetta` is a junction
+to the old copy on `E:`. Goldens that print a repo path (`luagame`: the probe's scratch dir) hold for this location only.
 
 ## Rules that bite
 
+- **Platforms: Windows and Linux only** (user's decision, 2026-11-27). No macOS support: do not add macOS paths, builds,
+  CI jobs or `.macos.sha256` hashes. The game's own macOS branches (`isSystemMacOS`, the `optionMacos*` options) stay
+  ported literally: they are game behaviour, not platform support.
 - **Never commit the game's files**: `media/`, `projectzomboid.jar`, the Java text in `decompiled/`, the `profile/` folder, or oracle dumps (`target/oracle/`); only their sha256 goes in `tests/golden/engine/`.
 - **Method since 2026-11-12 (user's decision): port the decompiled Java directly**, class by class, into `crates/zomboid-engine` (`sh tools/decompile.sh` → `./decompiled`, git-ignored). Keep algorithms, operation order, int/float widths and RNG draws literal; restructure only ownership (handles instead of object references, explicit values instead of singletons). Then prove it: a Java probe runs the ORIGINAL class headless, `pz-dump` prints the Rust state in the same format, `sh tools/oracle.sh` must report them byte-identical.
+- **Fidelity before short code** (user's decision, 2026-12-20): in `crates/zomboid-engine`, never simplify, merge or drop anything the original does,
+  even when it looks useless (a discarded RNG draw, a repeated check, a bug). "Smallest change" rules such as the Ponytail plugin's apply only outside
+  the port: `zomboid-client`, tools, scripts, site, launcher.
 - **Isolate runs from real player data**: the game always starts with `-cachedir=<repo>/profile`. Ask before launching it (window focus); capture the client area only; kill only by exact PID. See the `zomboid-oracle` skill.
 - **No claim without an oracle diff.** "Matches" needs a command you ran and the conditions it covers (zoom, floor, time of day, position). Write UNKNOWN when unmeasured; correct wrong notes in place.
 - **Screenshots go to `screenshots/`.**
@@ -29,11 +41,24 @@ sh tools/worktree.sh ls
 
 - A slice agent works only in its own worktree, builds only `-p zomboid-engine`, runs only its own oracle cases, commits to
   its branch and does **not** push, regenerate `docs/CLASS_LEDGER.md` / `site/progress.json` or run the full gate.
-- One integrator merges the branches into `main` in the main checkout: resolve the doc/`oracle.sh`/`pz-dump.rs` conflicts
+- A new oracle case touches only new files: `tools/oracle.d/<NNNN>-<case>.sh` (next free number; see the header of `tools/oracle.sh`),
+  `crates/zomboid-engine/src/bin/pz-dump/cases/<case>.rs` plus one sorted line in its `mod.rs` list, the Java probe, and (for a
+  save-based case) `tests/original_probe/SaveProbeBase.java` as the base. A new exposed Lua class: a file in
+  `tools/lua_expose_classes.d/` (see `tools/gen_lua_expose.py`).
+- One integrator merges the branches into `main` in the main checkout: resolve the doc conflicts and the shared lists
   (both sides add a case: keep both), re-run the oracle cases of every module the branches share, then
   `sh tools/engine_check.sh`, regenerate the ledger and progress, commit and push.
 - Never use bare `git stash` (the stash is shared by all worktrees); never edit `decompiled/` or `profile/` through the symlinks.
 - Disk: each worktree builds its own `target/` (0.2-0.5 GB for `-p zomboid-engine` release); the main one is ~11 GB.
+  `worktree.sh add` points a new worktree at sccache (git-excluded `.cargo/config.toml`) when `sccache` is on PATH.
+
+Supervised flow (user's decision, 2026-12-10): a supervisor (Opus) cuts the work into slices **by Java package**
+(`iso/fboRenderChunk`, `iso/weather`, `core/textures`...: slices in different packages barely touch), runs at most 2-3
+agents at once, and for each slice has a **Haiku agent map first** (dependencies, callers, what already exists in Rust,
+with file:line) before a **Sonnet agent ports**. The **oracle is the gate**: the supervisor reviews a slice only after its
+case prints `OK` and clippy adds no findings in its files; the review then looks at structure and at what stayed PLACEHOLDER,
+not at hunting bugs. Agents get worktrees from `worktree.sh`, never the Agent tool's own isolated worktree (outside the game
+folder `media/` and the jar are invisible).
 
 ## Skills (in `.claude/skills/`, adapted from Horizon)
 
@@ -46,7 +71,7 @@ sh tools/worktree.sh ls
 
 | Crate | Owns |
 |---|---|
-| `zomboid-engine` | The direct port. `src/zombie/**` mirrors the Java packages (`zombie.iso.IsoWorld` → `zombie/iso/iso_world.rs`); `src/java.rs` holds JDK semantics (String.trim, parseInt, java.util.Random); `src/bin/pz-dump.rs` prints state for oracle diffs. New gameplay code goes here; the older crates below get rewired onto it. |
+| `zomboid-engine` | The direct port. `src/zombie/**` mirrors the Java packages (`zombie.iso.IsoWorld` → `zombie/iso/iso_world.rs`); `src/java.rs` holds JDK semantics (String.trim, parseInt, java.util.Random); `src/bin/pz-dump.rs` (main) routes to one module per oracle case in `src/bin/pz-dump/cases/` (shared helpers: `pz-dump/common.rs`) and prints state for oracle diffs. New gameplay code goes here; the older crates below get rewired onto it. |
 | `zomboid-content` | Real-file readers: `lot` (LOTH/LOTP), `pack` (PZPK), `atlas` (sprite atlas), `script` (script blocks), `tiledefs`, `zones` (objects.lua). Window-free. |
 | `zomboid-scene` | Window-free `scene.rs` (engine chunks → instances, collision, overlays) and `sim.rs` (deterministic world, collision, RNG); shared by desktop and browser. |
 | `zomboid-web` | wasm-bindgen entry points for `site/play/` (files mounted from the player's folder into `zomboid_engine::vfs`; WebGL2 drawing in `site/play/render.js`). Build + Node check: `sh tools/build_web.sh`. |
@@ -59,8 +84,9 @@ sh tools/worktree.sh ls
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
 sh tools/decompile.sh        # once per jar: Vineflower -> ./decompiled (checks the jar hash against reference.lock.json)
-sh tools/oracle.sh [case]    # Java original vs Rust port, byte-for-byte; refreshes tests/golden/engine/*.sha256
+sh tools/oracle.sh [case]    # Java original vs Rust port, byte-for-byte; refreshes tests/golden/engine/<case>.<os>.sha256 (windows/linux); one file per case in tools/oracle.d/
 node tools/class_ledger.mjs  # docs/CLASS_LEDGER.md: which Java classes/methods the Rust code cites
+node tools/version_upgrade.mjs decompiled-42.21 decompiled-42.22  # ONLY once 42.21 is 100% ported: docs/VERSION_UPGRADE.md
 cargo test -q --release
 sh tests/lua_require_parity.sh
 cargo run -q --release -p zomboid-lua -- .. run
@@ -75,6 +101,10 @@ holds community notes per Java member: `java/<package path>/<Class>.yml` (378 of
 `IsoGameCharacter`, `Item`, `GameTime`, `BodyDamage`, `InventoryItem`) and `events.yml` (282 Lua events with context server/singleplayer and
 parameters). `grep` it for a class before porting it. It only describes; behaviour still comes from the decompiled Java and the oracle diff.
 ZomboidDecompiler (demiurgeQuantified) is the same Vineflower as `tools/decompile.sh` plus Javadoc comments, so it is not used.
+REA (github.com/morluto/rea, MIT, an MCP + CLI over Ghidra/IDA/Hopper for native binaries, JS/Electron, .NET, Android) does
+not cover Java jars, so it is not used for the port. Possible use: reading the game's native libraries in `natives/`
+(LWJGL, FMOD, Bullet, assimp) when a native behaviour is unclear; a reading aid only, the proof is still a probe that runs the
+real library (as `ai_case` does). Installed on the desktop with Ghidra 12.2; usage in the `zomboid-parity` skill (section 1c).
 
 ## Known traps (found the hard way)
 

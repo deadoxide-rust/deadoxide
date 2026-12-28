@@ -73,6 +73,38 @@ impl LerpSequence {
         s
     }
 
+    /// zombie.core.math.interpolators.LerpSequence.lerp
+    pub fn lerp(&self, alpha: f32) -> f32 {
+        let entries = self.sequence_entries.as_deref().unwrap_or_default();
+        let at = |i: usize| &self.sequence_raw[entries[i]];
+        if entries.is_empty() {
+            return 0.0;
+        }
+        let last = entries.len() - 1;
+        if alpha <= self.min_x {
+            return at(0).y;
+        }
+        if alpha >= self.max_x {
+            return at(last).y;
+        }
+        for i in 1..=last {
+            let (prev, entry) = (at(i - 1), at(i));
+            #[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN answers as in the original
+            if !(entry.x < alpha) && prev.x != entry.x {
+                let a = (alpha - prev.x) / (entry.x - prev.x);
+                // PZMath.lerp(src, dest, alpha, lerpType)
+                let a = match entry.lerp_type.unwrap_or(LerpType::Linear) {
+                    LerpType::Linear => a,
+                    LerpType::EaseOutQuad => pz_math::lerp_func_ease_out_quad(a),
+                    LerpType::EaseInQuad => pz_math::lerp_func_ease_in_quad(a),
+                    LerpType::EaseOutInQuad => pz_math::lerp_func_ease_out_in_quad(a),
+                };
+                return pz_math::lerp(prev.y, entry.y, a);
+            }
+        }
+        at(last).y
+    }
+
     /// zombie.core.math.interpolators.LerpSequence.parse: the entries copied, then a selection pass that compares each
     /// later entry with the entry at the current position (not with the smallest so far, as written) and swaps the
     /// last smaller one in; min and max x (from Float.MAX_VALUE and Float.MIN_VALUE).

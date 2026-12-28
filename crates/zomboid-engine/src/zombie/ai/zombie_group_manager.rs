@@ -1,7 +1,7 @@
 //! zombie.ai.ZombieGroupManager and zombie.characters.ZombieGroup: zombie rally-group formation, leader spread-out,
 //! and member rallying around the leader.
 use crate::java::Random;
-use crate::zombie::characters::iso_zombie::{IsoZombie, ZombieState, ZombieWorld};
+use crate::zombie::characters::iso_zombie::{IsoZombie, ZombieState};
 use crate::zombie::characters::iso_zombie_sp::{SpRead, Sq};
 use crate::zombie::core::math::pz_math;
 use crate::zombie::core::random::rand_abstract::RandAbstract;
@@ -28,6 +28,51 @@ impl Default for ZombieGroupConfig {
             rally_group_radius: 3,
         }
     }
+}
+
+/// The zombies of the cell, by the number a group knows them by. A live world leaves empty places.
+pub trait Herd {
+    fn find(&self, zid: usize) -> Option<&IsoZombie>;
+    fn find_mut(&mut self, zid: usize) -> Option<&mut IsoZombie>;
+    fn count(&self) -> usize;
+}
+
+impl Herd for [IsoZombie] {
+    fn find(&self, zid: usize) -> Option<&IsoZombie> {
+        self.get(zid)
+    }
+    fn find_mut(&mut self, zid: usize) -> Option<&mut IsoZombie> {
+        self.get_mut(zid)
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+}
+
+impl Herd for [Option<IsoZombie>] {
+    fn find(&self, zid: usize) -> Option<&IsoZombie> {
+        self.get(zid)?.as_ref()
+    }
+    fn find_mut(&mut self, zid: usize) -> Option<&mut IsoZombie> {
+        self.get_mut(zid)?.as_mut()
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+}
+
+/// The group `gi` left the list: the later ones moved down by one.
+fn renumber<H: Herd + ?Sized>(zombies: &mut H, gi: usize) {
+    for zid in 0..zombies.count() {
+        if let Some(z) = zombies.find_mut(zid) {
+            z.sp.sense.group_id = z.sp.sense.group_id.map(|id| id - usize::from(id > gi));
+        }
+    }
+}
+
+fn place<H: Herd + ?Sized>(zombies: &H, zid: usize) -> Option<(f32, f32, f32)> {
+    let m = &zombies.find(zid)?.character.moving;
+    Some((m.x, m.y, m.z))
 }
 
 /// zombie.characters.ZombieGroup
@@ -126,8 +171,13 @@ impl ZombieGroupManager {
         if config.rally_group_size <= 1 {
             return false;
         }
-        // Core.getInstance().isZombieGroupSound() is true by default.
-        if zombie.is_dead() || zombie.sp.sit_against_wall || zombie.sp.target {
+        // NOT PORTED: the option `Core.isZombieGroupSound` (its default, true, is assumed), `isUseless`,
+        // `VirtualZombieManager.isReused` and `isReanimatedForGrappleOnly` (no such zombie is made here).
+        if zombie.is_dead()
+            || zombie.sp.landing.fake_dead
+            || zombie.sp.sit_against_wall
+            || zombie.sp.target
+        {
             return false;
         }
         // `zombie.getCurrentBuilding() != null` (room != null on current square)
@@ -143,11 +193,11 @@ impl ZombieGroupManager {
     }
 
     /// zombie.ai.ZombieGroupManager.preupdate
-    pub fn preupdate(
+    pub fn preupdate<H: Herd + ?Sized>(
         &mut self,
         thirty_fps_mult: f32,
         config: &ZombieGroupConfig,
-        zombies: &mut [IsoZombie],
+        zombies: &mut H,
         squares: &dyn GetSquare,
         is_forest_zone: impl Fn(&IsoZombie) -> bool,
     ) {
@@ -165,24 +215,20 @@ impl ZombieGroupManager {
                 let mut dist_sq = 0.0f32;
                 if mi > 0 {
                     let lid = self.groups[gi].members[0];
-                    dist_sq = dist_sq_2d(
-                        zombies[lid].character.moving.x,
-                        zombies[lid].character.moving.y,
-                        zombies[zid].character.moving.x,
-                        zombies[zid].character.moving.y,
-                    );
+                    if let (Some(l), Some(m)) = (place(zombies, lid), place(zombies, zid)) {
+                        dist_sq = dist_sq_2d(l.0, l.1, m.0, m.1);
+                    }
                 }
-                let ok = zombies[zid].sp.sense.group_id == Some(gi)
-                    && dist_sq <= rally_dist * rally_dist
-                    && Self::should_be_in_group(
-                        &zombies[zid],
-                        config,
-                        squares,
-                        is_forest_zone(&zombies[zid]),
-                    );
+                let ok = zombies.find(zid).is_some_and(|z| {
+                    z.sp.sense.group_id == Some(gi)
+                        && dist_sq <= rally_dist * rally_dist
+                        && Self::should_be_in_group(z, config, squares, is_forest_zone(z))
+                });
                 if !ok {
-                    if zombies[zid].sp.sense.group_id == Some(gi) {
-                        zombies[zid].sp.sense.group_id = None;
+                    if let Some(z) = zombies.find_mut(zid) {
+                        if z.sp.sense.group_id == Some(gi) {
+                            z.sp.sense.group_id = None;
+                        }
                     }
                     self.groups[gi].members.remove(mi);
                 } else {
@@ -192,48 +238,45 @@ impl ZombieGroupManager {
             if self.groups[gi].is_empty() {
                 let empty = self.groups.remove(gi);
                 self.free_groups.push(empty);
-                // Re-index group_id for zombies in groups that shifted down by 1.
-                for z in zombies.iter_mut() {
-                    if let Some(id) = z.sp.sense.group_id {
-                        if id > gi {
-                            z.sp.sense.group_id = Some(id - 1);
-                        }
-                    }
-                }
+                renumber(zombies, gi);
             } else {
                 gi += 1;
             }
         }
     }
 
-    fn remove_from_group(&mut self, zid: usize, gid: usize, zombies: &mut [IsoZombie]) {
+    fn remove_from_group<H: Herd + ?Sized>(&mut self, zid: usize, gid: usize, zombies: &mut H) {
         if let Some(g) = self.groups.get_mut(gid) {
             if let Some(pos) = g.members.iter().position(|&m| m == zid) {
                 g.members.remove(pos);
             }
         }
-        zombies[zid].sp.sense.group_id = None;
+        if let Some(z) = zombies.find_mut(zid) {
+            z.sp.sense.group_id = None;
+        }
     }
 
-    fn add_to_group(&mut self, zid: usize, gid: usize, zombies: &mut [IsoZombie]) {
+    fn add_to_group<H: Herd + ?Sized>(&mut self, zid: usize, gid: usize, zombies: &mut H) {
         if self.groups[gid].members.contains(&zid) {
             return;
         }
-        if let Some(old) = zombies[zid].sp.sense.group_id {
+        if let Some(old) = zombies.find(zid).and_then(|z| z.sp.sense.group_id) {
             self.remove_from_group(zid, old, zombies);
         }
         self.groups[gid].members.push(zid);
-        zombies[zid].sp.sense.group_id = Some(gid);
+        if let Some(z) = zombies.find_mut(zid) {
+            z.sp.sense.group_id = Some(gid);
+        }
     }
 
     /// zombie.ai.ZombieGroupManager.findNearestGroup
-    fn find_nearest_group(
+    fn find_nearest_group<H: Herd + ?Sized>(
         &mut self,
         x: f32,
         y: f32,
         z: f32,
         config: &ZombieGroupConfig,
-        zombies: &mut [IsoZombie],
+        zombies: &mut H,
     ) -> Option<usize> {
         let mut nearest: Option<usize> = None;
         let mut min_dist = f32::MAX;
@@ -244,25 +287,15 @@ impl ZombieGroupManager {
                 ((config.rally_group_size as f32 * self.groups[i].ideal_size_factor) as i32).max(1);
             if self.groups[i].is_empty() {
                 self.groups.remove(i);
-                for zom in zombies.iter_mut() {
-                    if let Some(id) = zom.sp.sense.group_id {
-                        if id > i {
-                            zom.sp.sense.group_id = Some(id - 1);
-                        }
-                    }
-                }
+                renumber(zombies, i);
                 continue;
             }
-            let lid = self.groups[i].members[0];
-            if pz_math::fastfloor(zombies[lid].character.moving.z) == pz_math::fastfloor(z)
-                && (self.groups[i].size() as i32) < ideal_size
-            {
-                let dist = dist_sq_2d(
-                    x,
-                    y,
-                    zombies[lid].character.moving.x,
-                    zombies[lid].character.moving.y,
-                );
+            let leader = place(zombies, self.groups[i].members[0]);
+            if let Some((lx, ly, _)) = leader.filter(|l| {
+                pz_math::fastfloor(l.2) == pz_math::fastfloor(z)
+                    && (self.groups[i].size() as i32) < ideal_size
+            }) {
+                let dist = dist_sq_2d(x, y, lx, ly);
                 if dist < rally_dist * rally_dist && dist < min_dist {
                     min_dist = dist;
                     nearest = Some(i);
@@ -275,20 +308,24 @@ impl ZombieGroupManager {
 
     /// zombie.ai.ZombieGroupManager.update(IsoZombie)
     #[allow(clippy::too_many_arguments)]
-    pub fn update(
+    pub fn update<H: Herd + ?Sized>(
         &mut self,
         zid: usize,
-        zombies: &mut [IsoZombie],
+        zombies: &mut H,
         config: &ZombieGroupConfig,
         world_age_hours: f32,
         player_hours_survived: f64,
-        world: &mut ZombieWorld,
+        rand: &mut RandAbstract<Random>,
         rd: &SpRead,
         is_forest_zone: bool,
         is_valid_chunk: impl Fn(i32, i32) -> bool,
     ) -> Result<(), String> {
-        if !Self::should_be_in_group(&zombies[zid], config, rd.squares, is_forest_zone) {
-            if let Some(gid) = zombies[zid].sp.sense.group_id {
+        let Some(zombie) = zombies.find(zid) else {
+            return Ok(());
+        };
+        let group_id = zombie.sp.sense.group_id;
+        if !Self::should_be_in_group(zombie, config, rd.squares, is_forest_zone) {
+            if let Some(gid) = group_id {
                 self.remove_from_group(zid, gid, zombies);
             }
             return Ok(());
@@ -296,21 +333,18 @@ impl ZombieGroupManager {
         if self.tick_count != 0.0 {
             return Ok(());
         }
-        if zombies[zid].sp.sense.group_id.is_none() {
-            let (zx, zy, zz) = (
-                zombies[zid].character.moving.x,
-                zombies[zid].character.moving.y,
-                zombies[zid].character.moving.z,
-            );
+        let m = &zombie.character.moving;
+        let (zx, zy, zz) = (m.x, m.y, m.z);
+        if group_id.is_none() {
             let nearest = self.find_nearest_group(zx, zy, zz, config, zombies);
             if let Some(gid) = nearest {
                 self.add_to_group(zid, gid, zombies);
             } else {
                 let group = if let Some(mut g) = self.free_groups.pop() {
-                    g.reset(&mut world.rand);
+                    g.reset(rand);
                     g
                 } else {
-                    ZombieGroup::new(config.rally_group_size_variance, &mut world.rand)
+                    ZombieGroup::new(config.rally_group_size_variance, rand)
                 };
                 let gid = self.groups.len();
                 self.groups.push(group);
@@ -318,10 +352,10 @@ impl ZombieGroupManager {
                 return Ok(());
             }
         }
-        let Some(gid) = zombies[zid].sp.sense.group_id else {
+        let Some(gid) = zombies.find(zid).and_then(|z| z.sp.sense.group_id) else {
             return Ok(());
         };
-        if zombies[zid].current_state != Some(ZombieState::Idle) {
+        if zombies.find(zid).and_then(|z| z.current_state) != Some(ZombieState::Idle) {
             return Ok(());
         }
         let Some(lid) = self.groups[gid].leader() else {
@@ -335,24 +369,17 @@ impl ZombieGroupManager {
             }
             self.groups[gid].last_spread_out_time = world_age_hours;
             let sep = config.rally_group_separation as f32;
-            let (zx, zy, zz) = (
-                zombies[zid].character.moving.x,
-                zombies[zid].character.moving.y,
-                zombies[zid].character.moving.z,
-            );
             let mut c = Vector2::new(0.0, 0.0);
             for (oi, other) in self.groups.iter().enumerate() {
                 if oi == gid {
                     continue;
                 }
-                let Some(olid) = other.leader() else {
+                let Some((ox, oy, oz)) = other.leader().and_then(|l| place(zombies, l)) else {
                     continue;
                 };
-                if pz_math::fastfloor(zombies[olid].character.moving.z) != pz_math::fastfloor(zz) {
+                if pz_math::fastfloor(oz) != pz_math::fastfloor(zz) {
                     continue;
                 }
-                let ox = zombies[olid].character.moving.x;
-                let oy = zombies[olid].character.moving.y;
                 let dist = dist_sq_2d(zx, zy, ox, oy);
                 if dist <= sep * sep {
                     c.x = c.x - ox + zx;
@@ -374,56 +401,48 @@ impl ZombieGroupManager {
                 let cx = pz_math::fastfloor(out_x) / 8;
                 let cy = pz_math::fastfloor(out_y) / 8;
                 if is_valid_chunk(cx, cy) {
-                    zombies[zid].path_to_location(
-                        pz_math::fastfloor(out_x + 0.5),
-                        pz_math::fastfloor(out_y + 0.5),
-                        pz_math::fastfloor(out_z),
-                        rd,
-                    )?;
-                    if matches!(
-                        zombies[zid].current_state,
-                        Some(ZombieState::PathFind | ZombieState::WalkToward)
-                    ) {
-                        let tx = pz_math::fastfloor(zombies[zid].path.target_x);
-                        let ty = pz_math::fastfloor(zombies[zid].path.target_y);
-                        let tz = pz_math::fastfloor(zombies[zid].path.target_z);
-                        zombies[zid].sp.last_heard_sound = Some([tx, ty, tz]);
-                        zombies[zid].allow_repath_delay = 400.0;
-                    }
+                    let at = [out_x + 0.5, out_y + 0.5, out_z].map(pz_math::fastfloor);
+                    Self::walk_to(zombies, zid, at, rd)?;
                 }
             }
         } else {
-            let lx = zombies[lid].character.moving.x;
-            let ly = zombies[lid].character.moving.y;
-            let lz = zombies[lid].character.moving.z;
+            let Some((lx, ly, lz)) = place(zombies, lid) else {
+                return Ok(());
+            };
             let member_dist = config.rally_group_radius;
-            let dist_sq = dist_sq_2d(
-                zombies[zid].character.moving.x,
-                zombies[zid].character.moving.y,
-                lx,
-                ly,
-            );
+            let dist_sq = dist_sq_2d(zx, zy, lx, ly);
             if dist_sq >= (member_dist * member_dist) as f32 && player_hours_survived >= 2.0 {
-                let rand_x = pz_math::fastfloor(
-                    lx + world.rand.next_range(-member_dist, member_dist) as f32,
-                );
-                let rand_y = pz_math::fastfloor(
-                    ly + world.rand.next_range(-member_dist, member_dist) as f32,
-                );
+                let rand_x =
+                    pz_math::fastfloor(lx + rand.next_range(-member_dist, member_dist) as f32);
+                let rand_y =
+                    pz_math::fastfloor(ly + rand.next_range(-member_dist, member_dist) as f32);
                 if rand_x >= 0 && rand_y >= 0 && is_valid_chunk(rand_x / 8, rand_y / 8) {
-                    zombies[zid].path_to_location(rand_x, rand_y, pz_math::fastfloor(lz), rd)?;
-                    if matches!(
-                        zombies[zid].current_state,
-                        Some(ZombieState::PathFind | ZombieState::WalkToward)
-                    ) {
-                        let tx = pz_math::fastfloor(zombies[zid].path.target_x);
-                        let ty = pz_math::fastfloor(zombies[zid].path.target_y);
-                        let tz = pz_math::fastfloor(zombies[zid].path.target_z);
-                        zombies[zid].sp.last_heard_sound = Some([tx, ty, tz]);
-                        zombies[zid].allow_repath_delay = 400.0;
-                    }
+                    Self::walk_to(zombies, zid, [rand_x, rand_y, pz_math::fastfloor(lz)], rd)?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// `zombie.pathToLocation(..)` and what `update` does once the zombie walks
+    fn walk_to<H: Herd + ?Sized>(
+        zombies: &mut H,
+        zid: usize,
+        [x, y, z]: [i32; 3],
+        rd: &SpRead,
+    ) -> Result<(), String> {
+        let Some(zombie) = zombies.find_mut(zid) else {
+            return Ok(());
+        };
+        zombie.path_to_location(x, y, z, rd)?;
+        if matches!(
+            zombie.current_state,
+            Some(ZombieState::PathFind | ZombieState::WalkToward)
+        ) {
+            let p = &zombie.path;
+            zombie.sp.last_heard_sound =
+                Some([p.target_x, p.target_y, p.target_z].map(pz_math::fastfloor));
+            zombie.allow_repath_delay = 400.0;
         }
         Ok(())
     }

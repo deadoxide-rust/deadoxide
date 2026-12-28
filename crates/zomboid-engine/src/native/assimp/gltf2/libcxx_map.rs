@@ -176,7 +176,7 @@ impl<V: Default> UintMap<V> {
     }
 
     /// The elements in iteration order.
-    pub fn iter(&self) -> impl Iterator<Item = (u32, &V)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&u32, &V)> {
         let mut cur = self.head;
         std::iter::from_fn(move || {
             if cur == NONE {
@@ -184,7 +184,7 @@ impl<V: Default> UintMap<V> {
             }
             let s = &self.slots[cur];
             cur = s.next;
-            Some((s.key, &s.value))
+            Some((&s.key, &s.value))
         })
     }
 }
@@ -198,7 +198,7 @@ mod tests {
         for &k in keys {
             m.entry(k);
         }
-        m.iter().map(|(k, _)| k).collect()
+        m.iter().map(|(k, _)| *k).collect()
     }
 
     #[test]

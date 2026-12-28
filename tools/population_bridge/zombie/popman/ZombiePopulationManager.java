@@ -23,5 +23,6 @@ public final class ZombiePopulationManager {
     public static native void n_updateRealZombies(int count, int[] idsAndStates, float[] xyz);
     public static native void n_worldSound(int x, int y, int radius, int volume);
     public static native void n_aggroTarget(int id, int x, int y);
+    public static native void n_save();
     public static native void n_stop();
 }

@@ -3,7 +3,10 @@ struct CharacterView {
     clip_x: vec4<f32>,
     clip_y: vec4<f32>,
     clip_z: vec4<f32>,
-    light: vec4<f32>,
+    // basicEffect.frag's AmbientColour, its Alpha in w, and Light0..4Direction / Light0..4Colour (xyz; model space)
+    ambient: vec4<f32>,
+    light_dir: array<vec4<f32>, 5>,
+    light_col: array<vec4<f32>, 5>,
     skin_mode: vec4<u32>,
 };
 @group(0) @binding(0) var<uniform> camera: CharacterView;
@@ -68,11 +71,16 @@ fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>,
 @fragment
 fn fs_main(i: Output) -> @location(0) vec4<f32> {
     let tex = textureSample(skin, skin_sampler, i.uv);
-    // Original basicEffect.frag alpha threshold. Approximate its lighting with
-    // one diffuse light and ambient; world RGB lights, hue and masks are absent.
+    // basicEffect.frag: the alpha threshold, five diffuse lights plus the ambient, each channel capped at 1.
+    // Not ported: HueChange, TintColour (white here).
     if (tex.a < 0.01) { discard; }
     let n = i.normal * inverseSqrt(max(dot(i.normal, i.normal), 0.000001));
-    let diffuse = max(dot(n, camera.light.xyz), 0.0);
-    let illumination = camera.light.w * (0.45 + 0.55 * diffuse);
-    return vec4<f32>(tex.rgb * illumination, tex.a);
+    var lighting = vec3<f32>(0.0);
+    for (var k = 0u; k < 5u; k += 1u) {
+        let d = camera.light_dir[k].xyz;
+        let dotprod = max(dot(n, d * inverseSqrt(max(dot(d, d), 0.000001))), 0.0);
+        lighting += camera.light_col[k].xyz * dotprod;
+    }
+    lighting = min(lighting + camera.ambient.xyz, vec3<f32>(1.0));
+    return vec4<f32>(tex.rgb * lighting, tex.a * camera.ambient.w);
 }

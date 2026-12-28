@@ -1,14 +1,12 @@
 //! zombie.radio.ZomboidRadio: the radio of a world. Ported: the channel name tables (`addChannelName`,
 //! `removeChannelName`, `getRandomFrequency`), `Init` (the vanilla channels, `OnLoadRadioScripts`, the start times of a new
-//! game, `checkGameModeSpecificStart`, `Load`), `Save` (the text of `radio/data/RADIO_SAVE.txt`), `UpdateScripts`,
-//! `update`, `scrambleString`, `computerize`, `getRandomBzztFzzt`, `ObfuscateChannelCheck` and the transmission part
-//! that a world without devices shows (the weather interference).
+//! game, `Load`), `Save` (the text of `radio/data/RADIO_SAVE.txt`), `UpdateScripts`,
+//! `update`, `scrambleString`, `computerize`, `getRandomBzztFzzt`, `ObfuscateChannelCheck` and what happens to a
+//! transmission before it reaches a device (weather interference, range distortion). The devices themselves
+//! (`RegisterDevice`, `DistributeTransmission`, the player's own speech) are in `lua::radio_devices`.
 //!
 //! Not ported: the client side (`GameMode.Client`: the server data packet, `PlayerListensChannel` over the network),
-//! devices (`WaveSignalDevice` registration and `DistributeTransmission`, which need `DeviceData` with its parent object),
-//! the story sounds, `RecordedMedia.init`/`save` called from `Init`/`Save`, the player parts of `update` (the chat line
-//! of a speaking player, `LouisvilleObfuscationCheck`) and the network packets (`GameServer.sendRadioPostSilence`,
-//! `sendIsoWaveSignal`).
+//! the story sounds and the network packets (`GameServer.sendRadioPostSilence`, `sendIsoWaveSignal`).
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -150,17 +148,15 @@ pub struct ZomboidRadio {
     last_save_file: Option<String>,
     last_save_content: Option<String>,
     has_applied_interference: bool,
+    /// `hasAppliedRangeDistortion`: stays as the last distortion left it, as in the original
+    pub has_applied_range_distortion: bool,
+    /// `playerLastLine[0]`
+    pub player_last_line: Option<String>,
     /// `ClimateManager.getInstance().getWeatherInterference()`, set by the caller (see `weather_interference`)
     pub weather_interference: f32,
     /// whether `radio/data` exists in the current save (`Init` makes it)
     pub save_dir_exists: bool,
 }
-
-/// `System.lineSeparator()` of the platform the oracle runs on.
-pub const LINE_SEPARATOR: &str = if cfg!(windows) { "\r\n" } else { "\n" };
-
-const NPE_CURRENT_SCRIPT: &str = "java.lang.NullPointerException: Cannot invoke \"zombie.radio.scripting.RadioScript.GetName()\" because the return value of \"zombie.radio.scripting.RadioChannel.getCurrentScript()\" is null";
-const NPE_SET_START: &str = "java.lang.NullPointerException: Cannot invoke \"zombie.radio.scripting.RadioScript.setStartDayStamp(int)\" because the return value of \"zombie.radio.scripting.RadioChannel.getCurrentScript()\" is null";
 
 impl ZomboidRadio {
     /// `new ZomboidRadio()` (what `getInstance()` makes after `Reset()`): `lastRecordedHour` is the game's current hour.
@@ -178,6 +174,8 @@ impl ZomboidRadio {
             last_save_file: None,
             last_save_content: None,
             has_applied_interference: false,
+            has_applied_range_distortion: false,
+            player_last_line: None,
             weather_interference: 0.0,
             save_dir_exists: false,
         }
@@ -281,7 +279,6 @@ impl ZomboidRadio {
                     m.simulate_scripts_until(d, true, rand);
                 }
             }
-            self.check_game_mode_specific_start(inp.game_mode, rand)?;
         } else {
             let is_loaded = self.load(inp.radio_save, rand);
             if !is_loaded {
@@ -296,45 +293,6 @@ impl ZomboidRadio {
                 let d = self.days_since_start;
                 if let Some(m) = self.script_manager.as_mut() {
                     m.simulate_scripts_until(d, false, rand);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// `checkGameModeSpecificStart` (private)
-    fn check_game_mode_specific_start<R: JavaRandom>(
-        &mut self,
-        game_mode: &str,
-        rand: &mut RandAbstract<R>,
-    ) -> Result<(), String> {
-        let days = self.days_since_start;
-        let Some(m) = self.script_manager.as_mut() else {
-            return Ok(());
-        };
-        if game_mode == "Initial Infection" {
-            for (_, c) in &mut m.channels {
-                if c.scripts.contains_key("init_infection") {
-                    let cur = c.current_script().ok_or(NPE_CURRENT_SCRIPT)?.name.clone();
-                    if let Some(s) = c.scripts.get_mut("init_infection") {
-                        s.clear_exit_options();
-                        s.add_exit_option(&cur, 100, 0);
-                    }
-                    c.set_active_script(Some("init_infection"), days, rand);
-                } else {
-                    let name = c.current_script.clone().ok_or(NPE_SET_START)?;
-                    c.scripts
-                        .get_mut(&name)
-                        .ok_or(NPE_SET_START)?
-                        .set_start_day_stamp(days.wrapping_add(1));
-                }
-            }
-        } else if game_mode == "Six Months Later" {
-            for (_, c) in &mut m.channels {
-                if c.name == "Classified M1A1" {
-                    c.set_active_script(Some("numbers"), days, rand);
-                } else if c.name == "NNR Radio" {
-                    c.set_active_script(Some("pastor"), days, rand);
                 }
             }
         }
@@ -450,7 +408,7 @@ impl ZomboidRadio {
             if let Some(m) = self.script_manager.as_mut() {
                 m.update_scripts(d, hour, mins, rand);
             }
-            return self.save(save_file_name, LINE_SEPARATOR);
+            return self.save(save_file_name, crate::java::line_separator());
         }
         None
     }
@@ -474,28 +432,10 @@ impl ZomboidRadio {
         multiplier: f32,
         rand: &mut RandAbstract<R>,
     ) -> Vec<(Transmission, String)> {
-        let mode = self.get_game_mode();
         let mut sent = Vec::new();
-        if mode != GameMode::Server && mode != GameMode::SinglePlayer {
-            return sent;
-        }
-        if self.days_since_start > 14 && !self.post_radio_silence {
-            self.post_radio_silence = true;
-        }
-        let (disable, louis) = (self.disable_broadcasting, self.louisville_obfuscation);
-        let len = self.script_manager.as_ref().map_or(0, |m| m.channels.len());
-        for i in 0..len {
-            let t = match self.script_manager.as_mut() {
-                Some(m) => m.channels[i]
-                    .1
-                    .update(multiplier, disable, louis, &mut m.broadcasts),
-                None => break,
-            };
-            if let Some(mut t) = t {
-                if t.scramble {
-                    let tmp = t.text.clone();
-                    t.text = self.scramble_string(&tmp, 85, true, None, rand);
-                }
+        self.begin_update();
+        for i in 0..self.channel_count() {
+            if let Some(t) = self.update_channel(i, multiplier, rand) {
                 let out = self.send_transmission(&t, rand);
                 sent.push((t, out));
             }
@@ -503,21 +443,99 @@ impl ZomboidRadio {
         sent
     }
 
-    /// `SendTransmission(0, 0, channel, msg, null, effects, r, g, b, -1, isTV)` on a server or in single player: the weather
-    /// interference may scramble a radio (not a television) message; with no devices registered nothing else happens.
-    /// Returns the message that would be distributed.
+    /// The start of `update()`: the post-silence flag after 14 days
+    pub fn begin_update(&mut self) {
+        let mode = self.get_game_mode();
+        if (mode == GameMode::Server || mode == GameMode::SinglePlayer)
+            && self.days_since_start > 14
+            && !self.post_radio_silence
+        {
+            self.post_radio_silence = true;
+        }
+    }
+
+    /// How many channels `RadioScriptManager.update` goes through: none on a client
+    pub fn channel_count(&self) -> usize {
+        let mode = self.get_game_mode();
+        if mode != GameMode::Server && mode != GameMode::SinglePlayer {
+            return 0;
+        }
+        self.script_manager.as_ref().map_or(0, |m| m.channels.len())
+    }
+
+    /// One channel of `RadioScriptManager.update`: `RadioChannel.update` up to its `SendTransmission`, whose arguments
+    /// are returned. The caller sends it before it asks for the next channel, as the original does.
+    pub fn update_channel<R: JavaRandom>(
+        &mut self,
+        i: usize,
+        multiplier: f32,
+        rand: &mut RandAbstract<R>,
+    ) -> Option<Transmission> {
+        let (disable, louis) = (self.disable_broadcasting, self.louisville_obfuscation);
+        let m = self.script_manager.as_mut()?;
+        let channel = m.channels.get_mut(i)?;
+        let mut t = channel
+            .1
+            .update(multiplier, disable, louis, &mut m.broadcasts)?;
+        if t.scramble {
+            let tmp = t.text.clone();
+            t.text = self.scramble_string(&tmp, 85, true, None, rand);
+        }
+        Some(t)
+    }
+
+    /// `SendTransmission(0, 0, channel, msg, null, effects, r, g, b, -1, isTV)`: the message that would be distributed.
     pub fn send_transmission<R: JavaRandom>(
         &mut self,
         t: &Transmission,
         rand: &mut RandAbstract<R>,
     ) -> String {
-        let mode = self.get_game_mode();
         let mut msg = t.text.clone();
-        if !t.is_tv && (mode == GameMode::Server || mode == GameMode::SinglePlayer) {
-            self.has_applied_interference = false;
-            msg = self.apply_weather_interference(&msg, -1, rand);
-        }
+        self.interfere(&mut msg, -1, t.is_tv, rand);
         msg
+    }
+
+    /// The start of `SendTransmission` on a server or in single player: the weather may scramble the message of a radio
+    /// (not a television). True: it did, and the line loses its colour (0.5 grey) and its codes (`""`).
+    pub fn interfere<R: JavaRandom>(
+        &mut self,
+        msg: &mut String,
+        signal_strength: i32,
+        is_tv: bool,
+        rand: &mut RandAbstract<R>,
+    ) -> bool {
+        let mode = self.get_game_mode();
+        if is_tv || (mode != GameMode::Server && mode != GameMode::SinglePlayer) {
+            return false;
+        }
+        self.has_applied_interference = false;
+        *msg = self.apply_weather_interference(msg, signal_strength, rand);
+        self.has_applied_interference
+    }
+
+    /// `doDeviceRangeDistortion(msg, signalStrength, dist)` (private): the last tenth of the range scrambles the message.
+    pub fn do_device_range_distortion<R: JavaRandom>(
+        &mut self,
+        msg: &str,
+        signal_strength: i32,
+        dist: i32,
+        rand: &mut RandAbstract<R>,
+    ) -> String {
+        let strength = signal_strength as f32;
+        let distort_range = strength * 0.9;
+        if distort_range < strength && dist as f32 > distort_range {
+            let intensity = 100.0 * ((dist as f32 - distort_range) / (strength - distort_range));
+            let msg = self.scramble_string(msg, intensity as i32, false, None, rand);
+            self.has_applied_range_distortion = true;
+            return msg;
+        }
+        msg.to_string()
+    }
+
+    /// `GetDistance(dx, dy, sx, sy)` (private)
+    pub fn get_distance((dx, dy): (i32, i32), (sx, sy): (i32, i32)) -> i32 {
+        let (x, y) = (dx.wrapping_sub(sx), dy.wrapping_sub(sy));
+        (f64::from(x).powi(2) + f64::from(y).powi(2)).sqrt() as i32
     }
 
     /// `applyWeatherInterference(msg, signalStrength)` (private)

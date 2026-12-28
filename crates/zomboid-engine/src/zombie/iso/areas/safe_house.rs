@@ -1,5 +1,5 @@
 //! zombie.iso.areas.SafeHouse: a claimed building, the saved fields.
-use crate::java_nio::{read_string, ByteBuffer};
+use crate::java_nio::{read_string, write_string, ByteBuffer, ByteBufferWriter};
 
 /// zombie.iso.areas.SafeHouse, the fields `load` reads.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -56,5 +56,27 @@ impl SafeHouse {
             s.players_respawn.push(read_string(b)?);
         }
         Ok(s)
+    }
+
+    /// zombie.iso.areas.SafeHouse.save
+    pub fn save(&self, output: &mut ByteBufferWriter) {
+        output.put_int(self.x);
+        output.put_int(self.y);
+        output.put_int(self.w);
+        output.put_int(self.h);
+        write_string(output, Some(&self.owner));
+        output.put_int(self.hit_points);
+        output.put_int(self.players.len() as i32);
+        for player in &self.players {
+            write_string(output, Some(player));
+        }
+        output.put_long(self.last_visited);
+        write_string(output, Some(&self.title));
+        output.put_long(self.datetime_created);
+        write_string(output, Some(&self.location));
+        output.put_int(self.players_respawn.len() as i32);
+        for player in &self.players_respawn {
+            write_string(output, Some(player));
+        }
     }
 }

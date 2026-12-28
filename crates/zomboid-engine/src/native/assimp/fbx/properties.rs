@@ -86,6 +86,9 @@ fn read_typed_property(el: &Element) -> R<Option<Prop>> {
 #[derive(Default, Debug)]
 pub struct PropertyTable {
     lazy: BTreeMap<String, R<Option<Prop>>>,
+    /// the names of `lazy` in the order the constructor inserted them (the file's), which fixes the iteration order
+    /// of the Windows library's `std::unordered_map`
+    names: Vec<String>,
     template: Option<Rc<PropertyTable>>,
     accessed: RefCell<BTreeSet<String>>,
 }
@@ -102,6 +105,7 @@ impl PropertyTable {
     pub fn new(element: &Element, template: Option<Rc<PropertyTable>>) -> R<PropertyTable> {
         let scope = get_required_scope(element)?;
         let mut lazy = BTreeMap::new();
+        let mut names = Vec::new();
         for (k, v) in &scope.elements {
             if k != "P" {
                 continue;
@@ -113,10 +117,12 @@ impl PropertyTable {
             if lazy.contains_key(&name) {
                 continue;
             }
+            names.push(name.clone());
             lazy.insert(name, read_typed_property(v));
         }
         Ok(PropertyTable {
             lazy,
+            names,
             template,
             accessed: RefCell::new(BTreeSet::new()),
         })
@@ -225,17 +231,38 @@ impl PropertyTable {
         Ok(p)
     }
 
-    /// GetUnparsedProperties: the properties `Get` has not been asked for yet, by name, that the library can interpret.
+    /// GetUnparsedProperties: the properties `Get` has not been asked for yet, by name, that the library can interpret,
+    /// in the order of the returned `DirectPropertyMap`: a `std::map` (by name) in the Linux library; in the Windows
+    /// one an MSVC `std::unordered_map` filled while walking `lazyProps`, itself an `std::unordered_map` filled in the
+    /// file's order.
     pub fn unparsed(&self) -> R<Vec<(String, Prop)>> {
         let accessed = self.accessed.borrow();
+        let lazy_order: Vec<String> = if cfg!(windows) {
+            crate::native::assimp::msvc_map::iteration_order(self.names.iter().cloned())
+        } else {
+            self.lazy.keys().cloned().collect()
+        };
         let mut out = Vec::new();
-        for (k, p) in &self.lazy {
-            if accessed.contains(k) {
+        for k in lazy_order {
+            if accessed.contains(&k) {
                 continue;
             }
+            let Some(p) = self.lazy.get(&k) else {
+                continue;
+            };
             if let Some(p) = p.clone()? {
-                out.push((k.clone(), p));
+                out.push((k, p));
             }
+        }
+        if cfg!(windows) {
+            let order = crate::native::assimp::msvc_map::iteration_order(
+                out.iter().map(|(k, _)| k.clone()),
+            );
+            let mut by_name: BTreeMap<String, Prop> = out.into_iter().collect();
+            out = order
+                .into_iter()
+                .filter_map(|k| by_name.remove(&k).map(|p| (k, p)))
+                .collect();
         }
         Ok(out)
     }

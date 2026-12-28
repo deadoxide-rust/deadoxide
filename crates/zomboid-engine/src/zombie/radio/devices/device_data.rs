@@ -68,6 +68,32 @@ pub struct DeviceData {
 }
 
 impl DeviceData {
+    /// zombie.radio.devices.DeviceData(): the field initialisers.
+    pub fn new() -> Self {
+        DeviceData {
+            device_name: "WaveSignalDevice".to_string(),
+            transmit_range: 1000,
+            mic_range: 5,
+            base_volume_range: 15.0,
+            device_volume: 1.0,
+            channel: 88000,
+            min_channel_range: 200,
+            max_channel_range: 1_000_000,
+            is_battery_powered: true,
+            has_battery: true,
+            power_delta: 1.0,
+            use_delta: 0.001,
+            headphone_type: -1,
+            presets: Some(DevicePresets {
+                max_presets: 10,
+                presets: Vec::new(),
+            }),
+            media_index: -1,
+            media_type: -1,
+            ..DeviceData::default()
+        }
+    }
+
     /// zombie.radio.devices.DeviceData.load (ByteBuffer, int, boolean)
     pub fn load(b: &mut ByteBuffer) -> Result<Self, String> {
         let mut d = DeviceData {

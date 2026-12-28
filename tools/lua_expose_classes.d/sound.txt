@@ -1,0 +1,6 @@
+# the sound classes of a client with sound (Core.soundDisabled false): SoundManager.instance, a character's emitter, an
+# emitter of the world and what PlayWorldSound returns
+zombie.SoundManager
+zombie.characters.CharacterSoundEmitter
+fmod.fmod.FMODSoundEmitter
+fmod.fmod.FMODAudio

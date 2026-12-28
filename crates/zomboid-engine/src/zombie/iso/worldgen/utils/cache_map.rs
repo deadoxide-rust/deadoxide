@@ -46,4 +46,9 @@ impl<K: std::hash::Hash + Eq + Clone, V> CacheMap<K, V> {
     pub fn len(&self) -> usize {
         self.map.len()
     }
+
+    /// java.util.HashMap.isEmpty
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
 }

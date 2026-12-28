@@ -97,10 +97,19 @@ impl ZomboidGlobals {
         use crate::zombie::lua::lua_manager::{run_lua, LuaManager};
         let mut lm = LuaManager::init(root).map_err(|e| format!("lua: {e:?}"))?;
         let path = root.join("media/lua/shared/defines.lua");
-        run_lua(&lm.loader, &lm.platform, &lm.env, &mut lm.thread, &path.to_string_lossy())
-            .map_err(|e| format!("defines.lua: {e:?}"))?;
+        run_lua(
+            &lm.loader,
+            &lm.platform,
+            &lm.env,
+            &mut lm.thread,
+            &path.to_string_lossy(),
+        )
+        .map_err(|e| format!("defines.lua: {e:?}"))?;
         let mut globals = Self::default();
-        globals.load(&lm.env).map_err(|e| format!("ZomboidGlobals.Load: {e:?}"))?;
+        globals
+            .load(&lm.env)
+            .map_err(|e| format!("ZomboidGlobals.Load: {e:?}"))?;
+        lm.release();
         Ok(globals)
     }
 

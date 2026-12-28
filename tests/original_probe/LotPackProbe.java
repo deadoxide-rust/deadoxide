@@ -17,7 +17,7 @@ public class LotPackProbe {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-lotpack-probe");
         ZomboidFileSystem.instance.init();
         zombie.network.GameServer.server = true;
-        zombie.core.random.RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         String dir = args[0];
         String path = ZomboidFileSystem.instance.getDirectoryString("media/maps/" + dir + "/");
         MapFiles mf = new MapFiles(dir, path, new java.io.File(path).getAbsolutePath(), 0);

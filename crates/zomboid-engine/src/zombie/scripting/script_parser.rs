@@ -35,6 +35,15 @@ pub struct Block {
 }
 
 impl Block {
+    /// zombie.scripting.ScriptParser.Block.addValue
+    pub fn add_value(&mut self, key: &str, value: &str) {
+        let value = Value {
+            string: format!("{key} = {value}"),
+        };
+        self.elements.push(BlockElement::Value(value.clone()));
+        self.values.push(value);
+    }
+
     /// zombie.scripting.ScriptParser.Block.getValue: the first value with an '=' after its first character whose
     /// trimmed key is `key`.
     pub fn get_value(&self, key: &str) -> Option<&Value> {

@@ -7,7 +7,7 @@ fn main() {
     let (cx, cy): (i32, i32) = (a[2].parse().expect("cell x"), a[3].parse().expect("cell y"));
     let scene = load_region(Path::new(&a[1]), cx, cy, cx, cy).expect("scene");
     let f = |s: &String| s.parse::<f32>().expect("number");
-    for p in a[4..].chunks_exact(5) {
+    for p in a[4..].as_chunks::<5>().0 {
         let (x, y, vx, vy, n) = (
             f(&p[0]),
             f(&p[1]),

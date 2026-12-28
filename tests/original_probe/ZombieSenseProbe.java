@@ -90,6 +90,13 @@ public class ZombieSenseProbe {
         OutfitRNG.setSeed(seed);
     }
 
+    // Math.random draws from this holder's java.util.Random
+    static void seedMathRandom(long seed) throws Exception {
+        Field f = Class.forName("java.lang.Math$RandomNumberGeneratorHolder").getDeclaredField("randomNumberGenerator");
+        f.setAccessible(true);
+        ((Random) f.get(null)).setSeed(seed);
+    }
+
     static int draws() throws Exception {
         return (Integer) ActionContextProbe.g(RandStandard.INSTANCE, "id");
     }
@@ -251,6 +258,11 @@ public class ZombieSenseProbe {
             "2004:140:8280.5,11670.5:8280,11673:25:50:0:1:0.5:0.2",
             "2005:140:8280.5,11670.5:8283,11670:25:50:1:2:0.0:0.0",
             "2006:140:8280.5,11670.5:8275,11670:30:80:1:2:0.0:0.0",
+            // a wall in between: the heard position is off by Math.random
+            "2007:140:8280.5,11670.5:8285,11668:25:50:0:2:0.0:0.0",
+            "2008:140:8280.5,11670.5:8285,11668:40:50:0:2:0.8:0.0",
+            "2009:140:8280.5,11670.5:8285,11668:40:50:0:1:0.8:0.0",
+            "2010:140:8280.5,11670.5:8285,11668:60:50:0:3:0.8:0.0",
         };
         for (String sc : soundCases) {
             String[] p = sc.split(":");
@@ -269,6 +281,7 @@ public class ZombieSenseProbe {
             setClimate(rain, fog, 1.0f, 1.0f, 20.0f, 1.0f);
             IsoPlayer p2 = makePlayer(cell, 8290.5f, 11675.5f);
             resetRand(seed);
+            seedMathRandom(seed);
             IsoZombie z2 = makeZombie(cell, zx, zy);
             Object soundSource = new Object();
             out.println("SOUNDCASE " + sc + " initDraws=" + draws());
@@ -290,6 +303,56 @@ public class ZombieSenseProbe {
             removeMob(cell, p2);
         }
         clearSounds(cell);
+    }
+
+    /** Section 1c: what addSound starts elsewhere: the OnWorldSound event, and the noise on fish points (read from the
+     *  chum placed east of the sound: every one of them within the noise radius is closed). */
+    static void runSoundEffectScenarios(PrintStream out, IsoCell cell) throws Exception {
+        out.println("SECTION soundeffects");
+        clearSounds(cell);
+        ActionContextProbe.setOption(SandboxOptions.instance.lore.hearing, 2);
+        IsoPlayer pl = makePlayer(cell, 8280.5f, 11670.5f);
+        IsoZombie z = makeZombie(cell, 8280.5f, 11670.5f);
+        se.krka.kahlua.vm.JavaFunction fn = (frame, n) -> {
+            Object s = frame.get(5);
+            out.println("EVENT " + ((Double) frame.get(0)).intValue() + " " + ((Double) frame.get(1)).intValue()
+                + " " + ((Double) frame.get(2)).intValue() + " " + ((Double) frame.get(3)).intValue()
+                + " " + ((Double) frame.get(4)).intValue()
+                + " " + (s == null ? "null" : s instanceof IsoZombie ? "zombie" : s instanceof IsoPlayer ? "player" : "object"));
+            return 0;
+        };
+        zombie.Lua.LuaManager.env.rawset("__on_world_sound", fn);
+        Object[] r = zombie.Lua.LuaManager.thread.pcall(se.krka.kahlua.luaj.compiler.LuaCompiler.loadstring(
+            "Events.OnWorldSound.Add(function(x, y, z, r, v, s) __on_world_sound(x, y, z, r, v, s) end)",
+            "world_sound", zombie.Lua.LuaManager.env), new Object[0]);
+        if (!Boolean.TRUE.equals(r[0])) throw new IllegalStateException(java.util.Arrays.toString(r));
+        zombie.iso.FishSchoolManager fish = zombie.iso.FishSchoolManager.getInstance();
+        for (int i = 0; i <= 20; i++) fish.addChum(8280 + i, 11670, 200);
+        Field nf = zombie.iso.FishSchoolManager.class.getDeclaredField("noiseFishPointDisabler");
+        nf.setAccessible(true);
+        Object noise = nf.get(null);
+        java.lang.reflect.Method hash = zombie.iso.FishSchoolManager.class.getDeclaredMethod("coordsToHash", int.class, int.class);
+        hash.setAccessible(true);
+        for (Object source : new Object[]{pl, z, null}) {
+            String name = source == pl ? "player" : source == z ? "zombie" : "null";
+            for (int radius : new int[]{0, 5, 13, 60}) {
+                noise.getClass().getMethod("clear").invoke(noise);
+                // the event prints while addSound runs: the ADD line is printed by it first
+                out.println("ADD " + name + " r=" + radius + " made=" + (radius > 0));
+                WorldSoundManager.WorldSound s = WorldSoundManager.instance.addSound(source, 8280, 11670, 0, radius, 40, false);
+                if ((s != null) != (radius > 0)) throw new IllegalStateException("addSound radius " + radius);
+                int closed = -1;
+                for (int i = 0; i <= 20; i++) {
+                    Object key = hash.invoke(fish, 8280 + i, 11670);
+                    if ((Boolean) noise.getClass().getMethod("containsKey", long.class).invoke(noise, key)) closed = i;
+                }
+                if (closed >= 0) out.println("FISH 8280 11670 " + closed);
+            }
+        }
+        zombie.Lua.LuaEventManager.AddEvent("OnWorldSound").callbacks.clear();
+        clearSounds(cell);
+        removeMob(cell, z);
+        removeMob(cell, pl);
     }
 
     /** Section 2: spotted / spottedNew / spottedOld across angles, distances, lighting, sneak, traits, shelter, XP. */
@@ -535,6 +598,7 @@ public class ZombieSenseProbe {
             setupSinglePlayerChunkMap(cell);
             try {
                 runSoundScenarios(out, cell);
+                runSoundEffectScenarios(out, cell);
                 runSpottedScenarios(out, cell);
                 runGroupScenarios(out, cell);
                 runActivePhaseScenarios(out, cell);

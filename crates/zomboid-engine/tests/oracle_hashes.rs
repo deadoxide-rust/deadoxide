@@ -1,6 +1,8 @@
 //! Checks the port against the ORIGINAL game's output without needing Java: `tools/oracle.sh` stores the sha256 of
 //! each Java probe's output once it is byte-identical to `pz-dump`; here the Rust side is recomputed over the
-//! player's install and must still hash to the same value. Set PZ_ROOT for a separate game install.
+//! player's install and must still hash to the same value. Needs the game in the workspace's parent folder.
+//! The hashes are per platform (`tests/golden/engine/<case>.<os>.sha256`: the outputs differ between Windows and
+//! Linux, e.g. path separators); a case with no hash for this platform yet is skipped.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,14 +16,29 @@ fn game_root() -> Option<PathBuf> {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
     if env_root.is_some() {
         assert!(
-            root.join("media/newtiledefinitions.tiles").is_file(),
+            root.join("media/tile_definitions/newtiledefinitions.tiles")
+                .is_file(),
             "invalid PZ_ROOT/PZ_GAME_ROOT: {}",
             root.display()
         );
     }
-    root.join("media/newtiledefinitions.tiles")
+    root.join("media/tile_definitions/newtiledefinitions.tiles")
         .exists()
         .then_some(root)
+}
+
+/// tools/oracle.sh's scratch cache dir of a game case, `<repo>/target/oracle/pz-oracle-<case>`, spelled as the
+/// script hands it to pz-dump (forward slashes; on Windows the drive form Git Bash gives, `C:/...`). The repository
+/// is taken lexically (two folders up), not canonicalized: the repo can be a junction inside the game folder, and the
+/// script spells the path the way it reached the repo, not the junction's target.
+fn oracle_scratch(case: &str) -> String {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("the repository folder");
+    let repo = repo.to_string_lossy().replace('\\', "/");
+    let repo = repo.strip_prefix("//?/").unwrap_or(&repo).to_string();
+    format!("{repo}/target/oracle/pz-oracle-{case}")
 }
 
 fn check(case: &str, args: &[&str]) {
@@ -33,11 +50,16 @@ fn check_as(golden: &str, case: &str, args: &[&str]) {
         eprintln!("SKIPPED {case}: no game install next to the workspace");
         return;
     };
-    let want = std::fs::read_to_string(
+    let os = if cfg!(windows) { "windows" } else { "linux" };
+    let Ok(want) = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../tests/golden/engine/{golden}.sha256")),
-    )
-    .expect("golden hash");
+            .join(format!("../../tests/golden/engine/{golden}.{os}.sha256")),
+    ) else {
+        eprintln!(
+            "SKIPPED {case}: no {os} golden hash yet (run sh tools/oracle.sh {golden} on {os})"
+        );
+        return;
+    };
     let out = Command::new(env!("CARGO_BIN_EXE_pz-dump"))
         .arg(case)
         .arg(&root)
@@ -141,6 +163,189 @@ fn playerneeds_matches_original() {
     check("playerneeds", &[]);
 }
 
+/// The colour half of the lighting library (tools/oracle.d/1720-lightingcolor.sh: the same save, window and files).
+#[test]
+fn lightingcolor_matches_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED lightingcolor: the isolated profile's save is not present");
+        return;
+    };
+    let tests = format!("{}/../../tests", env!("CARGO_MANIFEST_DIR"));
+    check(
+        "lightingcolor",
+        &[
+            &save,
+            "8036",
+            "11561",
+            "19",
+            "0",
+            "0",
+            "77",
+            "62",
+            &format!("{tests}/cutaway_walk.txt"),
+            &format!("{tests}/lighting_color_scenarios.txt"),
+        ],
+    );
+}
+
+/// The torches of the lighting library (tools/oracle.d/7520-lightingtorch.sh: the same save and window as lightingcolor).
+#[test]
+fn lightingtorch_matches_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED lightingtorch: the isolated profile's save is not present");
+        return;
+    };
+    let tests = format!("{}/../../tests", env!("CARGO_MANIFEST_DIR"));
+    check(
+        "lightingtorch",
+        &[
+            &save,
+            "8036",
+            "11561",
+            "19",
+            "0",
+            "0",
+            "77",
+            "62",
+            &format!("{tests}/cutaway_walk.txt"),
+            &format!("{tests}/lighting_torch_scenarios.txt"),
+        ],
+    );
+}
+
+/// The explored-area memory of the lighting library over a walk that turns away (tools/oracle.sh lightingmemory).
+#[test]
+fn lightingmemory_matches_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED lightingmemory: the isolated profile's save is not present");
+        return;
+    };
+    let tests = format!("{}/../../tests", env!("CARGO_MANIFEST_DIR"));
+    check(
+        "lightingmemory",
+        &[
+            &save,
+            "8036",
+            "11561",
+            "19",
+            "0",
+            "0",
+            "77",
+            "62",
+            &format!("{tests}/vision_memory_walk.txt"),
+            &format!("{tests}/vision_memory_scenarios.txt"),
+        ],
+    );
+}
+
+#[test]
+fn footstep_matches_original() {
+    check("footstep", &[]);
+}
+
+/// The sound emitters, SoundManager and GameSounds with sound on, over the recording stand-in of FMOD.
+#[test]
+fn soundemitter_matches_original() {
+    check("soundemitter", &["-", "6000"]);
+}
+
+/// The sounds from beyond the player: random ambients, gunfire, thunder, alarms, the power cut.
+#[test]
+fn metasounds_matches_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED metasounds: the isolated profile's save is not present");
+        return;
+    };
+    let mut args = vec![save.as_str()];
+    args.extend("8036 11561 19 0 0 77 62 - 8000 8016 11540 8066 11580".split(' '));
+    args.extend([
+        "TownZone,Town,8034,11554,8,12",
+        "TrailerPark,,8040,11540,10,8",
+    ]);
+    args.extend([
+        "Region,General,8016,11540,12,40",
+        "Region,Muldraugh,8030,11540,30,20",
+    ]);
+    args.push("NoPower,,8050,11560,10,10");
+    check("metasounds", &args);
+}
+
+/// The ambience's parameters around the save's player, and the music's intensity and threat.
+#[test]
+fn ambience_matches_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED ambience: the isolated profile's save is not present");
+        return;
+    };
+    check(
+        "ambience",
+        &[
+            &save,
+            "8036",
+            "11561",
+            "19",
+            "0",
+            "0",
+            "77",
+            "62",
+            "8016",
+            "11540",
+            "8066",
+            "11580",
+            "DeepForest,,7940,11500,60,60",
+            "FarmLand,,8060,11530,30,20",
+            "BirchForest,,8030,11590,20,10",
+            "Nav,,8000,11545,70,6",
+            "Vegitation,,8040,11555,10,10",
+            "TownZone,Town,8034,11554,8,12",
+            "TrailerPark,,7990,11560,20,20",
+        ],
+    );
+}
+
+/// The zombie.randomizedWorld stories (tools/oracle.d/1810-randomizedworld.sh).
+#[test]
+fn randomizedworld_matches_original() {
+    let tests = format!("{}/../../tests", env!("CARGO_MANIFEST_DIR"));
+    check(
+        "randomizedworld",
+        &[&format!("{tests}/randomized_world_scenarios.txt")],
+    );
+}
+
+/// The zombie.randomizedWorld story selection (tools/oracle.d/1820-storyselect.sh).
+#[test]
+fn storyselect_matches_original() {
+    let tests = format!("{}/../../tests", env!("CARGO_MANIFEST_DIR"));
+    check(
+        "storyselect",
+        &[&format!("{tests}/story_select_scenarios.txt")],
+    );
+}
+
+/// Where the vehicle stories put their things (tools/oracle.d/7690-storylayout.sh).
+#[test]
+fn storylayout_matches_original() {
+    check("storylayout", &[]);
+}
+
+#[test]
+fn newgamedress_matches_original() {
+    // the port reads the worn visuals the original probe wrote into its scratch folder
+    let scratch =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/oracle/pz-oracle-newgamedress");
+    if !scratch.join("worn-1.txt").is_file() {
+        eprintln!("SKIPPED newgamedress: run sh tools/oracle.sh newgamedress first (the probe's scratch folder)");
+        return;
+    }
+    check("newgamedress", &[&scratch.to_string_lossy()]);
+}
+
+#[test]
+fn playerstart_matches_original() {
+    check("playerstart", &[]);
+}
+
 #[test]
 fn playerinventory_matches_original() {
     check("playerinventory", &[]);
@@ -154,6 +359,11 @@ fn playerinit_matches_original() {
 #[test]
 fn adjustedpose_matches_original() {
     check("adjustedpose", &[]);
+}
+
+#[test]
+fn exercisepose_matches_original() {
+    check("exercisepose", &[]);
 }
 
 #[test]
@@ -183,8 +393,61 @@ fn fonts_matches_original() {
 }
 
 #[test]
+fn mapsymbols_matches_original() {
+    check("mapsymbols", &["-"]);
+}
+
+#[test]
 fn lotheaders_match_original() {
     check("lotheaders", &["Muldraugh, KY"]);
+}
+
+#[test]
+fn tilenames_match_original() {
+    check("tilenames", &["Muldraugh, KY"]);
+}
+
+#[test]
+fn texturepacks_match_original() {
+    // the second argument is the probe's scratch cache dir, unused by pz-dump
+    check(
+        "texturepacks",
+        &[
+            "-",
+            "UI,UI2,IconsMoveables,RadioIcons,ApComUI,Mechanics,WeatherFx",
+            "media/ui",
+        ],
+    );
+}
+
+#[test]
+fn animatedtexture_match_original() {
+    // the second argument is the probe's scratch cache dir, unused by pz-dump
+    check("animatedtexture", &["-"]);
+}
+
+/// Not an oracle case: the port's LotHeader reader consumes every byte of every Muldraugh lot header (the original's
+/// decoded values for the same files are the `lotheaders` case).
+#[test]
+fn lotheaders_read_to_the_last_byte() {
+    let Some(root) = game_root() else {
+        eprintln!("SKIPPED lotbytes: no game install next to the workspace");
+        return;
+    };
+    let out = Command::new(env!("CARGO_BIN_EXE_pz-dump"))
+        .arg("lotbytes")
+        .arg(&root)
+        .arg("Muldraugh, KY")
+        .output()
+        .expect("run pz-dump");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!text.contains("short "), "{text}");
+    assert!(text.contains("files read to the end"), "{text}");
 }
 
 #[test]
@@ -195,6 +458,44 @@ fn lotpack_matches_original() {
 #[test]
 fn metagrid_matches_original() {
     check("metagrid", &["Muldraugh, KY", "30", "43", "34", "47"]);
+}
+
+#[test]
+fn chunkcontainers_match_original() {
+    check("chunkcontainers", &["1024", "1456", "1039", "1471"]);
+}
+
+#[test]
+fn chunkloot_match_original() {
+    check(
+        "chunkloot",
+        &[
+            "1024",
+            "1456",
+            "1039",
+            "1471",
+            "777",
+            "Region,Louisville,8192,11648,64,64",
+            "Region,MarchRidge,8256,11648,64,64",
+            "Region,Muldraugh,8192,11712,64,32",
+            "Rich,Rich,8192,11648,48,128",
+            "TrailerPark,TrailerPark,8256,11648,64,60",
+            "Poor,Poor,8256,11712,64,64",
+        ],
+    );
+}
+
+/// IsoGridSquare.AddWorldInventoryItem (tools/oracle.d/1850-worlditem.sh).
+#[test]
+fn worlditem_matches_original() {
+    let tests = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests");
+    check("worlditem", &[&format!("{tests}/world_item_cases.txt")]);
+}
+
+/// Basements.onNewChunkLoaded (tools/oracle.d/7680-basementchunk.sh).
+#[test]
+fn basementchunk_matches_original() {
+    check("basementchunk", &[]);
 }
 
 #[test]
@@ -249,22 +550,30 @@ fn sandbox_matches_original() {
         return;
     };
     let sand = format!("{save}/map_sand.bin");
-    if !std::path::Path::new(&sand).exists() {
+    if !Path::new(&sand).exists() {
         eprintln!("SKIPPED sandbox: {sand} is not present");
         return;
     }
     check("sandbox", &[&sand]);
 }
 
-/// The isolated profile's save the save-loading oracles read (not committed; skipped when absent).
+/// The isolated profile's save the save-loading oracles read (not committed; skipped when absent): `PZ_SAVE` or
+/// `PZ_PROFILE_SAVE`, as tools/oracle.sh takes it, else the save of the isolated profile this platform's golden hashes were made with
+/// (Linux: 2026-11-07_22-34-13; Windows: 2026-11-28_18-31-51). A hash holds only for the save it was made with.
 fn profile_save() -> Option<String> {
-    let save = std::env::var("PZ_PROFILE_SAVE").unwrap_or_else(|_| {
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../profile/Saves/Sandbox/2026-11-07_22-34-13"
-        )
-        .to_string()
-    });
+    let save = std::env::var("PZ_SAVE")
+        .or_else(|_| std::env::var("PZ_PROFILE_SAVE"))
+        .unwrap_or_else(|_| {
+            let name = if cfg!(windows) {
+                "2026-11-28_18-31-51"
+            } else {
+                "2026-11-07_22-34-13"
+            };
+            format!(
+                "{}/../../profile/Saves/Sandbox/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            )
+        });
     std::path::Path::new(&save)
         .join("map")
         .exists()
@@ -314,6 +623,43 @@ fn chunk_save_matches_original() {
     check("chunksave", &[&save]);
 }
 
+/// IsoMannequin.save, new and dressed, and a jukebox (tools/oracle.d/2220-mannequin.sh).
+#[test]
+fn mannequin_save_matches_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED mannequin: the isolated profile's save is not present");
+        return;
+    };
+    check("mannequin", &[&save]);
+}
+
+/// zombie.iso.CellLoader.LoadCellBinaryChunk(IsoSpriteManager, int, int), the World Streamer's job order and
+/// IsoWorld.init's setChunkDirect pass, at the save's player and at the map's corner (tools/oracle.sh cellload).
+#[test]
+fn cell_load_matches_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED cellload: the isolated profile's save is not present");
+        return;
+    };
+    check(
+        "cellload",
+        &[&save, "8036", "11561", "19", "0", "0", "77", "62"],
+    );
+    check(
+        "cellload-edge",
+        &[&save, "20", "15990", "13", "0", "0", "77", "62"],
+    );
+}
+
+/// zombie.iso.IsoChunkMap.calculateZExtentsForChunkMap over tests/zextents_cases.txt, then IsoCell.setCacheChunk and
+/// IsoChunk.updateBuildings (tools/oracle.sh zextents). `vehload` has no test here: its scratch db is written by the
+/// Java probe.
+#[test]
+fn zextents_matches_original() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/zextents_cases.txt");
+    check("zextents", &[cases.to_str().expect("utf-8 path")]);
+}
+
 #[test]
 fn map_meta_matches_original() {
     let Some(save) = profile_save() else {
@@ -321,6 +667,19 @@ fn map_meta_matches_original() {
         return;
     };
     check("mapmeta", &[&save]);
+}
+
+#[test]
+fn map_meta_save_matches_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED mapmetasave: the isolated profile's save is not present");
+        return;
+    };
+    let cases = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/mapmetasave_cases.txt"
+    );
+    check("mapmetasave", &[&save, cases]);
 }
 
 #[test]
@@ -474,6 +833,77 @@ fn actioncontext_matches_original() {
             "anim:player:43:1500",
             "anim:player:45:1500:idle,movement,run,sprint,strafe,melee,actions,aim,aim-strafe,ext,sneak",
             "anim:player-vehicle:62:1200",
+        ],
+    );
+}
+
+#[test]
+fn ragdoll_matches_original() {
+    // keep in step with tools/oracle.d/7630-ragdoll.sh; the game's own physics library runs behind tools/bullet_bridge
+    check(
+        "ragdoll",
+        &[
+            "zai:12345:150:1.5:0:force:ragdoll=1:shot=20,1,Base.Pistol",
+            "zai:1:150:1.5:0:force:ragdoll=1:shot=20,2,Base.Pistol,0",
+            "zai:2:200:0.8:0:hit20,40,60,80@Base.BaseballBat:ragdoll=1",
+            "zai:12:500:1.0:0:hit20@Base.BareHands@1.0@c:ragdoll=1",
+            "zai:100:400:1.0:0:hit20@Base.BaseballBat@100.0:ragdoll=1",
+            "zai:113:400:0.8:0.8:hit20@Base.Axe@100.0@c:ragdoll=1",
+            "zai:3:400:3.0:0:force:ragdoll=1:shot=20,1,Base.Pistol,0",
+            "zai:4:400:-2.0:1.0:force:ragdoll=1:shot=30,5,Base.Pistol,0",
+            "zai:6:400:2.0:0:force:ragdoll=1:boom=20,1,Base.PipeBomb,-1,0",
+            "zai:7:400:2.0:0:force:ragdoll=1:boom=20,4,Base.PipeBomb,0,1,1",
+        ],
+    );
+}
+
+#[test]
+fn carhit_matches_original() {
+    // keep in step with tools/oracle.d/7650-carhit.sh; the game's own physics library runs behind tools/bullet_bridge
+    check(
+        "carhit",
+        &[
+            "zai:21:300:1.5:0:force:ragdoll=1:car=20,0.4,-6,0,10",
+            "zai:22:300:1.5:0:force:ragdoll=1:car=20,0.4,-6,0,3",
+            "zai:23:400:-6.0:0.5:force:ragdoll=1:car=20,-6,0.4,14,0",
+            "zai:24:300:1.5:0:force:ragdoll=1:car=20,0.4,-6,0,16,d",
+            "zai:25:300:1.5:0:hit10@Base.BaseballBat@0.1:ragdoll=1:car=60,0.8,-6,0,6,d",
+            "zai:26:300:1.5:0:force:car=20,0.4,-6,0,7,d",
+        ],
+    );
+}
+
+#[test]
+fn bullet_matches_original() {
+    // keep in step with tools/oracle.d/7660-bullet.sh; the game's own physics library runs behind tools/bullet_bridge
+    check(
+        "bullet",
+        &[
+            "zai:31:120:1.5:0:force:rhit=20,11,Base.Pistol,0,0.1;50,11,Base.Pistol,0,0.1;80,11,Base.Pistol,100,0.1",
+            "zai:32:120:-3.0:0.5:force:rhit=5,11,Base.Pistol,0,0.1;40,11,Base.Pistol,50,0.1",
+            "zai:33:120:3.0:1.5:none:rhit=5,0,Base.Pistol,0,0.1;30,1,Base.Pistol,0,0.1;60,2,Base.Pistol,0,0.1;90,3,Base.Pistol,0,0.1",
+            "zai:34:120:0.5:-2.5:none:rhit=5,7,Base.Pistol2,0,0.1;30,10,Base.Pistol2,0,0.1;60,6,Base.Pistol2,100,0.1;90,11,Base.Pistol2,0,0.1",
+            "zai:35:200:1.5:0:force:ragdoll=1:rhit=20,2,Base.Pistol,0,0.1;60,11,Base.Pistol,0,0.1;100,1,Base.Pistol3,0,3.0",
+            "zai:36:200:-2.0:1.0:force:ragdoll=1:rhit=20,11,Base.Pistol,0,3.0",
+        ],
+    );
+}
+
+#[test]
+fn zombiefall_matches_original() {
+    // keep in step with tools/oracle.d/7670-zombiefall.sh; the game's own physics library runs behind tools/bullet_bridge
+    check(
+        "zombiefall",
+        &[
+            "zai:41:200:6.0:0:none:drop=20,1.0",
+            "zai:42:300:3.0:0:force:drop=20,2.0",
+            "zai:43:300:3.0:0:force:drop=20,3.0",
+            "zai:44:300:3.0:0:force:drop=20,5.0",
+            "zai:45:300:3.0:0:force:ragdoll=1:drop=20,2.0",
+            "zai:46:300:3.0:0:force:ragdoll=1:drop=20,4.0",
+            "zai:47:300:6.0:0:none:fake=20",
+            "zai:48:300:1.0:0:force:fake=20",
+            "zai:49:300:1.0:0:force:ragdoll=1:fake=20",
         ],
     );
 }
@@ -668,6 +1098,29 @@ fn zombieclimb_matches_original() {
             "zai:333:600:5.0:-2.0:force:at=8285.5,11667.5:open=1:thump=100000,8285,11669:move=12,8285.5,11671.5,100,8285.5,11673.5",
             "zai:300:3300:-6.0:3.0:force:at=8285.5,11669.4:thump=5,8285,11669:move=2645,8285.5,11672.0,2660,8285.5,11666.5,2900,8285.5,11664.5",
             "zai:340:400:2.0:-0.5:force:at=8285.5,11669.4:bump=20,left,120,right",
+        ],
+    );
+}
+
+#[test]
+fn idlefidget_matches_original() {
+    check("idlefidget", &[]);
+}
+
+#[test]
+fn zombieclimbhit_matches_original() {
+    // keep in step with tools/oracle.d/2260-zombieclimbhit.sh
+    check(
+        "zombieclimbhit",
+        &[
+            "zai:320:700:0.0:14.9:hit150@Base.BaseballBat@1.0:chunks=1034,1460:at=8280.5,11687.6:move=12,8280.5,11683.6,125,8280.5,11680.5",
+            "zai:320:500:0.0:14.9:hit121@Base.LeadPipe@1.0:chunks=1034,1460:at=8280.5,11687.6:move=12,8280.5,11683.6,125,8280.5,11680.5",
+            "zai:321:600:0.0:14.9:hit170,260@Base.BareHands@1.0:chunks=1034,1460:at=8280.5,11687.6:move=12,8280.5,11683.6,100,8280.5,11677.5",
+            "zai:325:500:0.0:14.0:hit190@Base.LeadPipe@1.0@c:chunks=1034,1460:at=8280.5,11681.0:move=12,8280.5,11686.5,125,8280.5,11690.0",
+            "zai:350:500:-22.0:0.0:hit130@Base.BaseballBat@1.0:chunks=1032,1458:at=8256.5,11670.5:move=12,8261.5,11670.5,125,8265.5,11670.5",
+            "zai:351:500:-21.0:0.0:hit190@Base.BaseballBat@1.0:chunks=1032,1458:at=8261.5,11670.5:move=12,8256.5,11670.5,125,8252.5,11670.5",
+            "zai:330:400:5.0:-1.0:hit100@Base.BaseballBat@1.0:at=8285.5,11670.5:open=1:thump=100000,8285,11669:move=12,8285.5,11667.5",
+            "zai:333:500:5.0:-2.0:hit110,300@Base.LeadPipe@1.0:at=8285.5,11667.5:open=1:thump=100000,8285,11669:move=12,8285.5,11671.5,100,8285.5,11673.5",
         ],
     );
 }
@@ -902,6 +1355,36 @@ fn mods_matches_original() {
     let _ = std::fs::remove_dir_all(&scratch);
 }
 
+/// ChooseGameInfo over the game's map folders and the crafted maps and mods of tests/choosegameinfo_cases.txt.
+#[test]
+fn choosegameinfo_matches_original() {
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pz-oracle-choosegameinfo");
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/choosegameinfo_cases.txt");
+    check(
+        "choosegameinfo",
+        &[
+            scratch.to_str().expect("utf-8 path"),
+            cases.to_str().expect("utf-8 path"),
+        ],
+    );
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+/// getSaveInfo and checkSavePlayerExists, what the menu's Continue reads, over the saves of tests/saveinfo_cases.txt.
+#[test]
+fn saveinfo_matches_original() {
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pz-oracle-saveinfo");
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/saveinfo_cases.txt");
+    check(
+        "saveinfo",
+        &[
+            scratch.to_str().expect("utf-8 path"),
+            cases.to_str().expect("utf-8 path"),
+        ],
+    );
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
 /// Every sound script and the GameSounds registry as the booted server holds them, then the crafted Load bodies and
 /// GameSounds calls of tests/sounds_cases.txt (the `sounds.ini` they write goes to a scratch folder).
 #[test]
@@ -991,6 +1474,70 @@ fn map_ver_matches_original() {
     };
     let crafted = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/mapver_crafted");
     check("mapver", &[&save, crafted.to_str().expect("utf-8 path")]);
+}
+
+/// `GameWindow.save(boolean)`, `WorldDictionary.init` with empty lists, `PlayerDB.SQLPlayerStore.add` and
+/// `ObjectIDManager.checkForSaveDataFile(true)`, `IsoMetaGrid.save(ByteBuffer)` over an empty/populated synthetic
+/// grid, and `GameTime.save(DataOutputStream)` with an idle climate write the original file encodings.
+/// The player blob comes from the isolated save, so this does not cover
+/// `IsoPlayer.save`.
+#[test]
+fn new_game_save_writers_match_original() {
+    let Some(save) = profile_save() else {
+        eprintln!("SKIPPED newgamesave: the isolated profile's save is not present");
+        return;
+    };
+    let scratch = oracle_scratch("newgamesave");
+    check(
+        "newgamesave",
+        &[
+            &scratch,
+            &format!("{save}/WorldDictionary.bin"),
+            &format!("{save}/players.db"),
+        ],
+    );
+}
+
+/// VehiclesDB2.init over synthetic databases, LosUtil, TutorialManager, Core.initFBOs, IsoWater, IsoPuddles, SkyBox and
+/// BaseVehicle.LoadVehicleTextures of every vehicle script (tools/oracle.sh loadingsteps).
+#[test]
+fn loading_steps_match_original() {
+    let sql = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/loading_steps_dbs.sql");
+    let scratch = oracle_scratch("loadingsteps") + "-test";
+    check("loadingsteps", &[&scratch, &sql.to_string_lossy()]);
+}
+
+/// What the OnLoadMapZones handlers register, fired twice, then zones over the map's edges (tools/oracle.sh mapzones).
+#[test]
+fn map_zones_match_original() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/mapzones_script.lua");
+    let scratch = oracle_scratch("mapzones") + "-test";
+    check("mapzones", &[&scratch, &script.to_string_lossy()]);
+}
+
+/// zombie.world.DictionaryData.parseInfoLoadList over the installed vanilla scripts.
+#[test]
+fn new_game_script_item_dictionary_matches_original() {
+    // a fresh folder, as tools/oracle.sh's game_case: WorldDictionary.init appends to an existing
+    // WorldDictionaryLog.lua, so a reused folder grows the log on every run (the output prints no path)
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pz-oracle-dictionaryscripts");
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).expect("scratch dir");
+    check("dictionaryscripts", &[&scratch.to_string_lossy()]);
+}
+
+/// zombie.world.WorldDictionary.init over a save's dictionary that the installed scripts do not match.
+#[test]
+fn saved_dictionary_init_matches_original() {
+    let Some(save) = profile_save() else { return };
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pz-oracle-dictionarysaved");
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).expect("scratch dir");
+    let saved = Path::new(&save).join("WorldDictionary.bin");
+    check(
+        "dictionarysaved",
+        &[&scratch.to_string_lossy(), &saved.to_string_lossy()],
+    );
 }
 
 /// The radio of a world (`ZomboidRadio.Init`/`Load`/`Save`/`update`, the script manager, channels, scripts, broadcasts,
@@ -1190,6 +1737,52 @@ fn body_matches_original() {
     check("body", &[cases.to_str().expect("utf-8 path")]);
 }
 
+/// Several game hours of a single-player character with and without the traits that change its needs: the whole
+/// `IsoGameCharacter.updateInternal`, over the scenarios of tests/player_day_cases.txt.
+#[test]
+fn playerday_matches_original() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cases = root.join("tests/player_day_cases.txt");
+    check("playerday", &[cases.to_str().expect("utf-8 path")]);
+}
+
+/// A night asleep on a good, an average and a bad bed, over the scenarios of tests/player_sleep_cases.txt.
+#[test]
+#[ignore = "no hash yet: run `sh tools/oracle.sh playersleep`"]
+fn playersleep_matches_original() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cases = root.join("tests/player_sleep_cases.txt");
+    check("playersleep", &[cases.to_str().expect("utf-8 path")]);
+}
+
+/// SleepingEvent.setPlayerFallAsleep and wakeUp: beds, traits, pain, stress and pills.
+#[test]
+#[ignore = "no hash yet: run `sh tools/oracle.sh sleepingevent`"]
+fn sleepingevent_matches_original() {
+    check("sleepingevent", &[]);
+}
+
+/// ItemModelRenderer.renderMain: the model, tint and transform of every item type on the ground.
+#[test]
+#[ignore = "no hash yet: run `sh tools/oracle.sh itemmodel`"]
+fn itemmodel_matches_original() {
+    check("itemmodel", &[]);
+}
+
+/// Food.update and updateAge: heat, cooking, burning, ageing, rotting, freezing and thawing.
+#[test]
+#[ignore = "no hash yet: run `sh tools/oracle.sh luafood`"]
+fn luafood_matches_original() {
+    check("luafood", &[]);
+}
+
+/// IsoWeatherFX.init and update: the clouds, the fog, the snow and the rain.
+#[test]
+#[ignore = "no hash yet: run `sh tools/oracle.sh weatherfx`"]
+fn weatherfx_matches_original() {
+    check("weatherfx", &[]);
+}
+
 /// The FMOD bank list of `FMODManager.init()` (per-bank event and VCA counts) and the RIFF container of the bank files.
 #[test]
 fn fmodbanks_matches_original() {
@@ -1265,7 +1858,7 @@ fn invbytes_matches_original() {
     );
     let cases = std::env::temp_dir().join(format!("pz-invbytes-{}.cases", std::process::id()));
     std::fs::write(&cases, &out.stdout).expect("write the corpus");
-    check("invbytes", &[cases.to_str().expect("utf-8 path")]);
+    check("invbytes", &[cases.to_str().expect("utf-8 path"), &save]);
     let _ = std::fs::remove_file(&cases);
 }
 
@@ -1292,6 +1885,77 @@ fn luavm_matches_original() {
 fn luastring_matches_original() {
     let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/lua_string_cases.txt");
     check("luastring", &[cases.to_str().expect("utf-8 path")]);
+}
+
+#[test]
+fn tislogo_matches_original() {
+    check("tislogo", &[]);
+}
+
+/// zombie.gameStates.LoadingQueueState over tests/loadingqueue_cases.txt.
+#[test]
+fn loadingqueue_matches_original() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/loadingqueue_cases.txt");
+    check("loadingqueue", &[cases.to_str().expect("utf-8 path")]);
+}
+
+/// zombie.gameStates.GameLoadingState over tests/gameloading_cases.txt.
+#[test]
+fn gameloading_matches_original() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/gameloading_cases.txt");
+    check("gameloading", &[cases.to_str().expect("utf-8 path")]);
+}
+
+/// zombie.gameStates.IngameState over tests/ingame_cases.txt.
+#[test]
+fn ingame_matches_original() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/ingame_cases.txt");
+    check("ingame", &[cases.to_str().expect("utf-8 path")]);
+}
+
+/// zombie.iso.IsoWorld.init over tests/worldinit_cases.txt.
+#[test]
+fn worldinit_matches_original() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/worldinit_cases.txt");
+    check("worldinit", &[cases.to_str().expect("utf-8 path")]);
+}
+
+/// zombie.gameStates.GameStateMachine and TermsOfServiceState over tests/gamestates_cases.txt.
+#[test]
+fn gamestates_matches_original() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/gamestates_cases.txt");
+    check("gamestates", &[cases.to_str().expect("utf-8 path")]);
+}
+
+/// zombie.gameStates.MainScreenState.main: its guard, the two argument passes and the property listing filter over
+/// tests/msmain_cases.txt.
+#[test]
+fn msmain_matches_original() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/msmain_cases.txt");
+    check("msmain", &[cases.to_str().expect("utf-8 path")]);
+}
+
+#[test]
+fn msstate_matches_original() {
+    check("msstate", &[]);
+}
+
+#[test]
+fn msrender_matches_original() {
+    check("msrender", &["-"]);
+}
+
+#[test]
+fn msstartup_matches_original() {
+    // MainScreenState's startup helpers in a fresh scratch cache dir (its path is in the dump) and the fake WMIC outputs
+    let scratch = oracle_scratch("msstartup");
+    let _ = std::fs::remove_dir_all(&scratch);
+    let wmic = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/msstartup_wmic");
+    check(
+        "msstartup",
+        &[scratch.as_str(), wmic.to_str().expect("utf-8 path")],
+    );
+    let _ = std::fs::remove_dir_all(&scratch);
 }
 
 #[test]
@@ -1361,11 +2025,82 @@ fn luaboot_matches_original() {
 fn luagame_matches_original() {
     // the client's startup steps, the client load, then luaboot's events and the UI the scripts built; the port
     // writes the files the scripts make (Lua/, options.ini, Saves/) into a fresh scratch cache dir, as the probe's
-    let scratch = std::env::temp_dir().join("pz-oracle-hashes-luagame");
+    // own; the same folder as tools/oracle.sh's, because the dump holds its path (the server settings label)
+    let scratch = oracle_scratch("luagame");
     let _ = std::fs::remove_dir_all(&scratch);
+    check("luagame", &[scratch.as_str(), "shared", "client"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn gametimeupdate_matches_original() {
+    // zombie.GameTime.update in a local game: 4000 frames of four days
+    let scratch = oracle_scratch("gametimeupdate");
+    let _ = std::fs::remove_dir_all(&scratch);
+    check("gametimeupdate", &[scratch.as_str(), "4000"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn overheadtext_matches_original() {
+    // TextDrawObject, ChatElement and ActionProgressBar: their clocks, sizes and queued TextureDraws
+    let scratch = oracle_scratch("overheadtext");
+    let _ = std::fs::remove_dir_all(&scratch);
+    check("overheadtext", &[scratch.as_str(), "shared", "client"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn moodlesui_matches_original() {
+    // MoodlesUI's update and render in four sizes: slots, shaking, colours, the text beside the moodle under the cursor
+    let scratch = oracle_scratch("moodlesui");
+    let _ = std::fs::remove_dir_all(&scratch);
+    check("moodlesui", &[scratch.as_str(), "shared", "client"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn clock_matches_original() {
+    // zombie.ui.Clock.render at nine clock states (sizes, 12/24 h, digital, alarm, temperature): the queued TextureDraws
+    let scratch = oracle_scratch("clock");
+    let _ = std::fs::remove_dir_all(&scratch);
+    check("clock", &[scratch.as_str(), "shared", "client"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn menudraw_matches_original() {
+    // luagame's menu, then one UIManager.render: the TextureDraws it queues (a fresh scratch cache dir, as luagame's)
+    let scratch = oracle_scratch("menudraw");
+    let _ = std::fs::remove_dir_all(&scratch);
+    check("menudraw", &[scratch.as_str(), "shared", "client"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn menuinput_matches_original() {
+    // luagame's menu, then MenuInputProbe's script (click ACCEPT, hover SOLO, open CREDITS, Escape) through the input and render
+    let scratch = oracle_scratch("menuinput");
+    let _ = std::fs::remove_dir_all(&scratch);
+    check("menuinput", &[scratch.as_str(), "shared", "client"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn menuscreens_matches_original() {
+    // The Java challenge writes a save during its run. Start the Rust script with a clean cache.
+    let scratch = oracle_scratch("menuscreens-regression");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/menuscreens_script.txt");
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).expect("create menu cache");
     check(
-        "luagame",
-        &[scratch.to_str().expect("utf-8 path"), "shared", "client"],
+        "menuscreens",
+        &[
+            &scratch,
+            script.to_str().expect("utf-8 path"),
+            "shared",
+            "client",
+        ],
     );
     let _ = std::fs::remove_dir_all(&scratch);
 }
@@ -1376,26 +2111,42 @@ fn loot_matches_original() {
     // tables (and the loot scenarios rolled over them); a fresh scratch cache dir, as luagame's
     let scratch = std::env::temp_dir().join("pz-oracle-hashes-loot");
     let _ = std::fs::remove_dir_all(&scratch);
-    let scenarios = format!(
-        "@{}",
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/loot_scenarios.txt")
-            .to_str()
-            .expect("utf-8 path")
+    let scenarios = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/loot_scenarios.txt");
+    check(
+        "loot",
+        &[
+            scratch.to_str().expect("utf-8 path"),
+            "--scenarios",
+            scenarios.to_str().expect("utf-8 path"),
+        ],
     );
-    check("loot", &[scratch.to_str().expect("utf-8 path"), &scenarios]);
     let _ = std::fs::remove_dir_all(&scratch);
 }
 
+/// The videos of the screens, which carry an audio track: a town's, a game mode's and one of the survival guide
+#[test]
+fn screen_videos_match_original() {
+    check("binktown", &["media/videos/Muldraugh.bik", "443"]);
+    check("binkmode", &["media/videos/Apocalypse.bik", "693"]);
+    check(
+        "binkguide",
+        &["media/videos/survival_guide/sg_aiming.bik", "98"],
+    );
+}
+
+#[test]
+fn bink_matches_original() {
+    // the menu video's 1800 frames, RGBA as BinkVideo::GetCurrentFrame hands VideoTexture (BinkProbe on libbink64.so)
+    check(
+        "bink",
+        &["media/videos/title_screen_background.bik", "1800"],
+    );
+}
+
 /// New world-generation oracles become regression gates only after their first successful
-/// byte-for-byte comparison against the original Java. Missing goldens mean UNKNOWN, not PASS.
+/// byte-for-byte comparison against the original Java. Missing goldens mean UNKNOWN, not PASS
+/// (`check` already skips a case with no hash for this platform).
 fn check_worldgen_when_measured(case: &str, args: &[&str]) {
-    let hash = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../tests/golden/engine/{case}.sha256"));
-    if !hash.exists() {
-        eprintln!("SKIPPED {case}: no measured Java/Rust oracle hash yet; run sh tools/oracle.sh {case}");
-        return;
-    }
     check(case, args);
 }
 
@@ -1439,6 +2190,69 @@ fn wgchunkbounds_matches_original() {
 #[test]
 fn wgspecialzones_matches_original_when_measured() {
     check_worldgen_when_measured("wgspecialzones", &[]);
+}
+
+/// zombie.iso.SearchMode (the foraging overlay's fade) over SearchModeProbe's script.
+#[test]
+fn searchmode_matches_original() {
+    check("searchmode", &[]);
+}
+
+#[test]
+fn zoom_matches_original() {
+    check("zoom", &[]);
+}
+
+#[test]
+fn player_camera_matches_original() {
+    check("playercamera", &[]);
+}
+
+#[test]
+fn character_input_matches_original() {
+    check("characterinput", &[]);
+}
+
+#[test]
+fn worldshaders_matches_original() {
+    check("worldshaders", &["-"]);
+}
+
+/// zombie.vehicles.Clipper (the native PZClipper): clip, offset, earcut over ClipperProbe's polygons.
+#[test]
+fn map_clipper_matches_original() {
+    check("mapclipper", &[]);
+}
+
+/// UiScriptProbe's cases: windows the game's own Lua opens over the main menu, driven with the mouse and the keyboard
+fn uiscript(case: &str) {
+    let scratch = oracle_scratch(case);
+    let _ = std::fs::remove_dir_all(&scratch);
+    let script =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/{case}_script.txt"));
+    let script = script.to_str().expect("utf-8 path");
+    check(case, &[scratch.as_str(), script, "shared", "client"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn textentry_matches_original() {
+    uiscript("textentry");
+}
+
+#[test]
+fn printmedia_matches_original() {
+    uiscript("printmedia");
+}
+
+#[test]
+fn newgame_matches_original() {
+    uiscript("newgame");
+}
+
+#[test]
+fn charcreate_matches_original() {
+    uiscript("charcreate");
 }
 
 #[test]

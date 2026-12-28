@@ -422,7 +422,7 @@ public class PathProbe {
                           float tx, float ty, int tz, boolean nat) throws Exception {
         zombie.pathfind.TestRequest tr = new zombie.pathfind.TestRequest();
         if (nat) {
-            zombie.pathfind.nativeCode.PathfindNative.instance.addRequest(tr, mover, sx, sy, (float) sz, tx, ty, (float) tz);
+            zombie.pathfind.nativeCode.PathfindNative.instance.addRequest(tr, mover, sx, sy, (float) sz, tx, ty, (float) tz, false); // 42.23: avoidFarmingPlants (PathFindBehavior2 passes it; false = the old request)
         } else {
             pm.addRequest(tr, mover, sx, sy, (float) sz, tx, ty, (float) tz);
         }

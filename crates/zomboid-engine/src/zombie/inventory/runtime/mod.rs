@@ -9,7 +9,10 @@
 //! sound, the network) is not modelled: an operation that needs it returns `Err("not ported: ...")` instead of a value.
 pub mod alarm_clock;
 pub mod clothing;
+pub(crate) mod components;
 pub mod container;
+pub mod corpse_inventory;
+pub mod dress_up;
 pub mod fluid;
 pub mod food;
 pub mod hand_weapon;
@@ -17,7 +20,9 @@ pub mod item;
 pub mod key;
 pub mod map_item;
 pub mod moveable;
+mod radio;
 pub mod save;
+pub mod spawn_items;
 pub mod update;
 pub mod visual;
 pub mod world;

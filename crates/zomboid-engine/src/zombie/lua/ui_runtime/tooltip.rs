@@ -6,7 +6,7 @@ use super::*;
 use crate::java_formatter::FormatArg;
 use crate::se::krka::kahlua::vm::{
     kahlua_util::get_class_metatables,
-    object::{JavaClass, JavaFunction, R, classes},
+    object::{classes, JavaClass, JavaFunction, R},
 };
 use crate::zombie::{
     scripting::item::{Item, Value},
@@ -218,7 +218,10 @@ impl Row {
         }
     }
     fn colored_value(label: String, value: String, color: [f32; 4]) -> Self {
-        Self { label, value: Some(ValueRow::Text(value, color)) }
+        Self {
+            label,
+            value: Some(ValueRow::Text(value, color)),
+        }
     }
     fn progress(label: String, value: f32, color: [f32; 4]) -> Self {
         Self {
@@ -358,7 +361,9 @@ fn rows(
         ("hearingModifier", Value::F32(1.0)),
         ("discomfortModifier", Value::F32(0.0)),
     ] {
-        if field == "fatigueChange" && item.food.is_some() { continue; }
+        if field == "fatigueChange" && item.food.is_some() {
+            continue;
+        }
         property(script, field, default)?;
     }
     // The script parser retains these complex parameters as text. Reject
@@ -400,18 +405,37 @@ fn rows(
         ));
     }
     if let Some(food) = &item.food {
-        if !food.ordinary { return Err(unsupported("food outside scoped consumption")); }
+        if !food.ordinary {
+            return Err(unsupported("food outside scoped consumption"));
+        }
         // InventoryItem.DoTooltipEmbedded draws fatigue before its subclass
         // DoTooltip; Food.java:1420-1479 draws these six ordinary rows.
         let bar = |key, value: f32, good: bool| -> R<Row> {
             Ok(Row::progress(label(s, key)?, value.abs(), color(s, good)))
         };
         if food.fatigue_change != 0.0 {
-            rows.push(bar("Tooltip_item_Fatigue", food.fatigue_change, food.fatigue_change < 0.0)?);
+            rows.push(bar(
+                "Tooltip_item_Fatigue",
+                food.fatigue_change,
+                food.fatigue_change < 0.0,
+            )?);
         }
-        if food.hunger_change != 0.0 && !item.tags.iter().any(|t| t.trim_start_matches("base:").eq_ignore_ascii_case("hidehungerchange")) {
+        if food.hunger_change != 0.0
+            && !item.tags.iter().any(|t| {
+                t.trim_start_matches("base:")
+                    .eq_ignore_ascii_case("hidehungerchange")
+            })
+        {
             let v = (food.hunger_change * 100.0) as i32;
-            rows.push(Row::colored_value(label(s, "Tooltip_food_Hunger")?, if v > 0 { format!("+{v}") } else { v.to_string() }, color(s, v <= 0)));
+            rows.push(Row::colored_value(
+                label(s, "Tooltip_food_Hunger")?,
+                if v > 0 {
+                    format!("+{v}")
+                } else {
+                    v.to_string()
+                },
+                color(s, v <= 0),
+            ));
         }
         if food.thirst_change != 0.0 {
             let v = food.thirst_change * -2.0;
@@ -422,7 +446,11 @@ fn rows(
             rows.push(bar("Tooltip_food_Endurance", v as f32 / 10.0, v > 0)?);
         }
         if food.stress_change != 0.0 {
-            rows.push(bar("Tooltip_food_Stress", food.stress_change * 2.0, food.stress_change < 0.0)?);
+            rows.push(bar(
+                "Tooltip_food_Stress",
+                food.stress_change * 2.0,
+                food.stress_change < 0.0,
+            )?);
         }
         if food.boredom_change != 0.0 {
             let v = food.boredom_change * -0.02;
@@ -437,15 +465,37 @@ fn rows(
         // or readable package); don't invent tooDarkToRead. Unknown light
         // omits the whole nutrition-label capability in this build.
         let has_character = !tooltip.character.is_nil();
-        let read_package = has_character && food.packaged && !food.label_illiterate && food.label_too_dark == Some(false);
+        let read_package = has_character
+            && food.packaged
+            && !food.label_illiterate
+            && food.label_too_dark == Some(false);
         if has_character && (food.nutritionist || read_package) {
             rows.push(Row::label(label(s, "Tooltip_food_Nutrition")?));
-            for (key, value) in [("Tooltip_food_Calories", food.calories), ("Tooltip_food_Carbs", food.carbohydrates), ("Tooltip_food_Prots", food.proteins), ("Tooltip_food_Fat", food.lipids)] {
-                rows.push(Row::value(label(s, key)?, crate::java::float_to_string(((value + 0.005) * 100.0) as i32 as f32 / 100.0)));
+            for (key, value) in [
+                ("Tooltip_food_Calories", food.calories),
+                ("Tooltip_food_Carbs", food.carbohydrates),
+                ("Tooltip_food_Prots", food.proteins),
+                ("Tooltip_food_Fat", food.lipids),
+            ] {
+                rows.push(Row::value(
+                    label(s, key)?,
+                    crate::java::float_to_string(((value + 0.005) * 100.0) as i32 as f32 / 100.0),
+                ));
             }
-        } else if has_character && food.packaged && (food.label_illiterate || food.label_too_dark == Some(true)) {
+        } else if has_character
+            && food.packaged
+            && (food.label_illiterate || food.label_too_dark == Some(true))
+        {
             rows.push(Row::label(label(s, "Tooltip_food_Nutrition")?));
-            rows.push(Row::label(translated(s, if food.label_illiterate { "ContextMenu_Illiterate" } else { "ContextMenu_TooDark" }, &[])?));
+            rows.push(Row::label(translated(
+                s,
+                if food.label_illiterate {
+                    "ContextMenu_Illiterate"
+                } else {
+                    "ContextMenu_TooDark"
+                },
+                &[],
+            )?));
         }
         // Other Food tooltip rows require special/cooked/fertilized state,
         // which is rejected by validate_food_item.
@@ -510,18 +560,37 @@ fn rows(
             mixed,
         ));
     }
-    if let Some(f)=&item.fluid {
+    if let Some(f) = &item.fluid {
         // FluidContainer.DoTooltip: a capacity fraction, then the single
         // original fluid's colour/progress. No debug-only property rows.
-        let amount=if f.capacity>=1.0 {
-            let fmt=|v:f32|format!("{:.2}",f64::from(v)).trim_end_matches('0').trim_end_matches('.').to_owned();
-            format!("{} / {}{}",fmt(f.amount),fmt(f.capacity),translated(s,"IGUI_Liter",&[])?)
+        let amount = if f.capacity >= 1.0 {
+            let fmt = |v: f32| {
+                format!("{:.2}", f64::from(v))
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_owned()
+            };
+            format!(
+                "{} / {}{}",
+                fmt(f.amount),
+                fmt(f.capacity),
+                translated(s, "IGUI_Liter", &[])?
+            )
         } else {
-            format!("{} / {}{}",(f.amount*1000.0+0.5).floor() as i32,(f.capacity*1000.0+0.5).floor() as i32,translated(s,"IGUI_Milliliter",&[])?)
+            format!(
+                "{} / {}{}",
+                (f.amount * 1000.0 + 0.5).floor() as i32,
+                (f.capacity * 1000.0 + 0.5).floor() as i32,
+                translated(s, "IGUI_Milliliter", &[])?
+            )
         };
-        rows.push(Row::value(label(s,"Fluid_Amount")?,amount));
-        if let Some(kind)=f.fluid_type.as_ref().filter(|_|f.amount!=0.0){
-            rows.push(Row::progress(label(s,&format!("Fluid_Name_{kind}"))?,f.raw_amount/f.capacity,[0.529,0.808,0.98,1.0]));
+        rows.push(Row::value(label(s, "Fluid_Amount")?, amount));
+        if let Some(kind) = f.fluid_type.as_ref().filter(|_| f.amount != 0.0) {
+            rows.push(Row::progress(
+                label(s, &format!("Fluid_Name_{kind}"))?,
+                f.raw_amount / f.capacity,
+                [0.529, 0.808, 0.98, 1.0],
+            ));
         }
     }
     if let Some(Value::Str(Some(key))) = script.get("tooltip") {
@@ -621,7 +690,7 @@ pub fn do_item_tooltip_with_read_pages(
             &[FormatArg::Str(prefix), FormatArg::Str(item.name.clone())],
         )?
     } else if item.fluid.is_some() {
-        super::super::inventory_ui::fluid_item_name(s,item)?
+        super::super::inventory_ui::fluid_item_name(s, item)?
     } else {
         item.name.clone()
     };

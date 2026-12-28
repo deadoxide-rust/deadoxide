@@ -21,7 +21,7 @@ control API, so this drives the window with Win32 input (`tools/pzdrive.ps1`) an
 
 ```powershell
 cd E:\Games\steamapps\common\ProjectZomboid
-$p = Start-Process jre64\bin\java.exe -PassThru -ArgumentList '--enable-native-access=ALL-UNNAMED','--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED','-Xmx3072m','-XX:+UseZGC','-Djava.library.path=win64/;.','-cp','.;projectzomboid.jar','zombie.gameStates.MainScreenState','-nosteam',"-cachedir=$PWD\zomboid-rs\profile" -RedirectStandardOutput zomboid-rs\profile\stdout.txt -RedirectStandardError zomboid-rs\profile\stderr.txt
+$p = Start-Process jre64\bin\java.exe -PassThru -ArgumentList '--enable-native-access=ALL-UNNAMED','--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED','-Xmx3072m','-XX:+UseZGC','-Djava.library.path=win64/;.','-cp','.;projectzomboid.jar','zombie.gameStates.MainScreenState','-nosteam',"-cachedir=$PWD\project_zomboid_rust\profile" -RedirectStandardOutput project_zomboid_rust\profile\stdout.txt -RedirectStandardError project_zomboid_rust\profile\stderr.txt
 $env:PZ_PID = $p.Id
 ```
 
@@ -30,20 +30,22 @@ Main menu is reached when `stdout.txt` shows `binkId`/`namedColorToTable ... Pro
 ## Drive and capture
 
 ```powershell
-powershell -File zomboid-rs\tools\pzdrive.ps1 rect                         # client area size/origin
-powershell -File zomboid-rs\tools\pzdrive.ps1 click 277 553                # "Continue" in the 1920x1050 menu (measured)
-powershell -File zomboid-rs\tools\pzdrive.ps1 click 960 500                # "click to start" screen
-powershell -File zomboid-rs\tools\pzdrive.ps1 click 1527 839               # close the survival-guide dialog
-powershell -File zomboid-rs\tools\pzdrive.ps1 shot zomboid-rs\screenshots\game_x.png
+powershell -File project_zomboid_rust\tools\pzdrive.ps1 rect                         # client area size/origin
+powershell -File project_zomboid_rust\tools\pzdrive.ps1 click 277 553                # "Continue" in the 1920x1050 menu (measured)
+powershell -File project_zomboid_rust\tools\pzdrive.ps1 click 960 500                # "click to start" screen
+powershell -File project_zomboid_rust\tools\pzdrive.ps1 click 1527 839               # close the survival-guide dialog
+powershell -File project_zomboid_rust\tools\pzdrive.ps1 shot project_zomboid_rust\screenshots\game_x.png
 ```
 
 Measured click points at 1920x1050: Continue (277,553), start (960,500), guide Close (1527,839), info-panel X (308,108), inventory X (328,8), loot X (968,8).
-Actions available: `rect key <hex-vk> click <x> <y> wheel <x> <y> shot <path>`. Set `$env:PZ_PID` first.
+Actions available: `rect key <hex-vk> hold <hex-vk> <ms> click <x> <y> wheel <x> <y> shot <path> walkshots <hex-vk|none> <dir>`
+(`walkshots`: 40 client-area shots back to back while the key is held, ~40-60 ms apart; used for the camera shimmer
+measurement). Set `$env:PZ_PID` first. Back up the save before Continue: the game rewrites it while it runs.
 
 ## Read facts without pixels
 
 ```sh
-node --experimental-sqlite zomboid-rs/tools/readplayer.mjs "<profile>/Saves/<mode>/<save>/players.db"   # player x,y,z (copy the db first; read-only)
+node --experimental-sqlite project_zomboid_rust/tools/readplayer.mjs "<profile>/Saves/<mode>/<save>/players.db"   # player x,y,z (copy the db first; read-only)
 tail profile/stdout.txt                                                                                  # the real Lua/Java log (golden for tests/golden/lua_real)
 ```
 
@@ -52,7 +54,7 @@ tail profile/stdout.txt                                                         
 ```sh
 zomboid-client .. 32_45 --shot screenshots/port.png -216704 639720 1.0 1920 1050 --player 8303.5 11689.5 --level 2
 zomboid-ctl imgdiff .. screenshots/game.png screenshots/port.png 650 300 1280 600     # luma diff + best shift in a region
-node zomboid-rs/tools/region_luma.mjs screenshots/game.png screenshots/port.png         # mean luma per named region
+node project_zomboid_rust/tools/region_luma.mjs screenshots/game.png screenshots/port.png         # mean luma per named region
 ```
 
 Camera model (one sample, zoom 1, z=0): the real camera centre is 56 px above the player's feet; the player's tile-centre iso is

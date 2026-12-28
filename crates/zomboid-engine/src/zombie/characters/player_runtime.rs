@@ -26,6 +26,17 @@ use crate::zombie::scripting::objects::{
     moodle_type::MoodleType, resource_location::ResourceLocation,
 };
 
+/// Experience the simulated player gained outside the session: what XP.AddXP tells its Lua events.
+#[derive(Clone, Debug, PartialEq)]
+pub struct XpNews {
+    /// 1 for the first
+    pub number: u32,
+    pub perk: &'static str,
+    pub amount: f32,
+    /// the level before and after
+    pub levels: (i32, i32),
+}
+
 /// Only the identity created by InventoryItemFactory.CreateItem("Base.BareHands"), not a live HandWeapon.
 /// Combat and inventory operations on this weapon require the unported HandWeapon implementation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +176,10 @@ pub struct FootInjuryInputs {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MovementStage { FootInjuries, Separate }
+pub(crate) enum MovementStage {
+    FootInjuries,
+    Separate,
+}
 
 /// External queries of calculateBaseSpeed/calculateWalkSpeed. Callers must supply the actual resolved values;
 /// Default describes an uninjured, unencumbered player on an ordinary indoor square with no equipment penalty.
@@ -187,8 +201,8 @@ pub struct MovementRateInputs {
     pub wet_ground: f32,
     pub sand: bool,
     /// Actual IsoGameCharacter.isInTrees()/isInTreesNoBush() terrain facts.
-    pub in_trees:bool,
-    pub in_trees_no_bush:bool,
+    pub in_trees: bool,
+    pub in_trees_no_bush: bool,
     pub tree_slow_factor: Option<f32>,
     /// Actual collapsed fence on current square, not a generic blocked tile.
     pub sprint_obstacle: bool,
@@ -196,8 +210,8 @@ pub struct MovementRateInputs {
     pub foot_injury: Option<FootInjuryInputs>,
     /// Resident floor facts for IsoGameCharacter.updateFalling.
     pub fall_floor: Option<super::player_gravity::FallFloorInputs>,
-    pub rope_here:bool,
-    pub rope_zombie_penalty:f32,
+    pub rope_here: bool,
+    pub rope_zombie_penalty: f32,
     pub tutorial: bool,
     pub equipped_no_sprint: bool,
     pub near_wall_crouching: bool,
@@ -219,15 +233,15 @@ impl Default for MovementRateInputs {
             natural_floor: false,
             wet_ground: 0.0,
             sand: false,
-            in_trees:false,
-            in_trees_no_bush:false,
+            in_trees: false,
+            in_trees_no_bush: false,
             tree_slow_factor: None,
             sprint_obstacle: false,
             foot_injury_update_required: false,
             foot_injury: None,
-            fall_floor:None,
-            rope_here:false,
-            rope_zombie_penalty:0.0,
+            fall_floor: None,
+            rope_here: false,
+            rope_zombie_penalty: 0.0,
             tutorial: false,
             equipped_no_sprint: false,
             near_wall_crouching: false,
@@ -277,7 +291,7 @@ impl MovementRateInputs {
 }
 
 /// zombie.characters.BodyDamage.BodyPart.HasInjury:520-531.
-fn has_injury(p: &BodyPart) -> bool {
+pub(super) fn has_injury(p: &BodyPart) -> bool {
     p.bitten
         || p.scratched
         || p.deep_wounded
@@ -389,6 +403,19 @@ pub struct LocalPlayer {
     pub body_damage: BodyDamage,
     pub moodles: Moodles,
     pub nutrition: Nutrition,
+    /// `characterActions.getFirst().caloriesModifier`, of the session's timed action; None without one
+    pub action_calories_modifier: Option<f32>,
+    pub effects: super::live_body::MedicineEffects,
+    pub sleep: super::live_body::SleepState,
+    /// the clothes and what the hands hold, as the owner of the inventory tells them
+    pub worn: super::clothing_wetness::Worn,
+    /// how many tissues the player has sneezed into: the owner of the inventory uses them up
+    pub tissues_used: u32,
+    /// the last experience `award_combat_xp` gave, oldest first: the session's Lua hears of it
+    pub xp_news: Vec<XpNews>,
+    /// What the session's player holds, and what this one did with it (`held_items`)
+    pub hands: super::held_items::HeldHands,
+    pub combat_news: Vec<super::held_items::CombatNews>,
     pub fitness: Fitness,
     pub traits: CharacterTraits,
     pub xp: Xp,
@@ -433,9 +460,9 @@ pub struct LocalPlayer {
     pub slow_factor: f32,
     pub closest_zombie: f32,
     pub walk_speed: f32,
-    pub in_trees_no_bush:bool,
-    pub walk_speed_trees:Option<f32>,
-    pub tree_trip_pending:bool,
+    pub in_trees_no_bush: bool,
+    pub walk_speed_trees: Option<f32>,
+    pub tree_trip_pending: bool,
     pub run_speed: f32,
     pub walk_injury: f32,
     pub foot_injury_timer: f32,
@@ -527,6 +554,14 @@ impl LocalPlayer {
             body_damage,
             moodles,
             nutrition,
+            action_calories_modifier: None,
+            effects: Default::default(),
+            sleep: Default::default(),
+            worn: Default::default(),
+            tissues_used: 0,
+            xp_news: Vec::new(),
+            hands: [None, None],
+            combat_news: Vec::new(),
             fitness,
             xp,
             traits: CharacterTraits::default(),
@@ -569,9 +604,9 @@ impl LocalPlayer {
             slow_factor: 0.0,
             closest_zombie: 1000000.0,
             walk_speed: 0.0,
-            in_trees_no_bush:false,
-            walk_speed_trees:None,
-            tree_trip_pending:false,
+            in_trees_no_bush: false,
+            walk_speed_trees: None,
+            tree_trip_pending: false,
             run_speed: 0.0,
             walk_injury: 0.0,
             foot_injury_timer: 0.0,
@@ -610,9 +645,9 @@ impl LocalPlayer {
             animating_backwards: false,
             fall_time: 0.0,
             falling: false,
-            last_fall_speed:0.0,
-            fall_min_z:0,
-            is_on_ground:true,
+            last_fall_speed: 0.0,
+            fall_min_z: 0,
+            is_on_ground: true,
             grappling: false,
             moodle_cant_sprint: false,
             animation_updating_this_frame: true,
@@ -673,39 +708,69 @@ impl LocalPlayer {
     /// Local XP.AddXP, boosted single-player path. Presentation and Lua
     /// notifications are separate from the native saved perk mutation.
     /// Source: IsoGameCharacter.XP.AddXP and Nutrition.canAddFitnessXp.
-    pub fn award_combat_xp(&mut self, name: &str, mut amount: f32,
-        sandbox: &crate::zombie::sandbox_options::SandboxOptions) -> Result<(), String> {
-        use crate::zombie::sandbox_options::Value;
+    pub fn award_combat_xp(
+        &mut self,
+        name: &str,
+        mut amount: f32,
+        sandbox: &crate::zombie::sandbox_options::SandboxOptions,
+    ) -> Result<(), String> {
         use super::stats::CharacterStat;
-        if self.asleep { return Ok(()); }
-        let perk = super::skills::perk_factory::INIT.iter().find(|p| p.perk == name)
+        use crate::zombie::sandbox_options::Value;
+        if self.asleep {
+            return Ok(());
+        }
+        let perk = super::skills::perk_factory::INIT
+            .iter()
+            .find(|p| p.perk == name)
             .ok_or_else(|| format!("unknown combat XP perk {name}"))?;
-        if !amount.is_finite() || amount < 0.0 { return Err("invalid combat XP award".into()); }
+        if !amount.is_finite() || amount < 0.0 {
+            return Err("invalid combat XP award".into());
+        }
         let level = self.perk_level(name);
         if name == "Fitness" {
-            let severe = ["Emaciated", "Obese", "Very Underweight"].iter().any(|t| self.has_trait(t));
+            let severe = ["Emaciated", "Obese", "Very Underweight"]
+                .iter()
+                .any(|t| self.has_trait(t));
             if (level >= 9 && (severe || self.has_trait("Overweight"))) || (level >= 6 && severe) {
                 return Ok(());
             }
         }
         if name == "Strength" {
             let protein = self.nutrition.proteins;
-            if protein > 50.0 && protein < 300.0 { amount *= 1.5; }
-            if protein < -300.0 { amount *= 0.7; }
+            if protein > 50.0 && protein < 300.0 {
+                amount *= 1.5;
+            }
+            if protein < -300.0 {
+                amount *= 0.7;
+            }
         }
         let thresholds = perk.xp.map(|v| (v as f32 * 1.5) as i32);
-        let threshold = |n: i32| thresholds.iter().take(n.clamp(0,10) as usize).sum::<i32>() as f32;
+        let threshold =
+            |n: i32| thresholds.iter().take(n.clamp(0, 10) as usize).sum::<i32>() as f32;
         let old = self.xp.xp_map.get(name).copied().unwrap_or(0.0);
-        if !(0..=10).contains(&level) || !old.is_finite() || old < threshold(level)
-            || old > threshold(10) || (level < 10 && old >= threshold(level+1))
-            || self.xp.perk_list.iter().filter(|(n,_)| n == name).count() > 1 {
+        if !(0..=10).contains(&level)
+            || !old.is_finite()
+            || old < threshold(level)
+            || old > threshold(10)
+            || (level < 10 && old >= threshold(level + 1))
+            || self.xp.perk_list.iter().filter(|(n, _)| n == name).count() > 1
+        {
             return Err(format!("inconsistent native {name} XP or level"));
         }
-        if old >= threshold(10) { return Ok(()); }
+        if old >= threshold(10) {
+            return Ok(());
+        }
         let physical = matches!(name, "Fitness" | "Strength");
         let no_reduction = physical || name == "Sprinting";
-        let boost = self.base.descriptor.as_ref().ok_or("missing XP descriptor")?
-            .xp_boosts.iter().find(|(n,_)| n == name).map_or(0, |(_,v)| *v);
+        let boost = self
+            .base
+            .descriptor
+            .as_ref()
+            .ok_or("missing XP descriptor")?
+            .xp_boosts
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(0, |(_, v)| *v);
         let mut modifier = match boost {
             0 if !no_reduction => 0.25,
             1 if name == "Sprinting" => 1.25,
@@ -713,14 +778,27 @@ impl LocalPlayer {
             3.. if !physical => 1.66,
             _ => 1.0,
         };
-        if !physical && self.has_trait("FastLearner") { modifier *= 1.3; }
-        if !no_reduction && self.has_trait("SlowLearner") { modifier *= 0.7; }
-        if matches!(name, "Axe" | "Blunt" | "SmallBlunt" | "LongBlade" | "SmallBlade" | "Spear" | "Aiming")
-            && self.has_trait("Pacifist") { modifier *= 0.75; }
-        if perk.parent == "Crafting" && self.has_trait("Crafty") { modifier *= 1.3; }
+        if !physical && self.has_trait("FastLearner") {
+            modifier *= 1.3;
+        }
+        if !no_reduction && self.has_trait("SlowLearner") {
+            modifier *= 0.7;
+        }
+        if matches!(
+            name,
+            "Axe" | "Blunt" | "SmallBlunt" | "LongBlade" | "SmallBlade" | "Spear" | "Aiming"
+        ) && self.has_trait("Pacifist")
+        {
+            modifier *= 0.75;
+        }
+        if perk.parent == "Crafting" && self.has_trait("Crafty") {
+            modifier *= 1.3;
+        }
         amount *= modifier;
         if let Some(book) = self.xp.xp_map_multiplier.get(name) {
-            if book.multiplier > 1.0 { amount *= book.multiplier; }
+            if book.multiplier > 1.0 {
+                amount *= book.multiplier;
+            }
         }
         let option = match sandbox.get("MultiplierConfig.GlobalToggle") {
             Some(Value::Boolean(true)) => "MultiplierConfig.Global".to_string(),
@@ -731,22 +809,49 @@ impl LocalPlayer {
             return Err(format!("missing original XP multiplier {option}"));
         };
         amount *= *multiplier as f32;
-        if !amount.is_finite() || amount < 0.0 { return Err("invalid boosted XP award".into()); }
+        if !amount.is_finite() || amount < 0.0 {
+            return Err("invalid boosted XP award".into());
+        }
         let next = (old + amount).min(threshold(10));
         self.xp.xp_map.insert(name.into(), next);
-        if self.xp.xp_map_multiplier.get(name).is_some_and(|book|
-            old < threshold(book.max_level) && next >= threshold(book.max_level)) {
+        if self.xp.xp_map_multiplier.get(name).is_some_and(|book| {
+            old < threshold(book.max_level) && next >= threshold(book.max_level)
+        }) {
             self.xp.xp_map_multiplier.remove(name);
         }
         let mut next_level = level;
-        while next_level < 10 && old < threshold(next_level+1) && next >= threshold(next_level+1) {
+        while next_level < 10
+            && old < threshold(next_level + 1)
+            && next >= threshold(next_level + 1)
+        {
             next_level += 1;
         }
         if next_level != level {
-            if let Some((_,v)) = self.xp.perk_list.iter_mut().find(|(n,_)| n == name) { *v = next_level; }
-            else { self.xp.perk_list.push((name.into(),next_level)); }
+            if let Some((_, v)) = self.xp.perk_list.iter_mut().find(|(n, _)| n == name) {
+                *v = next_level;
+            } else {
+                self.xp.perk_list.push((name.into(), next_level));
+            }
         }
-        if name == "Fitness" { self.stats.set(CharacterStat::Fitness, next_level as f32 / 5.0 - 1.0); }
+        if name == "Fitness" {
+            self.stats
+                .set(CharacterStat::Fitness, next_level as f32 / 5.0 - 1.0);
+        }
+        // the events AddXP and LevelPerk run in the session, some frames later at most
+        if self.xp_news.len() == 64 {
+            self.xp_news.remove(0);
+        }
+        let max = threshold(10);
+        self.xp_news.push(XpNews {
+            number: self.xp_news.last().map_or(0, |n| n.number) + 1,
+            perk: perk.perk,
+            amount: if old + amount > max {
+                max - old
+            } else {
+                amount
+            },
+            levels: (level, next_level),
+        });
         Ok(())
     }
 
@@ -757,17 +862,62 @@ impl LocalPlayer {
     /// saved-character decoding separate. This does not dispatch LevelPerk
     /// Lua events or implement arbitrary profession/trait creation.
     pub fn initialize_neutral_perks(&mut self) -> Result<(), String> {
-        let desc=self.base.descriptor.as_mut().ok_or("missing fresh descriptor")?;
-        if !desc.xp_boosts.is_empty() || !self.xp.perk_list.is_empty() || !self.xp.xp_map.is_empty() || !desc.profession.is_empty() {
-            return Err("neutral perk initialization requires an uninitialized neutral character".into());
+        let desc = self
+            .base
+            .descriptor
+            .as_mut()
+            .ok_or("missing fresh descriptor")?;
+        if !desc.xp_boosts.is_empty()
+            || !self.xp.perk_list.is_empty()
+            || !self.xp.xp_map.is_empty()
+            || !["", super::survivor_desc::UNEMPLOYED].contains(&desc.profession.as_str())
+        {
+            return Err(
+                "neutral perk initialization requires an uninitialized neutral character".into(),
+            );
         }
-        for name in ["Fitness", "Strength"] {
-            let perk=super::skills::perk_factory::INIT.iter().find(|p|p.perk==name).ok_or("missing original physical perk")?;
-            let xp=perk.xp.iter().take(5).map(|v|(*v as f32*1.5) as i32).sum::<i32>();
-            self.xp.perk_list.push((name.into(),5));
-            self.xp.xp_map.insert(name.into(),xp as f32);
-            desc.xp_boosts.push((name.into(),3));
+        self.initialize_starting_perks(&[])
+    }
+
+    /// zombie.characters.IsoGameCharacter.applyTraits: initial levels, XP and descriptor boosts.
+    /// LevelPerk events and nutrition are not dispatched here.
+    pub fn initialize_starting_perks(&mut self, traits: &[(String, i32)]) -> Result<(), String> {
+        let desc = self
+            .base
+            .descriptor
+            .as_mut()
+            .ok_or("missing fresh descriptor")?;
+        if !self.xp.perk_list.is_empty() || !self.xp.xp_map.is_empty() {
+            return Err("already initialized perks".into());
         }
+        let mut levels = vec![("Fitness".to_string(), 5i32), ("Strength".to_string(), 5)];
+        for (name, value) in traits.iter().chain(&desc.xp_boosts) {
+            if let Some((_, level)) = levels.iter_mut().find(|(key, _)| key == name) {
+                *level += value;
+            } else {
+                levels.push((name.clone(), *value));
+            }
+        }
+        let mut boosts = Vec::new();
+        for (name, level) in levels {
+            let level = level.clamp(0, 10);
+            let perk = super::skills::perk_factory::INIT
+                .iter()
+                .find(|p| p.perk == name)
+                .ok_or_else(|| format!("unknown starting perk {name}"))?;
+            let xp = perk
+                .xp
+                .iter()
+                .take(level as usize)
+                .map(|v| (*v as f32 * 1.5) as i32)
+                .sum::<i32>();
+            if level > 0 {
+                self.xp.perk_list.push((name.clone(), level));
+            }
+            self.xp.xp_map.insert(name.clone(), xp as f32);
+            boosts.push((name, level.min(3)));
+        }
+        desc.xp_boosts = boosts;
         self.update_carry_strength();
         Ok(())
     }
@@ -776,9 +926,10 @@ impl LocalPlayer {
         self.base.health <= 0.0 || self.body_damage.overall_body_health <= 0.0
     }
 
-    pub fn is_falling(&self)->bool {
-        (self.falling || self.last_fall_speed>super::player_landing::iso_impact_speed_from_height(0.35))
-            && self.base.moving.z>self.fall_min_z as f32
+    pub fn is_falling(&self) -> bool {
+        (self.falling
+            || self.last_fall_speed > super::player_landing::iso_impact_speed_from_height(0.35))
+            && self.base.moving.z > self.fall_min_z as f32
     }
 
     pub fn is_running(&self) -> bool {
@@ -848,9 +999,9 @@ impl LocalPlayer {
         &mut self,
         anim: &mut AnimationPlayer,
     ) -> Result<Vector2, String> {
-        if self.has_path || self.grappling || self.in_vehicle || self.is_dead() {
+        if self.has_path || self.in_vehicle || self.is_dead() {
             return Err(not_ported(
-                "IsoGameCharacter.doDeferredMovement path/grapple/vehicle/dead branch",
+                "IsoGameCharacter.doDeferredMovement path/vehicle/dead branch",
             ));
         }
         Ok(self.consume_deferred_movement(anim))
@@ -886,17 +1037,38 @@ impl LocalPlayer {
         let lvl = |t| self.moodles.get_moodle_level(t);
         let mut reducers = 0;
         for t in [MoodleType::Hungry, MoodleType::Thirst] {
-            reducers += match lvl(t) { 2 => 1, 3 | 4 => 2, _ => 0 };
+            reducers += match lvl(t) {
+                2 => 1,
+                3 | 4 => 2,
+                _ => 0,
+            };
         }
         for t in [MoodleType::Sick, MoodleType::Injured] {
-            reducers += match lvl(t) { 2 => 1, 3 => 2, 4 => 3, _ => 0 };
+            reducers += match lvl(t) {
+                2 => 1,
+                3 => 2,
+                4 => 3,
+                _ => 0,
+            };
         }
-        if matches!(lvl(MoodleType::Bleeding), 2..=4) { reducers += 1; }
+        if matches!(lvl(MoodleType::Bleeding), 2..=4) {
+            reducers += 1;
+        }
         let weight_mod = match self.perk_level("Strength") {
-            1 => 0.9f32, 2 => 1.07, 3 => 1.24, 4 => 1.41, 5 => 1.58,
-            6 => 1.75, 7 => 1.92, 8 => 2.09, 9 => 2.26, 10 => 2.5, _ => 0.8,
+            1 => 0.9f32,
+            2 => 1.07,
+            3 => 1.24,
+            4 => 1.41,
+            5 => 1.58,
+            6 => 1.75,
+            7 => 1.92,
+            8 => 2.09,
+            9 => 2.26,
+            10 => 2.5,
+            _ => 0.8,
         };
-        self.max_weight = (((8.0f32 * weight_mod) as i32 - reducers).max(0) as f32 * self.max_weight_delta) as i32;
+        self.max_weight = (((8.0f32 * weight_mod) as i32 - reducers).max(0) as f32
+            * self.max_weight_delta) as i32;
     }
 
     /// zombie.characters.IsoGameCharacter.calculateBaseSpeed and calculateWalkSpeed:9536-9590,9797-9854; calculateIdleSpeed:9531.
@@ -979,7 +1151,7 @@ impl LocalPlayer {
             self.strafe_speed = strafe.max(0.48) * 0.8;
             self.strafe_speed_set = true;
         }
-        if let Some(factor) = r.tree_slow_factor.filter(|_|r.in_trees_no_bush) {
+        if let Some(factor) = r.tree_slow_factor.filter(|_| r.in_trees_no_bush) {
             walk *= factor;
             run *= factor;
         }
@@ -992,29 +1164,47 @@ impl LocalPlayer {
     /// IsoPlayer.updateFootInjuries, local single-player branch. Movement
     /// flags must be those at updateMovementRates (walking from last tick,
     /// running/sprinting just sampled), not the post-movement flags.
-    pub fn update_foot_injuries<R: JavaRandom>(&mut self, facts: FootInjuryInputs,
-        thirty_fps_multiplier: f32, severity: i32, rand: &mut RandAbstract<R>) -> Result<(), String> {
-        if facts.terrain_modifier > 2 || facts.lock_fps <= 0 || !thirty_fps_multiplier.is_finite()
-            || thirty_fps_multiplier < 0.0 || !self.foot_injury_timer.is_finite() {
+    pub fn update_foot_injuries<R: JavaRandom>(
+        &mut self,
+        facts: FootInjuryInputs,
+        thirty_fps_multiplier: f32,
+        severity: i32,
+        rand: &mut RandAbstract<R>,
+    ) -> Result<(), String> {
+        if facts.terrain_modifier > 2
+            || facts.lock_fps <= 0
+            || !thirty_fps_multiplier.is_finite()
+            || thirty_fps_multiplier < 0.0
+            || !self.foot_injury_timer.is_finite()
+        {
             return Err("invalid original foot injury inputs".into());
         }
-        if self.in_vehicle { return Err(not_ported("foot injuries in vehicle")); }
-        if !facts.barefoot || self.current_square.is_none() { return Ok(()); }
+        if self.in_vehicle {
+            return Err(not_ported("foot injuries in vehicle"));
+        }
+        if !facts.barefoot || self.current_square.is_none() {
+            return Ok(());
+        }
         let fast = self.has_trait("FastHealer");
         let slow = self.has_trait("SlowHealer");
         if facts.broken_glass {
-            self.body_damage.generate_foot_glass_injury(rand, fast, slow, severity)?;
+            self.body_damage
+                .generate_foot_glass_injury(rand, fast, slow, severity)?;
         }
         // possiblyPlayVoiceSound has no Rand draw in the dummy vocal emitter.
         let modifier = i32::from(facts.terrain_modifier);
-        if modifier == 0 { return Ok(()); }
+        if modifier == 0 {
+            return Ok(());
+        }
         let m = thirty_fps_multiplier * 2.0;
         if self.walking && !self.is_running() && !self.is_sprinting() {
             self.foot_injury_timer += modifier as f32 * m;
         } else if self.is_running() && !self.is_sprinting() {
             self.foot_injury_timer += modifier as f32 + 2.0 * m;
         } else if !self.is_sprinting() {
-            if self.foot_injury_timer > 0.0 { self.foot_injury_timer -= m / 3.0; }
+            if self.foot_injury_timer > 0.0 {
+                self.foot_injury_timer -= m / 3.0;
+            }
             return Ok(());
         } else {
             self.foot_injury_timer += modifier as f32 + 5.0 * m;
@@ -1023,18 +1213,25 @@ impl LocalPlayer {
         let chance = (chance as f32 * (facts.lock_fps as f32 / 30.0)) as i32;
         if rand.next(chance) <= 0 {
             self.foot_injury_timer = 0.0;
-            self.body_damage.generate_foot_terrain_injury(rand, fast, slow, severity)?;
+            self.body_damage
+                .generate_foot_terrain_injury(rand, fast, slow, severity)?;
         }
         Ok(())
     }
 
     /// Completion injury of ISPickupBrokenGlass: actual worn hands item
     /// presence (even broken gloves) is the original eligibility predicate.
-    pub fn apply_floor_glass_pickup_injury<R: JavaRandom,L: JavaRandom>(&mut self,
-        gloves:bool,severity:i32,rand:&mut RandAbstract<R>,lua_rand:&mut RandAbstract<L>)->Result<Option<usize>,String>{
-        let fast=self.has_trait("FastHealer");
-        let slow=self.has_trait("SlowHealer");
-        self.body_damage.apply_floor_glass_pickup_injury(gloves,fast,slow,severity,rand,lua_rand)
+    pub fn apply_floor_glass_pickup_injury<R: JavaRandom, L: JavaRandom>(
+        &mut self,
+        gloves: bool,
+        severity: i32,
+        rand: &mut RandAbstract<R>,
+        lua_rand: &mut RandAbstract<L>,
+    ) -> Result<Option<usize>, String> {
+        let fast = self.has_trait("FastHealer");
+        let slow = self.has_trait("SlowHealer");
+        self.body_damage
+            .apply_floor_glass_pickup_injury(gloves, fast, slow, severity, rand, lua_rand)
     }
 
     /// zombie.characters.IsoPlayer.UpdateInputState:3978-4051, unarmed local no-combat branch, followed by updateInternal2:2356-2415.
@@ -1044,18 +1241,27 @@ impl LocalPlayer {
         r: &MovementRateInputs,
         multiplier: f32,
     ) -> Result<(), String> {
-        self.update_input_state_with_foot_stage(i,r,multiplier, |_| {
-            if r.foot_injury.is_some_and(|f|f.barefoot && (f.broken_glass || f.terrain_modifier!=0)) {
-                Err(not_ported("IsoPlayer.updateFootInjuries requires explicit RNG"))
-            } else { Ok(()) }
+        self.update_input_state_with_foot_stage(i, r, multiplier, |_| {
+            if r.foot_injury
+                .is_some_and(|f| f.barefoot && (f.broken_glass || f.terrain_modifier != 0))
+            {
+                Err(not_ported(
+                    "IsoPlayer.updateFootInjuries requires explicit RNG",
+                ))
+            } else {
+                Ok(())
+            }
         })
     }
 
     fn update_input_state_with_foot_stage(
-        &mut self, i: LocalPlayerInput, r: &MovementRateInputs, multiplier: f32,
+        &mut self,
+        i: LocalPlayerInput,
+        r: &MovementRateInputs,
+        multiplier: f32,
         foot_stage: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<(), String> {
-        if i.attack_pressed || i.interact_pressed || self.block_movement || self.grappling {
+        if i.attack_pressed || i.interact_pressed || self.block_movement {
             return Err(not_ported(
                 "IsoPlayer.UpdateInputState combat/grapple/blocked branch",
             ));
@@ -1099,7 +1305,7 @@ impl LocalPlayer {
     /// zombie.characters.IsoPlayer.UpdateInputState:3978-4051 itself, without its caller's movement-rate/charge processing.
     /// run_button and previous_run_button are already sampled CharacterInputComponent button getters.
     pub fn sample_input_state(&mut self, i: LocalPlayerInput) -> Result<SampledInputState, String> {
-        if i.attack_pressed || i.interact_pressed || self.grappling {
+        if i.attack_pressed || i.interact_pressed {
             return Err(not_ported(
                 "IsoPlayer.UpdateInputState combat/grapple branch",
             ));
@@ -1164,12 +1370,7 @@ impl LocalPlayer {
 
     /// zombie.characters.IsoPlayer.updateMovementFromInput:2785-2857 (no path/MP debug/tutorial control theft/grapple/fall).
     pub fn movement_from_input(&mut self, i: LocalPlayerInput) -> Result<MoveVars, String> {
-        if self.block_movement
-            || self.grappling
-            || self.has_path
-            || self.auto_walk
-            || self.animating_backwards
-        {
+        if self.block_movement || self.has_path || self.auto_walk {
             return Err(not_ported(
                 "IsoPlayer.updateMovementFromInput restricted branch",
             ));
@@ -1183,7 +1384,9 @@ impl LocalPlayer {
         };
         // Original updateMovementFromInput initializes zero MoveVars and
         // skips movement input when fallTime exceeds two seconds.
-        if self.fall_time > 2.0 {return Ok(v);}
+        if self.fall_time > 2.0 {
+            return Ok(v);
+        }
         let m = i.move_vector;
         self.auto_walk_direction = m;
         let a = i.aim_vector;
@@ -1256,7 +1459,14 @@ impl LocalPlayer {
         thirty_fps_multiplier: f32,
         real_seconds: f32,
     ) -> Result<MoveVars, String> {
-        self.update_movement_input_with_endurance(input, rates, multiplier, thirty_fps_multiplier, real_seconds, |_| Ok(()))
+        self.update_movement_input_with_endurance(
+            input,
+            rates,
+            multiplier,
+            thirty_fps_multiplier,
+            real_seconds,
+            |_| Ok(()),
+        )
     }
 
     /// zombie.characters.IsoPlayer.updateInternal2:2473 calls updateEndurance after input,
@@ -1271,14 +1481,31 @@ impl LocalPlayer {
         real_seconds: f32,
         endurance: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<MoveVars, String> {
-        self.update_movement_input_with_hooks(input,rates,multiplier,thirty_fps_multiplier,real_seconds,false,
+        self.update_movement_input_with_hooks(
+            input,
+            rates,
+            multiplier,
+            thirty_fps_multiplier,
+            real_seconds,
+            false,
             |_, stage| {
-                if stage==MovementStage::FootInjuries && rates.foot_injury.is_some_and(|f|f.barefoot && (f.broken_glass || f.terrain_modifier!=0)) {
-                    Err(not_ported("IsoPlayer.updateFootInjuries requires explicit RNG"))
-                } else { Ok(()) }
-            },endurance)
+                if stage == MovementStage::FootInjuries
+                    && rates
+                        .foot_injury
+                        .is_some_and(|f| f.barefoot && (f.broken_glass || f.terrain_modifier != 0))
+                {
+                    Err(not_ported(
+                        "IsoPlayer.updateFootInjuries requires explicit RNG",
+                    ))
+                } else {
+                    Ok(())
+                }
+            },
+            endurance,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)] // the Java signature plus the state passed explicitly instead of singletons
     pub(crate) fn update_movement_input_with_hooks(
         &mut self,
         input: LocalPlayerInput,
@@ -1286,22 +1513,20 @@ impl LocalPlayer {
         multiplier: f32,
         thirty_fps_multiplier: f32,
         real_seconds: f32,
-        allow_blocked:bool,
+        allow_blocked: bool,
         mut movement_stage: impl FnMut(&mut Self, MovementStage) -> Result<(), String>,
         endurance: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<MoveVars, String> {
-        self.tree_trip_pending=false;
-        self.in_trees_no_bush=rates.in_trees_no_bush;
+        self.tree_trip_pending = false;
+        self.in_trees_no_bush = rates.in_trees_no_bush;
         if self.is_dead()
             || self.asleep
             || self.ignore_movement
-            || (self.block_movement&&!allow_blocked)
+            || (self.block_movement && !allow_blocked)
             || self.has_path
             || self.in_vehicle
             || self.timed_action_active
             || self.auto_walk
-            || self.animating_backwards
-            || self.grappling
             || input.attack_pressed
             || input.interact_pressed
         {
@@ -1339,11 +1564,13 @@ impl LocalPlayer {
         // rates. Its subsequent zero MoveVars still run endurance and the
         // movement/timer tail (BumpedState is not IgnoreMovement).
         if self.block_movement {
-            self.running=false;
-            self.sprinting=false;
-            self.use_charge_time=self.charge_time;
+            self.running = false;
+            self.sprinting = false;
+            self.use_charge_time = self.charge_time;
         } else {
-            self.update_input_state_with_foot_stage(input,rates,multiplier,|p|movement_stage(p,MovementStage::FootInjuries))?;
+            self.update_input_state_with_foot_stage(input, rates, multiplier, |p| {
+                movement_stage(p, MovementStage::FootInjuries)
+            })?;
         }
         if self.player_move_dir.get_length_squared() == 0.0 {
             self.force_run = false;
@@ -1352,9 +1579,16 @@ impl LocalPlayer {
         self.movement_last_frame = self.player_move_dir;
         self.just_moved = false;
         let mut v = if self.block_movement {
-            MoveVars{move_x:0.0,move_y:0.0,strafe_x:0.0,strafe_y:0.0,
-                new_facing:self.base.forward_iso_direction()}
-        }else{self.movement_from_input(input)?};
+            MoveVars {
+                move_x: 0.0,
+                move_y: 0.0,
+                strafe_x: 0.0,
+                strafe_y: 0.0,
+                new_facing: self.base.forward_iso_direction(),
+            }
+        } else {
+            self.movement_from_input(input)?
+        };
         self.update_moving_timers(multiplier);
         if delta > 1.0 {
             let level = self.perk_level("Sprinting");
@@ -1456,19 +1690,34 @@ impl LocalPlayer {
         self.base.moving.weight = 0.3;
         // IsoPlayer.updateInternal2: separate() runs here, before
         // isPlayerMoving, inTrees/sprint downgrade, and the base stats stage.
-        movement_stage(self,MovementStage::Separate)?;
+        movement_stage(self, MovementStage::Separate)?;
         self.player_moving = self.just_moved;
         // IsoPlayer.calculateInTreesSpeed: profession and current running
         // state, before the sprint downgrade. The original variable persists
         // after leaving a tree square.
         if rates.in_trees {
-            let profession=self.base.descriptor.as_ref()
-                .and_then(|d|ResourceLocation::of(&d.profession).ok());
-            let is_profession=|name:&str|profession.as_ref().is_some_and(|p|p.namespace=="base"&&p.path==name);
-            let mut speed=if is_profession("parkranger"){1.3}else{1.0};
-            if is_profession("lumberjack"){speed=1.15;}
-            if self.is_running(){speed*=1.1;}
-            self.walk_speed_trees=Some(speed);
+            let profession = self
+                .base
+                .descriptor
+                .as_ref()
+                .and_then(|d| ResourceLocation::of(&d.profession).ok());
+            let is_profession = |name: &str| {
+                profession
+                    .as_ref()
+                    .is_some_and(|p| p.namespace == "base" && p.path == name)
+            };
+            let mut speed = if is_profession("parkranger") {
+                1.3
+            } else {
+                1.0
+            };
+            if is_profession("lumberjack") {
+                speed = 1.15;
+            }
+            if self.is_running() {
+                speed *= 1.1;
+            }
+            self.walk_speed_trees = Some(speed);
         }
         if self.is_sprinting()
             && (rates.sprint_obstacle
@@ -1482,8 +1731,8 @@ impl LocalPlayer {
             self.sprinting = false;
             self.running = true;
             if rates.sprint_obstacle || rates.in_trees_no_bush {
-                self.force_sprint=false;
-                self.tree_trip_pending=true;
+                self.force_sprint = false;
+                self.tree_trip_pending = true;
             }
         }
         self.delta_x = v.strafe_x;
@@ -1505,7 +1754,13 @@ impl IAnimationVariableSource for LocalPlayer {
             "bmoving" => (SlotValue::Bool(self.moving), false),
             "bdead" => (SlotValue::Bool(self.is_dead()), true),
             "bfalling" => (SlotValue::Bool(self.is_falling()), true),
-            "fallspeedseverity" => (SlotValue::String(Some(format!("{:?}",super::player_landing::FallDamage::from_speed(self.last_fall_speed).severity))),true),
+            "fallspeedseverity" => (
+                SlotValue::String(Some(format!(
+                    "{:?}",
+                    super::player_landing::FallDamage::from_speed(self.last_fall_speed).severity
+                ))),
+                true,
+            ),
             "falltime" => (SlotValue::Float(self.fall_time), true),
             "hastimedactions" => (SlotValue::Bool(self.timed_action_active), true),
             "pressedmovement" => (SlotValue::Bool(self.pressed_movement?), false),
@@ -1523,8 +1778,8 @@ impl IAnimationVariableSource for LocalPlayer {
             "nearwallcrouching" => (SlotValue::Bool(self.near_wall_crouching), false),
             "blockmovement" => (SlotValue::Bool(self.block_movement), false),
             "walkspeed" => (SlotValue::Float(self.walk_speed), false),
-            "intrees" => (SlotValue::Bool(self.in_trees_no_bush),true),
-            "walkspeedtrees" => (SlotValue::Float(self.walk_speed_trees?),false),
+            "intrees" => (SlotValue::Bool(self.in_trees_no_bush), true),
+            "walkspeedtrees" => (SlotValue::Float(self.walk_speed_trees?), false),
             "runspeed" => (SlotValue::Float(self.run_speed), true),
             "walkinjury" => (SlotValue::Float(self.walk_injury), true),
             "idlespeed" => (SlotValue::Float(self.idle_speed), false),
@@ -1572,10 +1827,34 @@ mod tests {
 
     #[test]
     fn crouch_key_toggles_only_on_press_and_wall_state_follows_sneaking() {
-        let mut p = spawn(&mut RandAbstract::new(Random::new(42)), Some(SurvivorDesc::default()));
-        let rates = MovementRateInputs { near_wall_crouching: true, ..Default::default() };
-        for (down, expected) in [(false,false), (true,true), (true,true), (false,true), (true,false), (true,false), (false,false)] {
-            p.update_movement_input(LocalPlayerInput { crouch_button: down, ..Default::default() }, &rates, 1.6, 1.0, 1.0/30.0).unwrap();
+        let mut p = spawn(
+            &mut RandAbstract::new(Random::new(42)),
+            Some(SurvivorDesc::default()),
+        );
+        let rates = MovementRateInputs {
+            near_wall_crouching: true,
+            ..Default::default()
+        };
+        for (down, expected) in [
+            (false, false),
+            (true, true),
+            (true, true),
+            (false, true),
+            (true, false),
+            (true, false),
+            (false, false),
+        ] {
+            p.update_movement_input(
+                LocalPlayerInput {
+                    crouch_button: down,
+                    ..Default::default()
+                },
+                &rates,
+                1.6,
+                1.0,
+                1.0 / 30.0,
+            )
+            .unwrap();
             assert_eq!(p.sneaking, expected);
             assert_eq!(p.near_wall_crouching, expected);
         }
@@ -1628,25 +1907,34 @@ mod tests {
 
     #[test]
     fn neutral_creation_initializes_physical_perks_and_capacity() {
-        let mut rng=RandAbstract::new(Random::new(42));
-        let mut p=spawn(&mut rng,Some(SurvivorDesc::default()));
-        let draws=rng.id();
-        assert_eq!(p.perk_level("Strength"),0);
+        let mut rng = RandAbstract::new(Random::new(42));
+        let mut p = spawn(&mut rng, Some(SurvivorDesc::default()));
+        let draws = rng.id();
+        assert_eq!(p.perk_level("Strength"), 0);
         p.initialize_neutral_perks().unwrap();
-        for name in ["Fitness","Strength"] {
-            assert_eq!(p.perk_level(name),5);
-            assert_eq!(p.xp.xp_map[name],37500.0);
-            assert!(p.base.descriptor.as_ref().unwrap().xp_boosts.contains(&(name.into(),3)));
+        for name in ["Fitness", "Strength"] {
+            assert_eq!(p.perk_level(name), 5);
+            assert_eq!(p.xp.xp_map[name], 37500.0);
+            assert!(p
+                .base
+                .descriptor
+                .as_ref()
+                .unwrap()
+                .xp_boosts
+                .contains(&(name.into(), 3)));
         }
-        assert_eq!(p.max_weight,12);
-        assert_eq!(rng.id(),draws);
+        assert_eq!(p.max_weight, 12);
+        assert_eq!(rng.id(), draws);
         assert!(p.initialize_neutral_perks().is_err());
-        assert_eq!(p.xp.perk_list.len(),2);
+        assert_eq!(p.xp.perk_list.len(), 2);
     }
 
     #[test]
     fn combat_xp_uses_original_boosts_thresholds_and_nutrition() {
-        let mut p = spawn(&mut RandAbstract::new(Random::new(42)), Some(SurvivorDesc::default()));
+        let mut p = spawn(
+            &mut RandAbstract::new(Random::new(42)),
+            Some(SurvivorDesc::default()),
+        );
         p.initialize_neutral_perks().unwrap();
         let sandbox = crate::zombie::sandbox_options::SandboxOptions::new();
         p.award_combat_xp("SmallBlunt", 3.0, &sandbox).unwrap();
@@ -1695,7 +1983,9 @@ mod tests {
         let mut rand = RandAbstract::new(Random::new(1));
         let mut p = spawn(&mut rand, Some(SurvivorDesc::default()));
         let input = LocalPlayerInput {
-            move_vector: LocalPlayerInput::keyboard_move_vector(true, false, false, false, false, true),
+            move_vector: LocalPlayerInput::keyboard_move_vector(
+                true, false, false, false, false, true,
+            ),
             animation_ready: true,
             ..Default::default()
         };
@@ -1705,18 +1995,20 @@ mod tests {
         let rates = MovementRateInputs::default();
         // IsoPlayer.TestZombieSpotPlayer observed an upright attacker within
         // 1.2 Manhattan tiles before this updateInternal2 invocation.
-        p.closest_zombie=0.8;
+        p.closest_zombie = 0.8;
         // The same GameTime multiplier feeds AttackState and the player's
         // currentSpeed/slowFactor update; these cannot represent two clocks.
-        p.update_movement_input(input, &rates, 1.6, 1.6, 1.0 / 30.0).unwrap();
+        p.update_movement_input(input, &rates, 1.6, 1.6, 1.0 / 30.0)
+            .unwrap();
         assert!((p.current_speed - 0.47).abs() < 1e-6);
         assert!((p.player_move_dir.get_length() - 0.47).abs() < 1e-6);
         assert!((p.slow_factor - 0.044).abs() < 1e-6);
         assert!((p.slow_timer - (33.2 - 1.0 / 30.0)).abs() < 1e-5);
         // updateInternal2 resets the nearest-distance field every frame;
         // the next visibility pass must populate it again.
-        p.closest_zombie=0.8;
-        p.update_movement_input(input, &rates, 1.6, 1.6, 1.0 / 30.0).unwrap();
+        p.closest_zombie = 0.8;
+        p.update_movement_input(input, &rates, 1.6, 1.6, 1.0 / 30.0)
+            .unwrap();
         assert!((p.current_speed - 0.478).abs() < 1e-6);
         assert!((p.slow_factor - 0.028).abs() < 1e-6);
     }

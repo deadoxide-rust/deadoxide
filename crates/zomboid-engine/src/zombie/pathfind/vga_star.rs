@@ -301,13 +301,7 @@ impl SearchNode {
                 let (x1, y1, z1) = (self.get_x(), self.get_y(), self.get_z());
                 let (x2, y2, z2) = (other.get_x(), other.get_y(), other.get_z());
                 if native {
-                    // libPZPathFind SearchNode::dist: the whole sum in float, `z * 2.5`. The arm64 slice (the one the
-                    // macOS JVM loads) contracts it to `fmadd(z, z, fmadd(x, x, y * y))`: one rounding per fused step
-                    // (the x86_64 slice computes `z^2 + (x^2 + y^2)` with separate roundings)
-                    let (fx, fy) = (x1 - x2, y1 - y2);
-                    let fz = (z1 - z2) * 2.5f32;
-                    let sum = fz.mul_add(fz, fx.mul_add(fx, fy * fy));
-                    return f64::from(sum.sqrt());
+                    return super::path::native_dist3(x1 - x2, y1 - y2, z1 - z2);
                 }
                 let dx = f64::from(x1 - x2);
                 let dy = f64::from(y1 - y2);

@@ -1,0 +1,17 @@
+# the map windows (ISWorldMap, ISMiniMap): their saved settings, the markers and the options
+zombie.worldMap.WorldMapSettings
+zombie.worldMap.markers.WorldMapMarkersV1
+zombie.worldMap.WorldMapRenderer$WorldMapBooleanOption
+# the watch the character window asks about, and the print media on the map
+zombie.ui.Clock
+zombie.scripting.objects.Brochure
+zombie.scripting.objects.Flier
+# the street names and the symbols on the map
+zombie.worldMap.streets.WorldMapStreetsV1
+zombie.worldMap.streets.WorldMapStreetV1
+zombie.worldMap.symbols.WorldMapSymbolsV1
+zombie.worldMap.symbols.WorldMapSymbolsV1$WorldMapTextSymbolV1
+zombie.worldMap.symbols.WorldMapSymbolsV1$WorldMapTextureSymbolV1
+zombie.worldMap.symbols.WorldMapSymbolsV2
+zombie.worldMap.symbols.WorldMapSymbolsV2$WorldMapTextSymbolV2
+zombie.worldMap.symbols.WorldMapSymbolsV2$WorldMapTextureSymbolV2

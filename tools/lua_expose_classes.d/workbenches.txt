@@ -1,0 +1,15 @@
+# Workbenches and drying racks: entities placed on the map, their components and windows (branch feat/oficios)
+zombie.entity.Component
+zombie.entity.GameEntity
+zombie.entity.GameEntityType
+zombie.entity.components.ui.UiConfig
+zombie.entity.components.crafting.CraftBench
+zombie.entity.components.crafting.CraftRecipeComponent
+zombie.entity.components.crafting.DryingCraftLogic
+zombie.entity.components.resources.Resource
+zombie.entity.components.resources.ResourceItem
+zombie.entity.components.resources.Resources
+zombie.entity.components.script.EntityScriptInfo
+zombie.entity.components.sounds.CraftBenchSounds
+zombie.entity.components.spriteconfig.SpriteConfig
+zombie.entity.components.spriteconfig.SpriteOverlayConfig

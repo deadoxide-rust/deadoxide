@@ -1,0 +1,2 @@
+# the bodies on the ground (loot window, right-click menu)
+zombie.iso.objects.IsoDeadBody

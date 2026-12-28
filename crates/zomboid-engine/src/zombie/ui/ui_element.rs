@@ -10,9 +10,53 @@ use crate::se::krka::kahlua::vm::object::{TableRef, Userdata};
 /// A UIElement as a Lua value (identity: the Rc). Its children and parent are other UIElement values.
 pub struct UIElementObject(pub RefCell<UIElement>);
 
-/// The UIElement a Lua value is, if it is one.
+/// The UIElement a Lua value is, if it is one (a UIElement, or the UIElement part of a subclass).
 pub fn ui_element(u: &Rc<dyn Userdata>) -> Option<&UIElementObject> {
-    u.as_any().downcast_ref::<UIElementObject>()
+    let any = u.as_any();
+    any.downcast_ref::<UIElementObject>().or_else(|| {
+        any.downcast_ref::<super::ui_3d_model::UI3DModelObject>()
+            .map(|m| &m.element)
+            .or_else(|| {
+                any.downcast_ref::<super::ui_text_box2::UITextBox2Object>()
+                    .map(|b| &b.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<crate::zombie::world_map::ui_world_map::UIWorldMapObject>()
+                    .map(|m| &m.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<super::new_health_panel::NewHealthPanelObject>()
+                    .map(|p| &p.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<super::new_health_panel::UIBodyPartObject>()
+                    .map(|p| &p.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<super::new_health_panel::HudButtonObject>()
+                    .map(|b| &b.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<super::radial_menu::RadialMenuObject>()
+                    .map(|m| &m.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<super::vehicle_gauge::VehicleGaugeObject>()
+                    .map(|g| &g.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<super::speed_controls::SpeedControlsObject>()
+                    .map(|c| &c.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<super::moodles_ui::MoodlesUiObject>()
+                    .map(|m| &m.element)
+            })
+            .or_else(|| {
+                any.downcast_ref::<crate::zombie::lua::object_tooltip::ObjectTooltipObject>()
+                    .map(|t| &t.element)
+            })
+    })
 }
 
 /// Object identity of two Java objects.
@@ -76,6 +120,11 @@ pub struct UIElement {
     pub want_key_events: bool,
     pub want_extra_mouse_events: bool,
     pub force_cursor_visible: bool,
+    /// `clicked`, `clickX`, `clickY`, `leftDownTime`: the last left press (onMouseDown's double-click test)
+    pub clicked: bool,
+    pub click_x: f64,
+    pub click_y: f64,
+    pub left_down_time: i64,
 }
 
 impl UIElement {
@@ -120,6 +169,10 @@ impl UIElement {
             want_key_events: false,
             want_extra_mouse_events: false,
             force_cursor_visible: false,
+            clicked: false,
+            click_x: 0.0,
+            click_y: 0.0,
+            left_down_time: 0,
         }
     }
 
@@ -353,4 +406,20 @@ pub fn is_really_visible(this: &Rc<dyn Userdata>, ui: &[Rc<dyn Userdata>]) -> bo
         }
         None => ui.iter().any(|u| same(u, this)),
     }
+}
+
+/// zombie.ui.UIElement.isModalVisible: really visible and capturing the mouse, or a child that is. An element that
+/// is not a UIElement (AtomUI: always false) answers false.
+pub fn is_modal_visible(this: &Rc<dyn Userdata>, ui: &[Rc<dyn Userdata>]) -> bool {
+    if !is_really_visible(this, ui) {
+        return false;
+    }
+    let Some(me) = ui_element(this) else {
+        return false;
+    };
+    let (capture, controls) = {
+        let e = me.0.borrow();
+        (e.capture, e.controls.clone())
+    };
+    capture || controls.iter().any(|c| is_modal_visible(c, ui))
 }

@@ -289,8 +289,6 @@ pub fn accessor(name: &str) -> Option<Imp> {
             |s, _, cf, n| set(s, cf, n, "optionIgnoreProneZombieRange", 'i')
         }
         "setVehiclesWarningShow" => |s, _, cf, n| set(s, cf, n, "optionVehiclesWarningShow", 'z'),
-        "isDoneNewSaveFolder" => |s, _, cf, n| get(s, cf, n, "optionDoneNewSaveFolder", 'z'),
-        "setDoneNewSaveFolder" => |s, _, cf, n| set(s, cf, n, "optionDoneNewSaveFolder", 'z'),
         "getContentTranslationsEnabled" => {
             |s, _, cf, n| get(s, cf, n, "optionEnableContentTranslations", 'z')
         }
@@ -298,12 +296,6 @@ pub fn accessor(name: &str) -> Option<Imp> {
             |s, _, cf, n| set(s, cf, n, "optionEnableContentTranslations", 'z')
         }
         "setShowYourUsername" => |s, _, cf, n| set(s, cf, n, "showYourUsername", 'z'),
-        "isPopulateServerListOnStart" => {
-            |s, _, cf, n| get(s, cf, n, "populateServerListOnStart", 'z')
-        }
-        "setPopulateServerListOnStart" => {
-            |s, _, cf, n| set(s, cf, n, "populateServerListOnStart", 'z')
-        }
         "getOptionColorblindPatterns" => {
             |s, _, cf, n| get(s, cf, n, "optionColorblindPatterns", 'z')
         }
@@ -322,8 +314,6 @@ pub fn accessor(name: &str) -> Option<Imp> {
         "setOptionDisplayAsCelsius" => {
             |s, _, cf, n| set(s, cf, n, "optionTemperatureDisplayCelsius", 'z')
         }
-        "getOptionDoVideoEffects" => |s, _, cf, n| get(s, cf, n, "optionDoVideoEffects", 'z'),
-        "setOptionDoVideoEffects" => |s, _, cf, n| set(s, cf, n, "optionDoVideoEffects", 'z'),
         "setOptionDoWindSpriteEffects" => {
             |s, _, cf, n| set(s, cf, n, "optionDoWindSpriteEffects", 'z')
         }

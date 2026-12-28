@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 pub mod fmod;
 pub mod generation;
+pub mod gnu;
 pub mod java;
 pub mod java_calendar;
 pub mod java_chars;
@@ -14,6 +15,7 @@ pub mod java_formatter;
 pub mod java_nio;
 pub mod native;
 pub mod org;
+pub mod perf;
 pub mod se;
 pub mod vfs;
 pub mod zombie;

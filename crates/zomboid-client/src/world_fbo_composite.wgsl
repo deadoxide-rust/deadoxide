@@ -25,6 +25,18 @@ struct VOut {
     return o;
 }
 struct Fragment { @location(0) color:vec4<f32>,@builtin(frag_depth) depth:f32 };
+// media/shaders/screen.frag `screenWorld` with the noise grain left out (PLACEHOLDER: grainamount 0.0003): desaturate by
+// DesaturationVal, clamp, then contrast(desaturate(c, 0.1), 1.2) about 0.4. `desaturate` is util/math.glsl's (Rec. 709 luma).
+// These are affine maps, so applying them to every composited layer equals applying them to the finished frame (the colours
+// here are premultiplied, hence the alpha term).
+fn screen_world(c:vec3<f32>,a:f32,desaturation:f32)->vec3<f32>{
+    let luma=vec3<f32>(0.2126,0.7152,0.0722);
+    var d=mix(c,vec3<f32>(dot(luma,c)),desaturation);
+    d=clamp(d,vec3<f32>(0.0),vec3<f32>(1.0));
+    let e=mix(d,vec3<f32>(dot(luma,d)),0.1);
+    // contrast about 0.4 on premultiplied colour: 1.2 x - 0.08 a, so a clear texel stays clear
+    return e*1.2-vec3<f32>(0.08*a);
+}
 @fragment fn fs_main(i:VOut)->Fragment{
     let c=textureSample(rgba,samp,i.uv);
     let size=vec2<i32>(textureDimensions(depth_map));
@@ -37,7 +49,10 @@ struct Fragment { @location(0) color:vec4<f32>,@builtin(frag_depth) depth:f32 };
     let lit=c.rgb*cam.light.rgb;
     let lum=max(max(cam.light.r,cam.light.g),cam.light.b);
     let fog_col=vec3<f32>(0.68,0.72,0.76)*lum;
-    o.color=vec4<f32>(mix(lit,fog_col,clamp(cam.light.a*0.35,0.0,0.45)),c.a);
+    var rgb=mix(lit,fog_col,clamp(cam.light.a*0.35,0.0,0.45));
+    // cam._pad.y: 0 = off, 1 + DesaturationVal = the screen pass of screen.frag
+    if cam._pad.y>=1.0{rgb=screen_world(rgb,c.a,cam._pad.y-1.0);}
+    o.color=vec4<f32>(rgb,c.a);
     o.depth=clamp(i.depth_start+d,0.0,1.0);
     return o;
 }

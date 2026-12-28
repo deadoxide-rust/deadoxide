@@ -2,6 +2,7 @@
 use crate::java;
 use crate::zombie::core::skinnedmodel::advancedanimation::anim_node::float_compare;
 use crate::zombie::core::skinnedmodel::advancedanimation::animation_variable_reference::AnimationVariableReference;
+use crate::zombie::core::skinnedmodel::advancedanimation::animation_variable_source::SlotValue;
 use crate::zombie::core::skinnedmodel::advancedanimation::i_animation_variable_source::IAnimationVariableSource;
 use crate::zombie::util::pz_xml_util::XmlElement;
 use std::cmp::Ordering;
@@ -57,13 +58,12 @@ pub struct CharacterVariableCondition {
 /// not the character after it) and anything else is a variable name. `Err` is the NegativeArraySizeException of a
 /// lone quote.
 pub fn parse_value(value: &str, for_lookup: bool) -> Result<Value, String> {
-    let u: Vec<u16> = value.encode_utf16().collect();
-    if u.is_empty() {
+    let Some(first) = value.encode_utf16().next() else {
         return Ok(Value::String(value.to_string()));
-    }
-    let first = u[0];
+    };
     let digit = |c: u16| (u16::from(b'0')..=u16::from(b'9')).contains(&c);
     if first == u16::from(b'-') || first == u16::from(b'+') || digit(first) {
+        let u: Vec<u16> = value.encode_utf16().collect();
         let mut int_val: i32 = 0;
         if digit(first) {
             int_val = i32::from(first) - 48;
@@ -119,6 +119,7 @@ pub fn parse_value(value: &str, for_lookup: bool) -> Result<Value, String> {
             AnimationVariableReference::from_raw_variable_name(value),
         ));
     }
+    let u: Vec<u16> = value.encode_utf16().collect();
     if u.len() < 2 {
         return Err("java.lang.NegativeArraySizeException: -1".into());
     }
@@ -186,6 +187,9 @@ impl CharacterVariableCondition {
         match value? {
             Value::Lookup(reference) => {
                 let slot = reference.get_variable(owner)?;
+                if let SlotValue::Bool(b) = slot.value {
+                    return Some(Value::Boolean(b)); // its string is "true" or "false"
+                }
                 let variable_value = slot.get_value_string()?;
                 parse_value(&variable_value, false).ok()
             }

@@ -1,0 +1,4 @@
+# The global object systems (campfires, crops, rain barrels, traps, troughs)
+zombie.globalObjects.SGlobalObjectSystem
+zombie.globalObjects.SGlobalObject
+zombie.globalObjects.CGlobalObject

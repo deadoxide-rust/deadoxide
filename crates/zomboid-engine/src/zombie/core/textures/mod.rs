@@ -1,3 +1,9 @@
 //! Package `zombie.core.textures`.
+pub mod animated_texture;
 pub mod color_info;
+pub mod image_data;
+pub mod multi_texture_fbo2;
+pub mod nine_patch_texture;
 pub mod texture;
+pub mod texture_draw;
+pub mod video_texture;

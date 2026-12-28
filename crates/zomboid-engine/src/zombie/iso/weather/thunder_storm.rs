@@ -1,13 +1,14 @@
 //! zombie.iso.weather.ThunderStorm: the thunder clouds of a storm, their movement and the thunder events they trigger,
 //! and the part of a save that stores the clouds.
 //!
-//! On a dedicated server (the only side modelled) a thunder event is handed to the network (`networkThunderEvent`
-//! and a climate packet); the lightning flash, the thunder sound and the per-player lightning state exist only for
-//! a client or a single-player game, whose players, FMOD and UI speed controls are not ported (UNKNOWN there).
+//! On a dedicated server a thunder event is handed to the network (`networkThunderEvent` and a climate packet). In a
+//! single-player game it stays in `local_thunder_events`: `PlayerLightning` makes the flash of it, `ambience.rs` of the
+//! client the sound.
 use super::climate_manager::{clamp01, lerp, ClimateEnv};
 use crate::java::JavaRandom;
 use crate::java_fdlibm;
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
+use crate::zombie::core::opengl::render_settings::RenderSettingsInput;
 use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::game_time::{AnimTimer, GameTime};
 
@@ -19,6 +20,81 @@ pub struct ThunderEvent {
     pub do_lightning: bool,
     pub do_rumble: bool,
     pub do_strike: bool,
+}
+
+/// zombie.iso.weather.ThunderStorm.PlayerLightningInfo of the one player of a single-player game, kept by whoever draws:
+/// the flash of a strike. NOT PORTED: the 30 `events` that wait for their sound (a strike always finds a free one).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerLightning {
+    /// `lightningState == ApplyLightning`
+    applying: bool,
+    timer: AnimTimer,
+    strength: f32,
+    lightning_mod: f32,
+}
+
+impl Default for PlayerLightning {
+    /// zombie.iso.weather.ThunderStorm.PlayerLightningInfo(): the strength starts at 1, so the first strike only
+    /// resets it.
+    fn default() -> Self {
+        PlayerLightning {
+            applying: false,
+            timer: AnimTimer::default(),
+            strength: 1.0,
+            lightning_mod: 0.0,
+        }
+    }
+}
+
+impl PlayerLightning {
+    /// zombie.iso.weather.ThunderStorm.enqueueThunderEvent, what it does to the player's lightning.
+    pub fn thunder_event(&mut self, e: &ThunderEvent, (x, y): (i32, i32)) {
+        if !(e.do_strike || e.do_rumble) || !e.do_lightning {
+            return;
+        }
+        let (dx, dy) = (f64::from(x - e.event_x), f64::from(y - e.event_y));
+        let distance = (dx.powi(2) + dy.powi(2)).sqrt() as i32 as f32;
+        if distance < 7500.0 {
+            let ls = 1.0 - distance / 7500.0;
+            self.applying = true;
+            if ls > self.strength {
+                self.strength = ls;
+                self.timer.init(20 + (80.0 * self.strength) as i32);
+            }
+        }
+    }
+
+    /// zombie.iso.weather.ThunderStorm.update, the player's part. NOT PORTED: the brighter
+    /// `dayLightStrength.finalValue` it leaves in the climate until the next climate tick.
+    pub fn update(&mut self, gt: &GameTime) {
+        if !self.applying {
+            return;
+        }
+        self.timer.update(gt);
+        if !self.timer.finished() {
+            self.lightning_mod = clamp01(self.timer.ratio());
+        } else {
+            self.timer.init(2);
+            self.strength = 0.0;
+            self.applying = false;
+        }
+    }
+
+    /// zombie.iso.weather.ThunderStorm.applyLightningForPlayer
+    pub fn apply(&self, s: &mut RenderSettingsInput) {
+        if !self.applying {
+            return;
+        }
+        let t = self.lightning_mod;
+        for c in &mut s.global_light_exterior[..3] {
+            let flash = *c + self.strength * (1.0 - *c);
+            // ClimateColorInfo.interp
+            *c = flash + (*c - flash) * t;
+        }
+        s.ambient = lerp(t, 1.0, s.ambient);
+        s.day_light_strength = lerp(t, 1.0, s.day_light_strength);
+        s.desaturation = lerp(t, 0.0, s.desaturation);
+    }
 }
 
 /// zombie.iso.weather.ThunderStorm.ThunderCloud
@@ -101,6 +177,9 @@ pub struct ThunderStorm {
     pub clouds: [ThunderCloud; 3],
     pub strike_radius: i32,
     pub network_thunder_event: ThunderEvent,
+    /// Single player: what `enqueueThunderEvent` is called with, for the client's sounds (`audio::meta_sounds`). No
+    /// more than the original's 30 events wait here when nobody takes them.
+    pub local_thunder_events: Vec<ThunderEvent>,
     pub dummy_cloud: Option<ThunderCloud>,
 }
 
@@ -117,12 +196,38 @@ impl Default for ThunderStorm {
             clouds: Default::default(),
             strike_radius: 4000,
             network_thunder_event: ThunderEvent::default(),
+            local_thunder_events: Vec::new(),
             dummy_cloud: None,
         }
     }
 }
 
 impl ThunderStorm {
+    /// zombie.iso.weather.ThunderStorm.save(DataOutputStream): each cloud's running flag and active track.
+    pub fn save(&self, output: &mut ByteBufferWriter, client_only: bool) {
+        if client_only {
+            output.put(0);
+            return;
+        }
+        output.put(self.clouds.len() as i8);
+        for cloud in &self.clouds {
+            output.put(i8::from(cloud.is_running));
+            if cloud.is_running {
+                output.put_int(cloud.start_x);
+                output.put_int(cloud.start_y);
+                output.put_int(cloud.end_x);
+                output.put_int(cloud.end_y);
+                output.put_float(cloud.radius);
+                output.put_float(cloud.angle);
+                output.put_float(cloud.strength);
+                output.put_float(cloud.thunder_ratio);
+                output.put_double(cloud.start_time);
+                output.put_double(cloud.end_time);
+                output.put_double(cloud.duration);
+                output.put_float(cloud.percentage_offset);
+            }
+        }
+    }
     /// zombie.iso.weather.ThunderStorm.getFreeCloud: the first cloud that is not running.
     fn get_free_cloud(&self) -> Option<usize> {
         self.clouds.iter().position(|c| !c.is_running)
@@ -213,7 +318,7 @@ impl ThunderStorm {
     /// elapsed share of its duration (from its percentage offset), counts down its suspend timer and, when that
     /// ends, draws the next wait, the strike radius and a thunder event (a strike with some lightning and rumble,
     /// or a rumble only) near the cloud; past its end it stops. The client/single-player part (lightning
-    /// application and sound) is not modelled.
+    /// and sound) is not here: see `PlayerLightning`.
     pub fn update<R: JavaRandom>(
         &mut self,
         current_time: f64,
@@ -279,7 +384,7 @@ impl ThunderStorm {
 
     /// zombie.iso.weather.ThunderStorm.triggerThunderEvent on a server: the event is stored as the network event
     /// (and sent to the clients in a climate packet, not modelled). Neither a client nor a server (single player)
-    /// enqueues it locally, which needs the players: not modelled.
+    /// leaves it in `local_thunder_events`: the sound and the flash follow from there.
     pub fn trigger_thunder_event(
         &mut self,
         x: i32,
@@ -289,14 +394,17 @@ impl ThunderStorm {
         do_rumble: bool,
         env: &ClimateEnv,
     ) {
+        let event = ThunderEvent {
+            event_x: x,
+            event_y: y,
+            do_lightning,
+            do_rumble,
+            do_strike,
+        };
         if env.server {
-            self.network_thunder_event = ThunderEvent {
-                event_x: x,
-                event_y: y,
-                do_lightning,
-                do_rumble,
-                do_strike,
-            };
+            self.network_thunder_event = event;
+        } else if !env.client && self.local_thunder_events.len() < 30 {
+            self.local_thunder_events.push(event);
         }
     }
 

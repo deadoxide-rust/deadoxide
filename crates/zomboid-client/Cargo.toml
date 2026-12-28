@@ -13,14 +13,27 @@ env_logger = "0.11"
 anyhow = "1"
 png = "0.17"
 chrono = "0.4.45"
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 
 zomboid-content = { path = "../zomboid-content" }
 zomboid-engine = { path = "../zomboid-engine" }
 zomboid-scene = { path = "../zomboid-scene" }
-zomboid-lua = { path = "../zomboid-lua" }
 zomboid-game = { path = "../zomboid-game" }
 zomboid-ui = { path = "../zomboid-ui" }
 zomboid-audio = { path = "../zomboid-audio" }
+arboard = { version = "3.7.0", default-features = false }
+
+# FMOD Studio over the game's own DLLs (see src/sound.rs and build.rs); on by default: both DLLs are delay-loaded, so a
+# machine without them runs silent (`--no-default-features` builds without FMOD)
+[target.'cfg(windows)'.dependencies]
+libfmod = { git = "https://github.com/NPC-Studio/libfmod", rev = "0060e9aa51", optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[features]
+default = ["fmod"]
+fmod = ["dep:libfmod", "dep:cc"]
 
 [dev-dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }

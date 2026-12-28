@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import zombie.SandboxOptions;
 import zombie.ZomboidFileSystem;
+import zombie.characters.IsoPlayer;
 import zombie.iso.IsoWorld;
 import zombie.iso.SliceY;
 import zombie.worldMap.WorldMapVisited;
@@ -23,6 +24,8 @@ import zombie.worldMap.WorldMapVisited;
 //                                           bytes made of the hex repeated, then as open
 //   setVisitedSquares|setKnownSquares|clearVisitedSquares|clearKnownSquares a b c d
 //   setVisitedCells|setKnownCells|clearVisitedCells|clearKnownCells a b c d
+//   forget                                  instance.forget()
+//   update x y                              update() with one living player there
 //   save                                    instance.save(); prints SAVE (the file's length and hash)
 //   dump                                    prints DUMP
 // The slice buffer is zeroed before every getInstance(): the file is read through it and a short row of the legacy
@@ -61,6 +64,7 @@ public class VisitedProbe {
         File save = new File(a[2]);
         ServerHarness.run(a[0], out -> {
             WorldMapVisited v = null;
+            IsoPlayer player = null;
             int n = 0;
             for (String line : lines) {
                 if (line.isEmpty() || line.startsWith("#")) continue;
@@ -105,6 +109,20 @@ public class VisitedProbe {
                         out.println("SAVE " + n + " file=" + file());
                     }
                     case "dump" -> dump(out, n, v);
+                    case "forget" -> v.forget();
+                    case "update" -> {
+                        if (player == null) {
+                            Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+                            uf.setAccessible(true);
+                            player = (IsoPlayer) ((sun.misc.Unsafe) uf.get(null)).allocateInstance(IsoPlayer.class);
+                            player.setHealth(1.0F);
+                        }
+                        IsoPlayer.players[0] = player;
+                        player.setX(Float.parseFloat(t[1]));
+                        player.setY(Float.parseFloat(t[2]));
+                        WorldMapVisited.update();
+                        IsoPlayer.players[0] = null;
+                    }
                     default -> throw new IllegalArgumentException("unknown command: " + line);
                 }
             }

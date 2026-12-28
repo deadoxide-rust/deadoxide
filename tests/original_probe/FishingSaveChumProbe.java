@@ -8,7 +8,7 @@ import zombie.iso.FishSchoolManager;
 public class FishingSaveChumProbe {
     @SuppressWarnings("unchecked")
     public static void main(String[] args) throws Exception {
-        Core.gameMode="Sandbox"; Core.gameSaveWorld="chum";
+        Core.getInstance().setGameMode("Sandbox"); Core.gameSaveWorld("chum");
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-fishing-chum-probe");
         Files.createDirectories(Path.of(ZomboidFileSystem.instance.getCurrentSaveDir()));
         FishSchoolManager manager=FishSchoolManager.getInstance();

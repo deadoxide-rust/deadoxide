@@ -284,85 +284,322 @@ impl AudioParameterKind {
 
     pub const fn spec(self) -> FmodParameterSpec {
         match self {
-            Self::ParameterActionProgressPercent => FmodParameterSpec { name: "ActionProgressPercent", scope: FmodParameterScope::Local },
-            Self::ParameterBroadcastGenre => FmodParameterSpec { name: "BroadcastGenre", scope: FmodParameterScope::Local },
-            Self::ParameterBroadcastVoiceType => FmodParameterSpec { name: "BroadcastVoiceType", scope: FmodParameterScope::Local },
-            Self::ParameterBulletHitSurface => FmodParameterSpec { name: "BulletHitSurface", scope: FmodParameterScope::Local },
-            Self::ParameterCameraZoom => FmodParameterSpec { name: "CameraZoom", scope: FmodParameterScope::Global },
-            Self::ParameterCharacterElevation => FmodParameterSpec { name: "CharacterElevation", scope: FmodParameterScope::Global },
-            Self::ParameterCharacterInside => FmodParameterSpec { name: "CharacterInside", scope: FmodParameterScope::Local },
-            Self::ParameterCharacterMovementSpeed => FmodParameterSpec { name: "CharacterMovementSpeed", scope: FmodParameterScope::Local },
-            Self::ParameterCharacterMoving => FmodParameterSpec { name: "CharacterMoving", scope: FmodParameterScope::Local },
-            Self::ParameterCharacterOnFire => FmodParameterSpec { name: "CharacterOnFire", scope: FmodParameterScope::Local },
-            Self::ParameterCharacterVoicePitch => FmodParameterSpec { name: "CharacterVoicePitch", scope: FmodParameterScope::Local },
-            Self::ParameterCharacterVoiceType => FmodParameterSpec { name: "CharacterVoiceType", scope: FmodParameterScope::Local },
-            Self::ParameterClosestExteriorWallDistance => FmodParameterSpec { name: "ClosestExteriorWallDistance", scope: FmodParameterScope::Global },
-            Self::ParameterClosestWallDistance => FmodParameterSpec { name: "ClosestWallDistance", scope: FmodParameterScope::Global },
-            Self::ParameterCurrentZone => FmodParameterSpec { name: "CurrentZone", scope: FmodParameterScope::Local },
-            Self::ParameterDeaf => FmodParameterSpec { name: "Deaf", scope: FmodParameterScope::Local },
-            Self::ParameterDeviceVolume => FmodParameterSpec { name: "DeviceVolume", scope: FmodParameterScope::Local },
-            Self::ParameterDragMaterial => FmodParameterSpec { name: "DragMaterial", scope: FmodParameterScope::Local },
-            Self::ParameterElevation => FmodParameterSpec { name: "Elevation", scope: FmodParameterScope::Local },
-            Self::ParameterEquippedBaggageContainer => FmodParameterSpec { name: "EquippedBaggageContainer", scope: FmodParameterScope::Local },
-            Self::ParameterExercising => FmodParameterSpec { name: "Exercising", scope: FmodParameterScope::Local },
-            Self::ParameterFenceTypeHigh => FmodParameterSpec { name: "FenceTypeHigh", scope: FmodParameterScope::Local },
-            Self::ParameterFenceTypeLow => FmodParameterSpec { name: "FenceTypeLow", scope: FmodParameterScope::Local },
-            Self::ParameterFireSize => FmodParameterSpec { name: "FireSize", scope: FmodParameterScope::Local },
-            Self::ParameterFirearmDistance => FmodParameterSpec { name: "FirearmDistance", scope: FmodParameterScope::Local },
-            Self::ParameterFirearmInside => FmodParameterSpec { name: "FirearmInside", scope: FmodParameterScope::Local },
-            Self::ParameterFirearmRoomSize => FmodParameterSpec { name: "FirearmRoomSize", scope: FmodParameterScope::Local },
-            Self::ParameterFogIntensity => FmodParameterSpec { name: "FogIntensity", scope: FmodParameterScope::Global },
-            Self::ParameterFootstepMaterial => FmodParameterSpec { name: "FootstepMaterial", scope: FmodParameterScope::Local },
-            Self::ParameterFootstepMaterial2 => FmodParameterSpec { name: "FootstepMaterial2", scope: FmodParameterScope::Local },
-            Self::ParameterHardOfHearing => FmodParameterSpec { name: "HardOfHearing", scope: FmodParameterScope::Global },
-            Self::ParameterInside => FmodParameterSpec { name: "Inside", scope: FmodParameterScope::Global },
-            Self::ParameterIsStashTile => FmodParameterSpec { name: "IsStashTile", scope: FmodParameterScope::Local },
-            Self::ParameterLocalPlayer => FmodParameterSpec { name: "LocalPlayer", scope: FmodParameterScope::Local },
-            Self::ParameterMeleeHitSurface => FmodParameterSpec { name: "MeleeHitSurface", scope: FmodParameterScope::Local },
-            Self::ParameterMoodlePanic => FmodParameterSpec { name: "MoodlePanic", scope: FmodParameterScope::Global },
-            Self::ParameterMusicActionStyle => FmodParameterSpec { name: "MusicActionStyle", scope: FmodParameterScope::Global },
-            Self::ParameterMusicIntensity => FmodParameterSpec { name: "MusicIntensity", scope: FmodParameterScope::Global },
-            Self::ParameterMusicLibrary => FmodParameterSpec { name: "MusicLibrary", scope: FmodParameterScope::Global },
-            Self::ParameterMusicState => FmodParameterSpec { name: "MusicState", scope: FmodParameterScope::Global },
-            Self::ParameterMusicThreat => FmodParameterSpec { name: "MusicThreat", scope: FmodParameterScope::Global },
-            Self::ParameterMusicToggleMute => FmodParameterSpec { name: "MusicToggleMute", scope: FmodParameterScope::Global },
-            Self::ParameterMusicWakeState => FmodParameterSpec { name: "MusicWakeState", scope: FmodParameterScope::Global },
-            Self::ParameterMusicZombiesTargeting => FmodParameterSpec { name: "MusicZombiesTargeting", scope: FmodParameterScope::Global },
-            Self::ParameterMusicZombiesVisible => FmodParameterSpec { name: "MusicZombiesVisible", scope: FmodParameterScope::Global },
-            Self::ParameterOcclusion => FmodParameterSpec { name: "Occlusion", scope: FmodParameterScope::Local },
-            Self::ParameterOverlapFoliageType => FmodParameterSpec { name: "OverlapFoliageType", scope: FmodParameterScope::Local },
-            Self::ParameterPlayerDistance => FmodParameterSpec { name: "PlayerDistance", scope: FmodParameterScope::Local },
-            Self::ParameterPlayerHealth => FmodParameterSpec { name: "PlayerHealth", scope: FmodParameterScope::Local },
-            Self::ParameterPowerSupply => FmodParameterSpec { name: "Electricity", scope: FmodParameterScope::Global },
-            Self::ParameterRainIntensity => FmodParameterSpec { name: "RainIntensity", scope: FmodParameterScope::Global },
-            Self::ParameterRoomSize => FmodParameterSpec { name: "RoomSize", scope: FmodParameterScope::Global },
-            Self::ParameterRoomType => FmodParameterSpec { name: "RoomType", scope: FmodParameterScope::Global },
-            Self::ParameterRoomTypeEx => FmodParameterSpec { name: "RoomTypeEx", scope: FmodParameterScope::Global },
-            Self::ParameterSeason => FmodParameterSpec { name: "Season", scope: FmodParameterScope::Global },
-            Self::ParameterShoeType => FmodParameterSpec { name: "ShoeType", scope: FmodParameterScope::Local },
-            Self::ParameterSinkType => FmodParameterSpec { name: "SinkType", scope: FmodParameterScope::Local },
-            Self::ParameterSnowIntensity => FmodParameterSpec { name: "SnowIntensity", scope: FmodParameterScope::Global },
-            Self::ParameterStorm => FmodParameterSpec { name: "Storm", scope: FmodParameterScope::Global },
-            Self::ParameterStreamerMode => FmodParameterSpec { name: "StreamerMode", scope: FmodParameterScope::Global },
-            Self::ParameterTemperature => FmodParameterSpec { name: "Temperature", scope: FmodParameterScope::Global },
-            Self::ParameterTimeOfDay => FmodParameterSpec { name: "TimeOfDay", scope: FmodParameterScope::Global },
-            Self::ParameterTripObstacleType => FmodParameterSpec { name: "TripObstacleType", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleBrake => FmodParameterSpec { name: "VehicleBrake", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleEngineCondition => FmodParameterSpec { name: "VehicleEngineCondition", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleGear => FmodParameterSpec { name: "VehicleGear", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleHitLocation => FmodParameterSpec { name: "VehicleHitLocation", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleLoad => FmodParameterSpec { name: "VehicleLoad", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleRPM => FmodParameterSpec { name: "VehicleRPM", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleRoadMaterial => FmodParameterSpec { name: "VehicleRoadMaterial", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleSkid => FmodParameterSpec { name: "VehicleSkid", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleSpeed => FmodParameterSpec { name: "VehicleSpeed", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleSteer => FmodParameterSpec { name: "VehicleSteer", scope: FmodParameterScope::Local },
-            Self::ParameterVehicleTireMissing => FmodParameterSpec { name: "VehicleTireMissing", scope: FmodParameterScope::Local },
-            Self::ParameterWaterSupply => FmodParameterSpec { name: "Water", scope: FmodParameterScope::Global },
-            Self::ParameterWeatherEvent => FmodParameterSpec { name: "WeatherEvent", scope: FmodParameterScope::Global },
-            Self::ParameterWindIntensity => FmodParameterSpec { name: "WindIntensity", scope: FmodParameterScope::Global },
-            Self::ParameterZombieState => FmodParameterSpec { name: "ZombieState", scope: FmodParameterScope::Local },
-            Self::ParameterZoneWaterSide => FmodParameterSpec { name: "ZoneWaterSide", scope: FmodParameterScope::Global },
+            Self::ParameterActionProgressPercent => FmodParameterSpec {
+                name: "ActionProgressPercent",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterBroadcastGenre => FmodParameterSpec {
+                name: "BroadcastGenre",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterBroadcastVoiceType => FmodParameterSpec {
+                name: "BroadcastVoiceType",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterBulletHitSurface => FmodParameterSpec {
+                name: "BulletHitSurface",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterCameraZoom => FmodParameterSpec {
+                name: "CameraZoom",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterCharacterElevation => FmodParameterSpec {
+                name: "CharacterElevation",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterCharacterInside => FmodParameterSpec {
+                name: "CharacterInside",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterCharacterMovementSpeed => FmodParameterSpec {
+                name: "CharacterMovementSpeed",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterCharacterMoving => FmodParameterSpec {
+                name: "CharacterMoving",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterCharacterOnFire => FmodParameterSpec {
+                name: "CharacterOnFire",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterCharacterVoicePitch => FmodParameterSpec {
+                name: "CharacterVoicePitch",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterCharacterVoiceType => FmodParameterSpec {
+                name: "CharacterVoiceType",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterClosestExteriorWallDistance => FmodParameterSpec {
+                name: "ClosestExteriorWallDistance",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterClosestWallDistance => FmodParameterSpec {
+                name: "ClosestWallDistance",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterCurrentZone => FmodParameterSpec {
+                name: "CurrentZone",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterDeaf => FmodParameterSpec {
+                name: "Deaf",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterDeviceVolume => FmodParameterSpec {
+                name: "DeviceVolume",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterDragMaterial => FmodParameterSpec {
+                name: "DragMaterial",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterElevation => FmodParameterSpec {
+                name: "Elevation",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterEquippedBaggageContainer => FmodParameterSpec {
+                name: "EquippedBaggageContainer",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterExercising => FmodParameterSpec {
+                name: "Exercising",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterFenceTypeHigh => FmodParameterSpec {
+                name: "FenceTypeHigh",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterFenceTypeLow => FmodParameterSpec {
+                name: "FenceTypeLow",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterFireSize => FmodParameterSpec {
+                name: "FireSize",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterFirearmDistance => FmodParameterSpec {
+                name: "FirearmDistance",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterFirearmInside => FmodParameterSpec {
+                name: "FirearmInside",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterFirearmRoomSize => FmodParameterSpec {
+                name: "FirearmRoomSize",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterFogIntensity => FmodParameterSpec {
+                name: "FogIntensity",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterFootstepMaterial => FmodParameterSpec {
+                name: "FootstepMaterial",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterFootstepMaterial2 => FmodParameterSpec {
+                name: "FootstepMaterial2",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterHardOfHearing => FmodParameterSpec {
+                name: "HardOfHearing",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterInside => FmodParameterSpec {
+                name: "Inside",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterIsStashTile => FmodParameterSpec {
+                name: "IsStashTile",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterLocalPlayer => FmodParameterSpec {
+                name: "LocalPlayer",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterMeleeHitSurface => FmodParameterSpec {
+                name: "MeleeHitSurface",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterMoodlePanic => FmodParameterSpec {
+                name: "MoodlePanic",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicActionStyle => FmodParameterSpec {
+                name: "MusicActionStyle",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicIntensity => FmodParameterSpec {
+                name: "MusicIntensity",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicLibrary => FmodParameterSpec {
+                name: "MusicLibrary",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicState => FmodParameterSpec {
+                name: "MusicState",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicThreat => FmodParameterSpec {
+                name: "MusicThreat",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicToggleMute => FmodParameterSpec {
+                name: "MusicToggleMute",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicWakeState => FmodParameterSpec {
+                name: "MusicWakeState",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicZombiesTargeting => FmodParameterSpec {
+                name: "MusicZombiesTargeting",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterMusicZombiesVisible => FmodParameterSpec {
+                name: "MusicZombiesVisible",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterOcclusion => FmodParameterSpec {
+                name: "Occlusion",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterOverlapFoliageType => FmodParameterSpec {
+                name: "OverlapFoliageType",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterPlayerDistance => FmodParameterSpec {
+                name: "PlayerDistance",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterPlayerHealth => FmodParameterSpec {
+                name: "PlayerHealth",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterPowerSupply => FmodParameterSpec {
+                name: "Electricity",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterRainIntensity => FmodParameterSpec {
+                name: "RainIntensity",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterRoomSize => FmodParameterSpec {
+                name: "RoomSize",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterRoomType => FmodParameterSpec {
+                name: "RoomType",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterRoomTypeEx => FmodParameterSpec {
+                name: "RoomTypeEx",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterSeason => FmodParameterSpec {
+                name: "Season",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterShoeType => FmodParameterSpec {
+                name: "ShoeType",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterSinkType => FmodParameterSpec {
+                name: "SinkType",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterSnowIntensity => FmodParameterSpec {
+                name: "SnowIntensity",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterStorm => FmodParameterSpec {
+                name: "Storm",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterStreamerMode => FmodParameterSpec {
+                name: "StreamerMode",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterTemperature => FmodParameterSpec {
+                name: "Temperature",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterTimeOfDay => FmodParameterSpec {
+                name: "TimeOfDay",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterTripObstacleType => FmodParameterSpec {
+                name: "TripObstacleType",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleBrake => FmodParameterSpec {
+                name: "VehicleBrake",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleEngineCondition => FmodParameterSpec {
+                name: "VehicleEngineCondition",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleGear => FmodParameterSpec {
+                name: "VehicleGear",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleHitLocation => FmodParameterSpec {
+                name: "VehicleHitLocation",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleLoad => FmodParameterSpec {
+                name: "VehicleLoad",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleRPM => FmodParameterSpec {
+                name: "VehicleRPM",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleRoadMaterial => FmodParameterSpec {
+                name: "VehicleRoadMaterial",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleSkid => FmodParameterSpec {
+                name: "VehicleSkid",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleSpeed => FmodParameterSpec {
+                name: "VehicleSpeed",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleSteer => FmodParameterSpec {
+                name: "VehicleSteer",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterVehicleTireMissing => FmodParameterSpec {
+                name: "VehicleTireMissing",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterWaterSupply => FmodParameterSpec {
+                name: "Water",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterWeatherEvent => FmodParameterSpec {
+                name: "WeatherEvent",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterWindIntensity => FmodParameterSpec {
+                name: "WindIntensity",
+                scope: FmodParameterScope::Global,
+            },
+            Self::ParameterZombieState => FmodParameterSpec {
+                name: "ZombieState",
+                scope: FmodParameterScope::Local,
+            },
+            Self::ParameterZoneWaterSide => FmodParameterSpec {
+                name: "ZoneWaterSide",
+                scope: FmodParameterScope::Global,
+            },
         }
     }
 
@@ -382,13 +619,31 @@ impl AudioParameterKind {
             // zombie.audio.parameters.ParameterCharacterElevation.calculateCurrentValue
             Self::ParameterCharacterElevation => ctx.character_elevation,
             // zombie.audio.parameters.ParameterCharacterInside.calculateCurrentValue
-            Self::ParameterCharacterInside => if ctx.character_inside { 1.0 } else { 0.0 },
+            Self::ParameterCharacterInside => {
+                if ctx.character_inside {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             // zombie.audio.parameters.ParameterCharacterMovementSpeed.calculateCurrentValue
             Self::ParameterCharacterMovementSpeed => ctx.character_movement_speed,
             // zombie.audio.parameters.ParameterCharacterMoving.calculateCurrentValue
-            Self::ParameterCharacterMoving => if ctx.character_moving { 1.0 } else { 0.0 },
+            Self::ParameterCharacterMoving => {
+                if ctx.character_moving {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             // zombie.audio.parameters.ParameterCharacterOnFire.calculateCurrentValue
-            Self::ParameterCharacterOnFire => if ctx.character_on_fire { 1.0 } else { 0.0 },
+            Self::ParameterCharacterOnFire => {
+                if ctx.character_on_fire {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             // zombie.audio.parameters.ParameterCharacterVoicePitch.calculateCurrentValue
             Self::ParameterCharacterVoicePitch => 0.0,
             // zombie.audio.parameters.ParameterCharacterVoiceType.calculateCurrentValue
@@ -400,7 +655,13 @@ impl AudioParameterKind {
             // zombie.audio.parameters.ParameterCurrentZone.calculateCurrentValue
             Self::ParameterCurrentZone => 0.0,
             // zombie.audio.parameters.ParameterDeaf.calculateCurrentValue
-            Self::ParameterDeaf => if ctx.deaf { 1.0 } else { 0.0 },
+            Self::ParameterDeaf => {
+                if ctx.deaf {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             // zombie.audio.parameters.ParameterDeviceVolume.calculateCurrentValue
             Self::ParameterDeviceVolume => ctx.device_volume.clamp(0.0, 1.0),
             // zombie.audio.parameters.ParameterDragMaterial.calculateCurrentValue
@@ -410,7 +671,13 @@ impl AudioParameterKind {
             // zombie.audio.parameters.ParameterEquippedBaggageContainer.calculateCurrentValue
             Self::ParameterEquippedBaggageContainer => 0.0,
             // zombie.audio.parameters.ParameterExercising.calculateCurrentValue
-            Self::ParameterExercising => if ctx.exercising { 1.0 } else { 0.0 },
+            Self::ParameterExercising => {
+                if ctx.exercising {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             Self::ParameterFenceTypeHigh => 0.0,
             Self::ParameterFenceTypeLow => 0.0,
             // zombie.audio.parameters.ParameterFireSize.calculateCurrentValue
@@ -466,7 +733,13 @@ impl AudioParameterKind {
             // zombie.audio.parameters.ParameterPlayerHealth.calculateCurrentValue
             Self::ParameterPlayerHealth => (ctx.player_health / 100.0).clamp(0.0, 1.0),
             // zombie.audio.parameters.ParameterPowerSupply.calculateCurrentValue
-            Self::ParameterPowerSupply => if ctx.power_supply { 1.0 } else { 0.0 },
+            Self::ParameterPowerSupply => {
+                if ctx.power_supply {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             // zombie.audio.parameters.ParameterRainIntensity.calculateCurrentValue
             Self::ParameterRainIntensity => ctx.rain_intensity.clamp(0.0, 1.0),
             // zombie.audio.parameters.ParameterRoomSize.calculateCurrentValue
@@ -514,7 +787,13 @@ impl AudioParameterKind {
             // zombie.audio.parameters.ParameterVehicleTireMissing.calculateCurrentValue
             Self::ParameterVehicleTireMissing => 0.0,
             // zombie.audio.parameters.ParameterWaterSupply.calculateCurrentValue
-            Self::ParameterWaterSupply => if ctx.water_supply { 1.0 } else { 0.0 },
+            Self::ParameterWaterSupply => {
+                if ctx.water_supply {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             // zombie.audio.parameters.ParameterWeatherEvent.calculateCurrentValue
             Self::ParameterWeatherEvent => 0.0,
             // zombie.audio.parameters.ParameterWindIntensity.calculateCurrentValue
@@ -564,13 +843,19 @@ impl ParameterMoodles {
             ("MoodleWet", MoodleType::Wet),
             ("MoodleWindchill", MoodleType::Windchill),
         ];
-        Self { entries: defs.into_iter().map(|(n, m)| (n, m, f32::NAN)).collect() }
+        Self {
+            entries: defs.into_iter().map(|(n, m)| (n, m, f32::NAN)).collect(),
+        }
     }
 
     /// zombie.audio.parameters.ParameterMoodles.update
     pub fn update(&mut self, dead: bool, mut level_of: impl FnMut(MoodleType) -> i32) {
         for (_, mt, val) in &mut self.entries {
-            let v = if dead { 0.0 } else { (level_of(*mt) as f32 / 4.0).clamp(0.0, 1.0) };
+            let v = if dead {
+                0.0
+            } else {
+                (level_of(*mt) as f32 / 4.0).clamp(0.0, 1.0)
+            };
             *val = v;
         }
     }
@@ -593,11 +878,19 @@ pub struct ParameterZone {
 impl ParameterZone {
     /// zombie.audio.parameters.ParameterZone.ParameterZone
     pub fn new(name: impl Into<String>, zone_name: impl Into<String>) -> Self {
-        Self { name: name.into(), zone_name: zone_name.into() }
+        Self {
+            name: name.into(),
+            zone_name: zone_name.into(),
+        }
     }
 
     /// zombie.audio.parameters.ParameterZone.calculateCurrentValue
-    pub fn calculate_current_value(&self, px: f32, py: f32, zones: &[(String, f32, f32, f32, f32)]) -> f32 {
+    pub fn calculate_current_value(
+        &self,
+        px: f32,
+        py: f32,
+        zones: &[(String, f32, f32, f32, f32)],
+    ) -> f32 {
         let mut closest_dist_sq = f32::MAX;
         for (ztype, zx, zy, zw, zh) in zones {
             let forest = self.zone_name.eq_ignore_ascii_case("Forest")
@@ -632,15 +925,32 @@ mod tests {
             character_inside: true,
             ..Default::default()
         };
-        assert_eq!(AudioParameterKind::ParameterPlayerHealth.spec().name, "PlayerHealth");
-        assert!((AudioParameterKind::ParameterPlayerHealth.calculate_current_value(&ctx) - 0.75).abs() < 1e-6);
-        assert_eq!(AudioParameterKind::ParameterVehicleSpeed.calculate_current_value(&ctx), 42.0);
-        assert_eq!(AudioParameterKind::ParameterCharacterInside.calculate_current_value(&ctx), 1.0);
+        assert_eq!(
+            AudioParameterKind::ParameterPlayerHealth.spec().name,
+            "PlayerHealth"
+        );
+        assert!(
+            (AudioParameterKind::ParameterPlayerHealth.calculate_current_value(&ctx) - 0.75).abs()
+                < 1e-6
+        );
+        assert_eq!(
+            AudioParameterKind::ParameterVehicleSpeed.calculate_current_value(&ctx),
+            42.0
+        );
+        assert_eq!(
+            AudioParameterKind::ParameterCharacterInside.calculate_current_value(&ctx),
+            1.0
+        );
 
         let mut moodles = ParameterMoodles::new();
         assert_eq!(moodles.entries.len(), 20);
         moodles.update(false, |m| if m == MoodleType::Endurance { 2 } else { 0 });
-        let end = moodles.entries.iter().find(|(n, _, _)| *n == "MoodleEndurance").unwrap().2;
+        let end = moodles
+            .entries
+            .iter()
+            .find(|(n, _, _)| *n == "MoodleEndurance")
+            .unwrap()
+            .2;
         assert!((end - 0.5).abs() < 1e-6);
         moodles.reset();
         assert!(moodles.entries[0].2.is_nan());

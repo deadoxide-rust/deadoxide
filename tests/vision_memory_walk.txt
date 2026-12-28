@@ -1,0 +1,15 @@
+# The poses of the vision-memory oracle (tools/oracle.d/1730-lightingmemory.sh): the player turns away and walks on, and the
+# library's seen / canSee / couldSee bits, darkMulti and target per square are read after every pose. The DLL state carries
+# from one pose to the next (as in the real game), so what was seen has to stay seen.
+# name x y z forwardX forwardY t_ms   (the t_ms column is unused here)
+# the street south of the house, looking east, then turned back west, then a few steps east looking north, then south
+street_e   8037.5 11567.5 0  1  0    0
+street_w   8037.5 11567.5 0 -1  0    100
+street_e2  8041.5 11567.5 0  1  0    200
+street_n   8041.5 11567.5 0  0 -1    300
+street_s   8041.5 11567.5 0  0  1    400
+# inside, the south-west room: looking north, turned south, then east, then back north
+room_n     8036.5 11561.5 0  0 -1    500
+room_s     8036.5 11561.5 0  0  1    600
+room_e     8036.5 11561.5 0  1  0    700
+room_n2    8036.5 11561.5 0  0 -1    800

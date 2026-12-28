@@ -75,7 +75,7 @@ Decided by the user: decompile the jar and port class by class (as Horizon does)
   - Next: the runtime that picks a node from a state (`AnimLayer` / `LiveAnimNode` over `AnimationVariableSource`), and `ActionContext` transitions.
 - [x] E46 the game's boot events on the ported VM: after the client load, `ZomboidGlobals.Load`, `OnLoadSoundBanks`, `OnGameBoot`, `OnGameStateEnter` (with a `TermsOfServiceState`, then the end of its `enter`) and `OnMainMenuEnter`, in the original's order (`GameWindow.init`, `GameWindow.enter`, the start states), through a port of `Event.trigger` and `LuaEventManager.checkEvent`/`triggerEvent`. Ported: `ZomboidGlobals.Load`, `TermsOfServiceState.fromLua0`, `ObservationFactory`, `SurvivorFactory.add*name`, `SurvivorDesc.addTrouserColor`/`addHairColor` (`ColorInfo.toColor`/`toImmutableColor`, `Color` and `ImmutableColor` from four floats), `PerkFactory.getPerkName`, `ScriptManager.getItemsTag`, `CharacterTraitDefinition.getTraits`, `CharacterProfessionDefinition.getProfessions`, `UIElement` (constructors and the setters the terms window calls), `Core.getScreenWidth`/`getScreenHeight`/`getTermsOfServiceVersion`, the globals `getFMODSoundBank`, `getScriptManager`, `instanceof`, `getISUIStackTrace`, in `zombie/lua/exposed_boot.rs`; exposure 99 classes. New oracle `luaboot` (`LuaBootProbe`, `shared client`, 155934 lines identical): every callback's result (`OnLoadSoundBanks` and `OnGameStateEnter` fail in the original as in the port: no sound bank, no font), the Java state the handlers fill and the upvalues of every printed closure (the handlers' local state, e.g. `ISMoveableDefinitions`' instance). `luaload`/`luaserver`/`luaclient` unchanged. Next: the frame loop's per-frame events (`OnRenderTick`, `OnPostUIDraw`, `OnFETick`) or the UI after `TextManager.Init` (the terms window, `LoadMainScreenPanel`), or `GameWindow.initShared` before the load (`PerkFactory.init`, `ScriptManager.Load`).
 - [x] E47 vehicle scripts by direct port: `zombie.scripting.objects.VehicleScript` (`Load` with `template = ...`/`template! = ...`, `LoadTemplate` and the `copy*From` methods, every child-block loader, `LoadTable`/`checkIntegerKey`, `globMatch`, `Loaded` as on a server with `initCrawlOffsets`, the nested classes and their `makeCopy`), `VehicleTemplate.getScript`, `ModelAttachment`, `ImmutableColor(float, float, float)`, `org.joml.Vector2f`, and the VehicleTemplate/vehicle buckets of `ScriptManager` with `getVehicleTemplate` and `resolveItemType`. `tests/original_probe/VehiclesProbe.java`, `pz-dump vehicles`: `sh tools/oracle.sh vehicles` → `OK   vehicles: 354986 lines identical` (241 vehicles, 69 templates of which 44 built). Also `ScriptParser.readBlock` fixed (the character after a child's `}` is skipped; headers split on Java whitespace), proved by the new crafted-text case `scriptparser` (196 lines identical). Not reproduced: a template cycle through another template, regex metacharacters in part globs (see COMPATIBILITY.md).
-- [x] E48 the real game's init order, so the Lua state has what a real client has: `luagame` runs the original client's startup steps headless (`MainScreenState.main`, `GameWindow.mainThreadInit`, `init`, `initShared`, `enter`; the steps that need a window, OpenGL, FMOD or a native library are listed in COMPATIBILITY.md with their evidence), then `luaboot`'s load and events, and dumps the Lua state, the Java state and the UI element tree. Ported: the startup (`zombie/game_window.rs`), `PerkFactory.init`, trait and profession definitions, texture packs, `UIElement`/`UIManager`/`UITransition`, `Core`'s 158 options as `ConfigOption`s with `saveOptions`, key maps, `MapGroups`, `Keyboard.getKeyName`, `SystemDisabler`, `PerformanceSettings`, `Translator` languages, the Lua file API, `VoiceManager`'s table. `luagame` 201101 lines identical; `luaload`/`luaserver`/`luaclient`/`luaboot` unchanged. The main menu does not open fully in the original either: both runs stop in `MainOptions:addKeybindingPanel` (no `Keyboard.initKeyNames` without LWJGL's keyboard). Next: the frame loop (`UIManager.update`/`render` with a real or null renderer), or the LWJGL keyboard names to let the options screen finish.
+- [x] E48 the real game's init order, so the Lua state has what a real client has: `luagame` runs the original client's startup steps headless (`MainScreenState.main`, `GameWindow.mainThreadInit`, `init`, `initShared`, `enter`; the steps that need a window, OpenGL, FMOD or a native library are listed in COMPATIBILITY.md with their evidence), then `luaboot`'s load and events, and dumps the Lua state, the Java state and the UI element tree. Ported: the startup (`zombie/game_window.rs`), `PerkFactory.init`, trait and profession definitions, texture packs, `UIElement`/`UIManager`/`UITransition`, `Core`'s 158 options as `ConfigOption`s with `saveOptions`, key maps, `MapGroups`, `Keyboard.getKeyName`, `SystemDisabler`, `PerformanceSettings`, `Translator` languages, the Lua file API, `VoiceManager`'s table. `luagame` 201101 lines identical; `luaload`/`luaserver`/`luaclient`/`luaboot` unchanged. At that point both runs stopped in `MainOptions:addKeybindingPanel` (no `Keyboard.initKeyNames` without LWJGL's keyboard); since then `Keyboard.create` runs headless and, as of 2026-11-26, the whole main menu runs on both sides (`luagame` 340482 lines, `menudraw` 445, docs/COMPATIBILITY.md). Next: the frame loop (`UIManager.update`/`render` with a real or null renderer), or the LWJGL keyboard names to let the options screen finish.
 - [x] E49 XUI scripts (UI skins, styles, layouts) by direct port: `zombie.scripting.ui.XuiManager.ParseScripts` with `XuiSkin` (imports, colours, entity/component UI styles, default and named Lua styles), `XuiLuaStyle` (`ReadConfigs`, `loadVar`, `copyVarsFrom`, the `XuiVar` subclasses), `XuiVarType`/`XuiAutoApply`/`XuiScriptType`, `zombie.scripting.objects.XuiConfigScript`/`XuiColorsScript`/`XuiLayoutScript`/`XuiSkinScript`, a shared `BaseScriptObject`, `zombie.core.Colors`, `zombie.entity.ComponentType`, and the six XUI buckets in `ScriptManager`; oracle `xui` (XuiProbe) OK, 98089 lines. The layout side (`XuiScript` and friends) is not ported: vanilla has no layout, style or default-style block.
 - [x] E50 mod loading by direct port: `zombie.gameStates.ChooseGameInfo` (`Mod` with every `mod.info` key, the version folder and source, `readModInfo`, `getModDetails`, `getAvailableModDetails`, `isAvailable` with the shared `tempStrings`), the mod side of `zombie.ZomboidFileSystem` (cache dir `mods`, `-modfolders` order, `getModVersionDirName` over `42`/`42.x`/`common`, `loadMods`/`loadModAndRequired`/`loadMod` into the file map, `getRelativeFile(URI, String)`, `getDirectoryString`, `isKnownFile`), `zombie.modding.ActiveMods`/`ActiveModsFile.read`, `zombie.core.GameVersion`, `Translator.readModTranslation`; oracle `mods` (ModsProbe over the crafted mods of `tests/mods_cases.txt`) OK, 1627 lines. Not ported: the Steam folders, pack/tiledef loading, `ActiveModsFile.write`, `checkMissingMaps`.
 - [x] E51 weather and climate by direct port: `zombie.iso.weather.ClimateManager` (the 13 floats, 2 colours and the snow bool with their override/admin/mod layers, `AirFront`, day infos, season colours, `update` with the sandbox overrides, `updateValues`, snow and view distance, `CalculateWeatherFrontStrength`, `load`), `ClimateValues`, `ClimateForecaster` (40 forecasts with dummy weather periods), `ClimateMoon`, `WeatherPeriod` (`createWeatherPattern`, `createStage`, `update`, `updateCurrentStage`), `ThunderStorm` (clouds, movement, thunder events), `SimplexNoise`, `zombie.erosion.season.ErosionSeason` with `Noise2D`, and the clock core of `GameTime.update`; oracle `climate` (ClimateProbe inside the booted original dedicated server, 13 scenarios incl. a storm with running clouds, a blizzard, a tropical storm, the ClimateCycle/FogCycle/Rain/DayNightCycle options and the Winter is Coming, The Descending Fog and A Storm is Coming modes) OK, 306807 lines. `ClimateMain.lua`'s `OnClimateManagerInit` handler is replayed from the player's file by a strict stand-in (`climate_main_lua.rs`), not run on the Lua VM; the Lua events, the network packets, the client side (wind tick, lightning, thunder sounds) and thunder clouds that follow a player are not ported.
@@ -105,8 +105,25 @@ Upstream added direct Java-derived `Clothing`/`ClothingPatch`/`BloodClothingType
 ### WorldGen follow-up audit (2026-11-29)
 
 The later chunk-building and streaming work covers `WorldGenChunk`, `WorldGenTile`, `ChunksCache`, biome rasters, blending, attachments, prefabs and a partial native chunk writer. The 2026-11-29 source audit corrected the biome inheritance regression, procedural chunk bounds and the scene's streaming/cache integration. See `COMPATIBILITY.md` for the re-run oracle evidence and the remaining UNKNOWN cases. `ZoneGenerator` (foraging, animal paths and tree counts) is still not ported; the existing special-zone oracle covers `WorldGenZone`/Rocks geometry only. Object identity/pool reuse, road overlap iteration, exact streaming scheduling and complete native writeback remain open.
+## MainScreenState closed on Linux — 2026-12-07
+
+24/24 method names cited; the ms* and menu oracle cases pass on Linux (docs/COMPATIBILITY.md, with what stays out of
+`main`). Next, in the agreed order: boot (GameStateMachine, TermsOfServiceState, TISLogoState), GameLoadingState,
+IngameState. All three have their control flow ported behind hosts (2026-12-07); `MenuSession` hosts
+GameLoadingState with the world load stubbed (`--menu --loading`). (2026-12-08) A real host now makes the IngameState
+after the loading screen (`lua::ingame_host`) on the world IsoWorld.init loaded, and the client shows the world scene in
+the menu's window. The scene now takes about 13 s to make instead of 45 s (`ZomboidFileSystem.init` no longer stats each
+media entry two or three times). The reported flicker is the camera's fractional offset while it moves (the original
+truncates it in `PlayerCamera.getOffX`); `--capture-frames` and `--hold-keys` measure it. (2026-12-09) That truncation
+is ported in the scene's draw (`Camera::player_camera`); at zoom 0.5 a one-world-pixel step still changes the 2:1
+downscale's phase, as it does in the game zoomed out (measured 2026-12-09); at 100% the game steps by whole pixels. (2026-12-09) The render-side scene reads no chunk and builds no WorldGen: it
+takes the World Streamer's first snapshot (chunks read once, first frame ~1.2 s earlier). From the menu it also takes the
+menu session's meta grid (the save's room flags, instead of `Random(1)`). (2026-12-09) The session's UI is composited over the world (today only its version line: the HUD needs
+`OnCreatePlayer`). (2026-12-09) players[0] is loaded and `OnCreatePlayer` fires with it.
+Next: the IsoPlayer object's methods the HUD's handlers call (getPlayerNum, getJoypadBind, isDead, ...).
+
 ## Mode / assumptions
-- Compatible runtime, loads original content from the user's install (build 25485521, see `reference.lock.json`).
+- Compatible runtime, loads original content from the user's install (target build 27379912, see `reference.lock.json` and the migration status in `docs/COMPATIBILITY.md`).
 - Goal stated by user: full working game. This is a multi-year-scale scope; work proceeds in measured slices.
 - Decompiling `projectzomboid.jar` (REA) is allowed as a hint only; no decompiled output is copied or committed.
 - No GPU deps until a slice needs them (wgpu planned for the render slice).
@@ -215,7 +232,7 @@ The later chunk-building and streaming work covers `WorldGenChunk`, `WorldGenTil
 ## Slices
 - [x] S0 workspace + `zomboid-ctl check <root>` content inventory (4112 lotheader/lotpack pairs, 2 map sets).
 - [x] S1 lotheader (names,width,height,minLevel,maxLevel) + lotpack chunk decode (roomId + tile ids per 8x8 square, skip runs). Verified structurally on all Muldraugh cells: 4,162,560 chunks, 0 length mismatches. Not yet decoded: rooms/buildings/zombie-intensity tail of lotheader; tile-id→name/texture mapping (S2).
-- [~] S2 texture packs decoded (PZPK v0/v1; 24/24 packs, 65,236 subtextures, exact end-of-file). Map tile ids index lotheader tile_names (verified on 3 cells; max id = names-1). Muldraugh names: 26063 distinct, 82 unresolved vs packs (camping_03/04_*; cause unknown). TODO: *.tiles.txt tile properties loader, PNG decode, name→atlas rect lookup.
+- [~] S2 texture packs decoded (PZPK v0/v1; 24/24 packs, 65,236 subtextures, exact end-of-file). Map tile ids index lotheader tile_names (verified on 3 cells; max id = names-1). Muldraugh names: 26063 distinct, 82 unresolved vs packs (camping_03/04_*; cause unknown). CORRECTED 2026-12-08: the game looks names up in IsoSpriteManager.namedMap, not in the packs; 25,927 are sprites there and 136 are missing in the original too (oracle `tilenames`); pages are decoded since then (oracle `texturepacks-all`). TODO: *.tiles.txt tile properties loader, PNG decode, name→atlas rect lookup.
 - [~] S3 wgpu client (crates/zomboid-client): multi-cell region loader (`zomboid-client <root> 40_38:42_40`), 1,121,953 instanced sprites for 3x3 cells (town of Muldraugh) in a layered 8192x8192 texture array, ~2.7 s load; window with pan/zoom/level cut; offscreen readback via --shot (verified by eye, seams between cells continuous). Window ran 12 s without crash earlier (single cell); region window not interactively verified. 82 tile names (camping_*, vegetation_*...) are defined in newtiledefinitions.tiles.txt but absent from all packs (88,432 instances in the 3x3 region); assumed blank slots, UNVERIFIED. TODO: streaming instead of fixed region, tiles.txt properties, game-screenshot diff.
 - [~] S4 tile props parsed (33,568 defs). media/scripts: generic block parser (`zomboid-content::script`), 1004/1004 files parse with balanced braces; block counts agree with grep for craftRecipe (969) and vehicle (241); 5,105 `item` blocks (incl. nested ingredient forms), 4,090 model, 3,140 sound. Structure only, property semantics (items/recipes/vehicles) not interpreted. Lua harness `crates/zomboid-lua` (mlua Lua 5.1): compile 1394/1395 (`0.0f` Kahlua literal in ISFluidEmptyAction.lua:48); execution under a permissive Java-API stub shared 372/2, client 717/10, server 260/34 — stubs hide failures, NOT compatibility; 132 undefined globals touched. NEXT: ScriptManager over parsed scripts exposed to Lua, real Events/getText/sandbox options, rerun and diff vs a real-game Lua log (not yet captured).
 - [~] S5 first sim step: window-free `sim.rs` (collision grid from tile props, axis-separated player step, 2 unit tests) + player marker (red block, not a real character) walking with WASD in screen directions, camera follows. Collision rules are SIMPLIFIED (doors/windows passable, no diagonal rule, no objects/furniture flags) and not diffed against the original. No zombies, no time/tick loop, no oracle dumps.
@@ -276,6 +293,40 @@ Added the original seeded cellular generator and bounded integer operation, vali
 ### Partial Lua fish abundance and lure selection (2026-11-12)
 
 Connected `getFishAbundance` to restored and newly added chum where no eligible natural fish point needs saved zone state. The installed FishingZones.lua and Fish.lua now run through a controlled chum-to-lure-selection scenario matching the Java original. Other positions explicitly error until fishing zone state is ported; no-fish-zone indexing reproduces the measured original behavior. See the ledger for fixtures and limitations.
+
+## After the port: optimisation stages (idea, 2026-11-27)
+
+Not started, nothing measured. The direct port keeps the original's algorithms, operation order and RNG draws so the
+oracles can prove it byte for byte; until the port is complete, the only gains are the runtime's (no GC, compact
+memory, native code from the start). Once it is complete, the oracles become the safety net for changing *how* the
+port computes, never *what* it computes:
+
+1. **Measure first.** Time and peak memory of the original vs the port on the same machine and inputs: boot to the main
+   menu, `media/lua` load (`luaboot`/`luaclient`), a cell load, a world with many zombies, a heavy mod list. No
+   optimisation without a before/after number.
+2. **Memory layout.** Compact, contiguous structs for squares, objects and chunks instead of Java's object graph (the
+   game asks `-Xmx3072m`); interned strings, arenas per cell.
+3. **Loading.** Parallel Lua compilation, lotpack parsing and texture decoding (all serial in the original); caches of
+   compiled Lua and decoded assets keyed by file hash.
+4. **Lua VM for mods.** Most mods are Lua run by Kahlua (an interpreter written in Java): a faster native VM (register
+   allocation, inline caches, fewer allocations) with the same observable results as Kahlua, checked by the Lua oracles.
+5. **Mass parallelisation.** The original simulates the world mostly on one thread. Split the work that is independent
+   across cores: zombie AI and pathfinding per chunk/region, lighting, erosion, loot generation, item updates, sound
+   occlusion, chunk streaming. The hard part is determinism: the result (and every `Rand` draw) must match the serial
+   order, so each parallel stage needs a defined merge order or per-region RNG streams proven equal to the original's
+   sequence, and the oracles run on both the serial and parallel paths.
+6. **Rendering.** Batch sprites by atlas, cull off-screen chunks, move lighting/visibility to the GPU.
+
+First measurement (2026-11-27, Linux x86-64, same machine, the oracle cases whose outputs are byte-identical, mean of
+3 runs, `/usr/bin/time` wall time and peak RSS; original = the probe on JDK 25 with `-Xmx4g`, port = `pz-dump`, release,
+no optimisation): `luaclient` (load and run all of `media/lua` shared + client) 6.7 s / 541 MB vs 1.8 s / 84 MB;
+`luaboot` (the same plus the boot events up to the main menu) 6.7 s / 550 MB vs 1.8 s / 86 MB: about 3.7x faster and
+6.4x less memory. Caveats: the JVM time includes its startup and JIT warm-up (real for the game's boot, overstated for a
+long session); its peak RSS includes heap slack the GC keeps under `-Xmx4g`; this covers boot and the Lua VM only, not a
+running world. Script: run each case's Java probe and `pz-dump <case> <game> <scratch> shared client` under
+`/usr/bin/time -f "%e s %M KB"` from the game folder.
+
+Each stage is its own slice with the usual proof: the oracle diffs stay identical and the measurement shows the gain.
 
 ### World generation: simplex foundation (2026-11-21)
 
@@ -379,5 +430,57 @@ Original non-muted Crouch key edge, IsoPlayer.updateSneakKey, actual grid sneak 
 - **1:1 Pillar 10 — Complete New-Game Flow: `NewGameScreen.lua` (`PLAYSTYLE`) & `CharacterCreationMain.lua` (`CHOOSE OCCUPATION & TRAITS`) (2026-12-08)**: Added 1:1 `NewGameScreen.lua` (`--ui-newgame`, clickable `SOLO` on `Title Screen`, `APOCALYPSE / SURVIVOR / BUILDER / CUSTOM SANDBOX` presets over `Title.png` with `BACK / NEXT`) and 3-column `CharacterCreationMain.lua` (`--ui-charcreate`, 10 occupations + points balance, centered `male_base` silhouette + survivor identity/spawn, 10-square `MAJOR SKILLS` bars, `BACK / RANDOM / PLAY`), completing the entire end-to-end PZ B42 screen flow (`zomboid-ui` **14/14 passed**, 0 warnings). Verified in `screenshots/port_2026-12-08_newgame_1to1.png`, `port_2026-12-08_charcreate_1to1.png`, and `port_2026-12-08_newgame_charcreate_1to1.gif`.
 - **1:1 Pillar 11 — Interactive Playstyle/Occupation Selection, `SandboxOptionsScreen.lua` (269 Options), & `F5`/`SAVE` Toast (2026-12-09)**: Made `NewGameScreen.lua` playstyle rows (`SelectPlaystyle`) and `CharacterCreationMain.lua` occupation rows (`SelectOccupation`, `UiState::apply_occupation` live perk/points recalculation, `CharCreateRandom`) interactive; added 1:1 2-column `SandboxOptionsScreen.lua` (`--ui-sandbox`, opened via `CUSTOM SANDBOX → NEXT` with 8 clickable categories across the 269 ported `SandboxOptions` and `BACK / PRESETS / NEXT`); added `Game Saved` toast notification on `MenuSave` and `F5` quick-save (`zomboid-ui` **15/15 passed**, `zomboid-client` release build **0 warnings**).
 - **E65m — Zombie Senses, `WorldSoundManager`, `ZombieGroupManager`, & Active/Inactive Phases (2026-12-22)**: Ported 1:1 `zombie.WorldSoundManager` (`world_sound_manager.rs`), `zombie.ai.ZombieGroupManager` + `zombie.characters.ZombieGroup` (`zombie_group_manager.rs`), `IsoZombie` hearing/vision/spotting/inactivity (`iso_zombie_sense.rs`, `iso_zombie.rs`, `iso_zombie_sp.rs`, `zombie_turn_alerted.rs`), and `GameTime` activity-phase methods (`game_time.rs`). Verified byte-identical against Java 42.21.0: `sh tools/oracle.sh zombiesense` → **1,196 lines identical** (`tests/golden/engine/zombiesense.sha256`, `oracle_hashes::zombiesense_matches_original`).
-- **E65n — `BrokenFences` & `BentFences` Runtime 1:1 (2026-12-22)**: Ported 1:1 `zombie.iso.BrokenFences` (`broken_fences.rs`), `zombie.iso.BentFences` (`bent_fences.rs`), navigable `IsoGridSquare.testPathFindAdjacent`/`getN`/`getS`/`getW`/`getE` (`iso_grid_square.rs`), and `IsoObject`/`IsoThumpable` fence helpers (`iso_object.rs`). Verified byte-identical against Java 42.21.0 over real Kahlua-loaded `BrokenFences.lua` + `BentFences.lua`: `sh tools/oracle.sh fences` → **468 lines identical** (`tests/golden/engine/fences.sha256`, `oracle_hashes::fences_matches_original`).
-- **E65o — Zombie Obstacle Branches & `BrokenFences`/`BentFences` Wiring 1:1 (2026-12-23)**: Ported 1:1 zombie `cognition == 1` door/window opening (`IsoDoor.ToggleDoorActual` + vanilla line 1626 NPE parity, `IsoWindow.ToggleWindow`), `ThumpState.lungeThroughDoor` + `LosUtil.lineClearCollide` (`iso_grid_square.rs`), metal sheet / metal-bar barricades (`IsoBarricade.Thump`/`Damage`), sprinter fence climbing (`ClimbOverFenceState`), broken-glass blood (`ClimbThroughWindowState`: 5× Head, 4× Neck, 3× Torso_Upper), and live `BrokenFences`/`BentFences` wiring into `IsoObject.Thump`, `checkBreakHoppable`, `checkBreakBendableFence`, and `climbOverFence` (`iso_zombie_thump.rs`, `iso_zombie_climb.rs`, `iso_zombie_move.rs`, `iso_zombie_sp.rs`). Verified byte-identical against Java 42.21.0 across 14 Rosewood scenarios: `sh tools/oracle.sh zombieobstacles` → **12,729 lines identical** (`tests/golden/engine/zombieobstacles.sha256`, `oracle_hashes::zombieobstacles_matches_original`).
+
+## Start-of-world timing (2026-12-12, Windows, release, `profile` copy of save 2026-11-28_18-31-51)
+
+Measured with `zomboid-client .. --menu --cachedir <copy of profile> --menu-save <save> --auto-click --start-phases`
+(the whole Continue-to-world start without hands; `--no-prefetch` turns the loading-screen worker off). All of it ran on the
+main thread; the original does this work on GameLoadingState's loader thread before "click to start" shows.
+
+| Phase after the click | before (ms) | after (ms) |
+|---|---|---|
+| menu session click + world_for_scene clone | ~250 | ~400 |
+| scene: streamer spawn + mirror + wait for first snapshot | ~6700 | ~1300 (worker was started in the loading screen) |
+| DesktopPlayer::new (animation clips 8300 -> 2100 with parallel .X parsing) | ~8700 | ~2200 |
+| combat init | ~1000-1400 | ~800 |
+| GPU device + Gfx::new | ~5400 | ~3200 |
+| Lua inventory preload | ~4000-4600 | ~2900-4000 |
+| total click -> first world frame | ~29000-34000 | ~11000 |
+
+UNKNOWN: numbers vary 20-30% with other builds running on the machine. Still serial on the main thread (Rc-based, not
+`Send`): DesktopPlayer, combat init, Lua inventory, Gfx::new. The World Streamer worker now starts when the loading screen
+has its player (`MenuSession::world_prefetch_start`) and `world_streamer_busy` keeps the loading screen up after the
+click until its first snapshot is ready (WorldStreamer.isBusy).
+
+### The world loaded before "click to start" (2026-12-12, feat/load-before-click)
+
+In the original the GameLoadingThread waits at `assetLock2` until `update` sees `!ModelManager.isLoadingAnimations() &&
+!GameWindow.fileSystem.hasWork()`, and only then runs its tail to `SendDone`: "click to start" shows when the world is in.
+The port now does the same with the window client's world scene as the asset work: `MenuSession::client_assets_loading`
+is `GameWindow.fileSystem.hasWork`, the loader parks at `assetLock2` while it is set (`GameLoadingState::loader_parked`,
+`resume_loader` after `update` clears the flag), and `menu.rs`'s Flow makes the scene one stage per loading-screen frame
+(`prepare_world_step` in main.rs): the App (`run_main_with_character`), the native player in two stages
+(`App::player_step`), the world renderer's scene-free part on its own thread on the menu's device (`Gfx::new_unbound`),
+the scene's source pages polled (`WorldDepth::poll_page_requests`), then `LiveParts` (renderers, Lua inventory, zombie
+visuals, warmup). The player's `.X` animations are parsed ahead on a thread (`animation_clips::preparse_x_files`).
+After the click `resumed` only makes the surface. `--no-preload` keeps the old after-click path; a new game still makes
+its scene after the click (its character is chosen in the loading screen's Lua).
+
+Same command, same machine (3 runs each; a busy machine, so +-30%):
+
+| | before (ms) | after (ms) |
+|---|---|---|
+| click -> first world frame | 20800 | 100-160 |
+| longest loading-screen frame (time between two redraws, before the click) | 3500 (and the 20.8 s after the click) | 3600-4300 |
+| stage: scene (mirror + snapshot), one frame | (after the click) | 1600-2700 |
+| stage: DesktopPlayer (saved player, file system, clips), one frame | (after the click) | 3200-3800 |
+| stage: combat init + live zombies, one frame | (after the click) | 1000-1300 |
+| stage: Lua inventory preload, one frame | (after the click) | 3300-4100 |
+| world renderer (thread) / source pages (polled, no frame blocked) | 5000 on the main thread | 700 / 3600-4300 |
+
+Still blocking a frame (not `Send`, not split yet): the mirror scene load, the DesktopPlayer (load_saved_player +
+SelectedCharacter ~1000, ZomboidFileSystem::init ~400, PlayerLocomotionAssets ~1900 with the clips pre-parsed, LocalPlayer
+~300), combat init and the Lua inventory VM. The goal of no frame above ~100 ms is NOT met: those four stages are 1-4 s each.
+
+- **E65n — `BrokenFences` & `BentFences` Runtime 1:1 (2026-12-22)**: Ported 1:1 `zombie.iso.BrokenFences` (`broken_fences.rs`), `zombie.iso.BentFences` (`bent_fences.rs`), navigable `IsoGridSquare.testPathFindAdjacent`/`getN`/`getS`/`getW`/`getE` (`iso_grid_square.rs`), and `IsoObject`/`IsoThumpable` fence helpers (`iso_object.rs`). Verified byte-identical against Java 42.21.0 over real Kahlua-loaded `BrokenFences.lua` + `BentFences.lua`: `sh tools/oracle.sh fences` → **468 lines identical** on 42.21.0, the same 468 on 42.23.0 (`tests/golden/engine/fences.<os>.sha256`, `oracle_hashes::fences_matches_original`).
+- **E65o — Zombie Obstacle Branches & `BrokenFences`/`BentFences` Wiring 1:1 (2026-12-23)**: Ported 1:1 zombie `cognition == 1` door/window opening (`IsoDoor.ToggleDoorActual` + vanilla line 1626 NPE parity, `IsoWindow.ToggleWindow`), `ThumpState.lungeThroughDoor` + `LosUtil.lineClearCollide` (`iso_grid_square.rs`), metal sheet / metal-bar barricades (`IsoBarricade.Thump`/`Damage`), sprinter fence climbing (`ClimbOverFenceState`), broken-glass blood (`ClimbThroughWindowState`: 5× Head, 4× Neck, 3× Torso_Upper), and live `BrokenFences`/`BentFences` wiring into `IsoObject.Thump`, `checkBreakHoppable`, `checkBreakBendableFence`, and `climbOverFence` (`iso_zombie_thump.rs`, `iso_zombie_climb.rs`, `iso_zombie_move.rs`, `iso_zombie_sp.rs`). Verified byte-identical against Java 42.21.0 across 14 Rosewood scenarios: `sh tools/oracle.sh zombieobstacles` → **12,729 lines identical** on 42.21.0, 12,799 on 42.23.0 (`tests/golden/engine/zombieobstacles.<os>.sha256`, `oracle_hashes::zombieobstacles_matches_original`).

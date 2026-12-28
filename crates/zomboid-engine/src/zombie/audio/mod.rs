@@ -1,7 +1,19 @@
 //! Package `zombie.audio`: the sound script data (GameSound, GameSoundClip) and the music configuration the client
 //! scripts fill.
+pub mod ambient_stream_manager;
+pub mod ambient_walls;
+pub mod audio_system;
+pub mod fire_sounds;
+pub mod flies_sound;
 pub mod fmod_parameter;
+pub mod footstep;
 pub mod game_sound;
+pub mod meta_sounds;
 pub mod music_intensity_config;
+pub mod music_status;
 pub mod music_threat_config;
+pub mod object_ambient_emitters;
 pub mod parameters;
+pub mod player_sounds;
+pub mod sound_manager;
+pub mod zombie_sounds;

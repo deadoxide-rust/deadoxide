@@ -9,11 +9,12 @@
 //!
 //! Not ported (UNKNOWN, each returns `Err` where the original would run it on state this port can reach): bone poses
 //! and bone masks, the deferred (root) movement a track produces and `AnimationPlayer.DoAngles`, ragdoll simulation
-//! and ragdoll nodes, grappling, node blend curves, the animation recorder and the debug monitor.
+//! and ragdoll nodes, node blend curves, the animation recorder and the debug monitor.
 //!
 //! The original's comparisons and branches are kept as written: `!(x <= 0.0)` differs from `x > 0.0` for NaN, and the
 //! two branches of the percentage-event test are identical in the Java.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::if_same_then_else)]
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -23,16 +24,20 @@ use super::anim_node::AnimNode;
 use super::anim_transition::AnimTransition;
 use super::animation_set::AnimationSet;
 use super::animation_variable_reference::AnimationVariableReference;
+use super::grapple_offset_behaviour::GrappleOffsetBehaviour;
 use super::i_animation_variable_source::IAnimationVariableSource;
 use crate::java::{self, Random};
+use crate::zombie::characters::grapple::{Grapple, NodeGrapple, Tween};
 use crate::zombie::core::math::pz_math;
 use crate::zombie::core::random::rand_abstract::RandAbstract;
+use crate::zombie::core::skinnedmodel::animation::animation_clip::{AnimationClip, RagdollClip};
 use crate::zombie::core::skinnedmodel::animation::animation_clips::AnimationClips;
 use crate::zombie::core::skinnedmodel::animation::animation_player::AnimationPlayer;
 use crate::zombie::core::skinnedmodel::animation::animation_track::{
     AnimationTrack, ListenerRef, TrackEvent,
 };
 use crate::zombie::core::skinnedmodel::animation::bone_axis::BoneAxis;
+use crate::zombie::core::skinnedmodel::animation::pose::BonePose;
 use crate::zombie::iso::vector2::Vector2;
 use crate::zombie::util::string_utils;
 
@@ -85,6 +90,9 @@ pub trait AnimatorOwner: IAnimationVariableSource {
         rand: &mut RandAbstract<Random>,
     ) -> Result<(), String>;
 
+    /// The `layer.isBlendingIn() || layer.isBlendingOut()` the event `PlaySoundNoBlend` asks of its layer, told before it.
+    fn note_layer_blending(&mut self, _blending: bool) {}
+
     /// AnimationVariableReference.setVariable(character, boolean)
     fn set_variable_bool(
         &mut self,
@@ -95,14 +103,9 @@ pub trait AnimatorOwner: IAnimationVariableSource {
     /// IAnimationVariableSlot.setValue(float) of the existing slot named `key` (the `maxTwist` slot).
     fn set_variable_float(&mut self, key: &str, value: f32) -> Result<(), String>;
 
-    /// IGrappleable.isGrappling of `getGrappleable()` (false without one).
-    fn is_grappling(&self) -> bool {
-        false
-    }
-
-    /// IGrappleable.isBeingGrappled of `getGrappleable()` (false without one).
-    fn is_being_grappled(&self) -> bool {
-        false
+    /// `getGrappleable()` (null for an owner without one)
+    fn grapple(&mut self) -> Option<&mut Grapple> {
+        None
     }
 }
 
@@ -148,6 +151,8 @@ pub struct LiveAnimNode {
     pub is_blend_field: bool,
     transition_in: TransitionIn,
     animation_tracks: Vec<u32>,
+    ragdoll_tracks: Vec<u32>,
+    running_ragdoll_track: Option<u32>,
     pub node_anim_time: f32,
     pub prev_node_anim_time: f32,
     blending_in: bool,
@@ -155,6 +160,7 @@ pub struct LiveAnimNode {
     transition_out: Option<Rc<AnimTransition>>,
     while_alive_flags: Vec<WhileAliveFlag>,
     cached_random_anim: String,
+    grapple_tween: Tween,
 }
 
 impl LiveAnimNode {
@@ -172,6 +178,8 @@ impl LiveAnimNode {
             is_blend_field: false,
             transition_in: TransitionIn::default(),
             animation_tracks: Vec::new(),
+            ragdoll_tracks: Vec::new(),
+            running_ragdoll_track: None,
             node_anim_time: 0.0,
             prev_node_anim_time: 0.0,
             blending_in: false,
@@ -179,6 +187,7 @@ impl LiveAnimNode {
             transition_out: None,
             while_alive_flags: Vec::new(),
             cached_random_anim: String::new(),
+            grapple_tween: Tween::default(),
         }
     }
 
@@ -247,12 +256,13 @@ impl LiveAnimNode {
     }
 
     /// LiveAnimNode.getPlayingTrackAt over `0 .. getPlayingTrackCount()`: the main tracks while the main animation is
-    /// active, then the transition-in track (no ragdoll track is ever running: ragdoll nodes are not ported).
+    /// active, the running ragdoll track, then the transition-in track.
     fn playing_tracks(&self) -> Vec<u32> {
         let mut v = Vec::new();
         if self.is_main_anim_active() {
             v.extend(self.animation_tracks.iter().copied());
         }
+        v.extend(self.running_ragdoll_track);
         if self.is_transitioning_in() {
             if let Some(t) = self.transition_in.track {
                 v.push(t);
@@ -481,6 +491,9 @@ pub struct AdvancedAnimator {
     tracks: Vec<AnimationTrack>,
     /// `SkinningData.animationClips` of the character's `AnimationPlayer`.
     clips: Rc<AnimationClips>,
+    /// `AnimationPlayer.ragdollAnimationClip`: what never changes of it, and its keyframes (made with the first ragdoll
+    /// track)
+    ragdoll_animation_clip: Option<(Rc<AnimationClip>, Rc<RefCell<RagdollClip>>)>,
     /// The transitions `AnimNode.findTransitionTo` has parsed (`AnimTransition.parse` keeps its result in the shared
     /// object), by (from node, index in its `transitions`).
     parsed_transitions: HashMap<(NodeRef, usize), Rc<AnimTransition>>,
@@ -549,6 +562,8 @@ struct PlayParams<'a> {
     deferred_rotation_scale: f32,
     matching_grappled_anim_node: &'a str,
     bone_weights: &'a [super::anim_bone_weight::AnimBoneWeight],
+    /// `isRagdoll`: the ragdollStartTime and the ragdollMaxTime
+    ragdoll: Option<(f32, f32)>,
 }
 
 impl AdvancedAnimator {
@@ -565,6 +580,7 @@ impl AdvancedAnimator {
             set_flag_counters: Vec::new(),
             tracks: Vec::new(),
             clips,
+            ragdoll_animation_clip: None,
             parsed_transitions: HashMap::new(),
             next_layer_id: 2,
             next_node_id: 1,
@@ -620,6 +636,28 @@ impl AdvancedAnimator {
     }
 
     /// The sub layers in slot order.
+    /// zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator.containsAnyIdleNodes: the answer of the last sub-layer
+    /// with live nodes, else the root's.
+    pub fn contains_any_idle_nodes(&self) -> bool {
+        // LiveAnimNode.isIdleAnimActive
+        let idle_active = |n: &LiveAnimNode| {
+            let node = self.anim_set.as_ref().map(|set| node_of(set, &n.source));
+            n.is_active() && node.is_some_and(|a| a.is_ok_and(|a| a.is_idle_anim))
+        };
+        let mut idle = self
+            .root_layer()
+            .get_live_anim_nodes()
+            .iter()
+            .any(idle_active);
+        for id in self.sub_layer_ids() {
+            let nodes = self.layer(id).map_or(&[][..], |l| l.get_live_anim_nodes());
+            if !nodes.is_empty() {
+                idle = nodes.iter().all(idle_active);
+            }
+        }
+        idle
+    }
+
     pub fn sub_layer_ids(&self) -> Vec<u32> {
         self.sub_layers.iter().map(|s| s.anim_layer).collect()
     }
@@ -635,6 +673,40 @@ impl AdvancedAnimator {
     /// Mutate the exact live track identified by an animation event.
     pub fn track_mut(&mut self, id: u32) -> Option<&mut AnimationTrack> {
         self.tracks.iter_mut().find(|t| t.id == id)
+    }
+
+    /// AnimationPlayer.getRagdollSimulationAnimationClip
+    pub fn ragdoll_clip(&self) -> Option<&Rc<RefCell<RagdollClip>>> {
+        self.ragdoll_animation_clip.as_ref().map(|c| &c.1)
+    }
+
+    /// AnimationMultiTrack.containsAnyRagdollTracks
+    pub fn contains_any_ragdoll_tracks(&self) -> bool {
+        self.tracks.iter().any(AnimationTrack::is_ragdoll)
+    }
+
+    /// AnimationMultiTrack.anyRagdollFirstFrame, then initRagdollTransforms(boneTransforms, false)
+    pub fn init_ragdoll_transforms(&mut self, bones: &[BonePose]) {
+        for t in &mut self.tracks {
+            if t.is_ragdoll_first_frame() {
+                t.init_ragdoll_transforms(bones);
+            }
+        }
+    }
+
+    /// AnimationMultiTrack.getActiveRagdollTrack: the ragdoll track that plays with the lowest weight above 0.
+    pub fn get_active_ragdoll_track(&self) -> Option<&AnimationTrack> {
+        let mut found: Option<&AnimationTrack> = None;
+        for t in &self.tracks {
+            if t.is_ragdoll()
+                && t.is_playing
+                && !(t.get_blend_weight() <= 0.0)
+                && found.is_none_or(|f| f.get_blend_weight() > t.get_blend_weight())
+            {
+                found = Some(t);
+            }
+        }
+        found
     }
 
     /// `AnimationPlayer.getMultiTrack().getTracks()`
@@ -679,6 +751,33 @@ impl AdvancedAnimator {
             .as_ref()
             .and_then(|set| node_of(set, &n.source).ok())
             .map_or_else(String::new, |a| n.get_anim_name(a).to_string())
+    }
+
+    /// Whether the root layer has a live node of one of these names (any case)
+    pub fn root_layer_has_node(&self, names: &[&str]) -> bool {
+        let Some(set) = self.anim_set.as_ref() else {
+            return false;
+        };
+        (self.root_layer().get_live_anim_nodes().iter())
+            .filter_map(|n| node_of(set, &n.source).ok())
+            .any(|n| names.iter().any(|v| java::equals_ignore_case(v, &n.name)))
+    }
+
+    /// zombie.seating.SeatingManager.getAnimationTrackFraction: of the first playing main track of the root layer's nodes
+    /// whose name starts with `start`; -1 without one
+    pub fn node_track_fraction(&self, start: &str) -> f32 {
+        let Some(set) = self.anim_set.as_ref() else {
+            return -1.0;
+        };
+        for n in self.root_layer().get_live_anim_nodes() {
+            if node_of(set, &n.source).is_ok_and(|a| a.name.starts_with(start)) {
+                let mut tracks = n.animation_tracks.iter().filter_map(|t| self.track(*t));
+                if let Some(t) = tracks.find(|t| t.is_playing) {
+                    return t.get_current_time_fraction();
+                }
+            }
+        }
+        -1.0
     }
 
     /// AnimLayer.getDepth
@@ -1139,6 +1238,11 @@ impl AdvancedAnimator {
         normalize: bool,
     ) -> Result<(), String> {
         let entries = self.live_track_entries(0.001, normalize);
+        player.live_ragdoll_entries.clear();
+        if entries.iter().any(|e| self.tracks[e.0].is_ragdoll()) {
+            let live = entries.iter().map(|e| (self.tracks[e.0].id, e.3));
+            player.live_ragdoll_entries.extend(live);
+        }
         player.deferred_angle_delta = 0.0;
         player.deferred_rotation_weight = 0.0;
         let mut accum = player.deferred_movement_accum;
@@ -1191,8 +1295,7 @@ impl AdvancedAnimator {
 
     /// AnimationPlayer.Update(deltaT) with `updateBones` false (`IsoGameCharacter.updateAnimPlayer` of a character
     /// that is not drawn): `multiTrack.Update(deltaT)`, each track ticking its time and invoking its listeners. The
-    /// ragdoll controller, `updateAnimation_NonVisualOnly` (the deferred movement, `DoAngles`) and the bone transforms
-    /// the original also runs are not ported (UNKNOWN).
+    /// ragdoll controller before it and the pose after it are the caller's.
     pub fn update_animation_player(&mut self, delta_t: f32, env: &mut Env) -> Result<(), String> {
         if !env.owner.is_player_ready() {
             return Ok(());
@@ -1364,6 +1467,21 @@ impl AdvancedAnimator {
         let depth = self.get_depth(layer);
         let state_name = self.state_name_of_layer(layer);
         let track_copy = track.and_then(|t| self.track(t).cloned());
+        if event
+            .event_name
+            .as_deref()
+            .is_some_and(|n| n.eq_ignore_ascii_case("PlaySoundNoBlend"))
+        {
+            // AnimLayer.isBlendingIn, isBlendingOut
+            let blending = self.layer(layer).is_some_and(|l| {
+                let nodes = l.get_live_anim_nodes();
+                nodes
+                    .iter()
+                    .any(|n| n.is_blending_in() && n.get_weight() < 0.9)
+                    || nodes.iter().any(|n| n.is_blending_out())
+            });
+            env.owner.note_layer_blending(blending);
+        }
         env.owner.on_anim_event(
             depth,
             state_name.as_deref(),
@@ -1529,6 +1647,10 @@ impl AdvancedAnimator {
             return;
         };
         n.animation_tracks.retain(|t| *t != track);
+        n.ragdoll_tracks.retain(|t| *t != track);
+        if n.running_ragdoll_track == Some(track) {
+            n.running_ragdoll_track = None;
+        }
         if n.transition_in.track == Some(track) {
             n.transition_in.track = None;
             n.transition_in.active = false;
@@ -1542,7 +1664,8 @@ impl AdvancedAnimator {
         let Ok(n) = self.node(node_id) else {
             return;
         };
-        let ids = n.animation_tracks.clone();
+        let mut ids = n.animation_tracks.clone();
+        ids.extend(n.running_ragdoll_track);
         for id in ids {
             if let Some(t) = self.track_mut(id) {
                 t.is_playing = are_playing;
@@ -1574,15 +1697,27 @@ impl AdvancedAnimator {
     /// AnimationPlayer.play(StartAnimTrackParameters, AnimLayer): the track of the clip `anim_name`, or `None` when the
     /// clip is not there (the original warns).
     fn player_play(&mut self, layer: u32, p: PlayParams) -> Result<Option<u32>, String> {
-        // AnimationPlayer.play(String, looped, isRagdoll false, ragdollMaxTime -1): the clip by name (with its
-        // keyframes when the clip table loads them)
-        let Some(clip) = self.clips.get_full(p.anim_name)? else {
-            return Ok(None);
+        // AnimationPlayer.play(String, looped, isRagdoll, ragdollMaxTime): the clip by name (with its keyframes when
+        // the clip table loads them), or the player's ragdoll clip
+        let (clip, ragdoll_clip) = if p.ragdoll.is_some() {
+            let num_bones = self.clips.skinning_data().map_or(0, |s| s.num_bones());
+            let (clip, keyframes) = self.ragdoll_animation_clip.get_or_insert_with(|| {
+                let keyframes = Rc::new(RefCell::new(RagdollClip::new(num_bones)));
+                (Rc::new(AnimationClip::ragdoll()), keyframes)
+            });
+            (clip.clone(), Some(keyframes.clone()))
+        } else {
+            let Some(clip) = self.clips.get_full(p.anim_name)? else {
+                return Ok(None);
+            };
+            (clip, None)
         };
+        let (ragdoll_start_time, ragdoll_max_time) = p.ragdoll.unwrap_or((-1.0, -1.0));
         let id = self.next_track_id;
         self.next_track_id += 1;
         let mut track = AnimationTrack::alloc(id);
-        track.start_clip(clip.clone(), p.looped, -1.0);
+        track.start_clip(clip.clone(), p.looped, ragdoll_max_time);
+        track.ragdoll_clip = ragdoll_clip;
         track.name = clip.name.clone();
         track.is_playing = true;
         track.is_primary = p.is_primary;
@@ -1607,15 +1742,16 @@ impl AdvancedAnimator {
         track.set_blend_weight(p.initial_weight);
         track.reverse = p.reverse;
         track.priority = p.priority;
-        track.ragdoll_start_time = -1.0;
+        track.ragdoll_start_time = ragdoll_start_time;
         track.set_matching_grappled_anim_node(p.matching_grappled_anim_node);
         track.set_anim_layer(Some(layer));
         self.tracks.push(track);
         Ok(Some(id))
     }
 
-    /// AnimLayer.startTrackGeneric(liveAnimNode, animName, isPrimaryTrack, speedScale, isRagdoll false, ...): the node
+    /// AnimLayer.startTrackGeneric(liveAnimNode, animName, isPrimaryTrack, speedScale, isRagdoll, ...): the node
     /// is not yet in its layer's list (the original adds it after `startLiveNodeTracks`).
+    #[allow(clippy::too_many_arguments)] // the original's
     fn start_track_generic(
         &mut self,
         layer: u32,
@@ -1624,6 +1760,7 @@ impl AdvancedAnimator {
         anim_name: &str,
         is_primary_track: bool,
         speed_scale: f32,
+        ragdoll_start_time: Option<f32>,
     ) -> Result<(), String> {
         let track = self.player_play(
             layer,
@@ -1643,16 +1780,16 @@ impl AdvancedAnimator {
                 deferred_rotation_scale: src.deferred_rotation_scale,
                 matching_grappled_anim_node: &src.matching_grappled_anim_node,
                 bone_weights: &src.sub_state_bone_weights,
+                ragdoll: ragdoll_start_time.map(|t| (t, src.ragdoll_max_time)),
             },
         )?;
         if let Some(id) = track {
-            if src.blend_curve.is_some() {
-                return Err(
-                    "AnimLayer.startTrackGeneric: a node with a blend curve (track.blendCurve) is not ported"
-                        .into(),
-                );
-            }
             let t = self.track_mut(id).ok_or("track just started is gone")?;
+            // AnimNode.getBlendCurve
+            t.blend_curve = src
+                .blend_curve
+                .as_ref()
+                .and_then(|s| s.interpolator.clone());
             t.add_listener(ListenerRef::Node(node.id));
             // LiveAnimNode.addMainTrack
             if !src.is_looped && !src.stop_anim_on_exit && src.early_transition_out {
@@ -1662,7 +1799,11 @@ impl AdvancedAnimator {
                     t.trigger_on_non_looped_anim_fade_out_event = true;
                 }
             }
-            node.animation_tracks.push(id);
+            if ragdoll_start_time.is_some() {
+                node.ragdoll_tracks.push(id);
+            } else {
+                node.animation_tracks.push(id);
+            }
         }
         Ok(())
     }
@@ -1671,8 +1812,10 @@ impl AdvancedAnimator {
     /// while-alive flags. The node stays in its layer's list until the caller removes it.
     fn release_live_node(&mut self, node_id: u32, env: &mut Env) -> Result<(), String> {
         let n = self.node(node_id)?;
-        let tracks = n.animation_tracks.clone();
-        // removeAllTracks: multiTrack.removeTracks(animationTracks), removeTrack(getTransitionInTrack())
+        let mut tracks = n.animation_tracks.clone();
+        tracks.extend(&n.ragdoll_tracks);
+        tracks.extend(n.running_ragdoll_track);
+        // removeAllTracks: the animation tracks, the ragdoll ones and the running one, removeTrack(getTransitionInTrack())
         for t in tracks {
             self.remove_track(Some(t));
         }
@@ -1868,10 +2011,13 @@ impl AdvancedAnimator {
         let is_blend_field = !start_as_ragdoll && !node.blends2d.is_empty();
         live.is_blend_field = is_blend_field;
         if is_ragdoll {
-            return Err(format!(
-                "AnimLayer.startRagdollTrack: the ragdoll node '{}' is not ported (ragdoll simulation)",
-                node.name
-            ));
+            // startRagdollTrack
+            let name = format!("Ragdoll_{}", node.name);
+            let at = Some(ragdoll_start_time);
+            self.start_track_generic(layer, live, node, &name, false, speed_scale, at)?;
+        }
+        if start_as_ragdoll {
+            return Ok(());
         }
         if !is_blend_field {
             self.start_primary_animation_track(layer, live, node, speed_scale, env)?;
@@ -1881,7 +2027,8 @@ impl AdvancedAnimator {
                     self.start_primary_animation_track(layer, live, node, speed_scale, env)?;
                 } else {
                     // startBlendFieldTrack
-                    self.start_track_generic(layer, live, node, &ab.anim_name, false, speed_scale)?;
+                    let name = &ab.anim_name;
+                    self.start_track_generic(layer, live, node, name, false, speed_scale, None)?;
                 }
             }
         }
@@ -1899,7 +2046,7 @@ impl AdvancedAnimator {
     ) -> Result<(), String> {
         live.cached_random_anim = node.get_random_anim(env.rand);
         let anim_name = live.get_anim_name(node).to_string();
-        self.start_track_generic(layer, live, node, &anim_name, true, speed_scale)
+        self.start_track_generic(layer, live, node, &anim_name, true, speed_scale, None)
     }
 
     /// AnimLayer.getHighestLiveNode
@@ -1969,6 +2116,55 @@ impl AdvancedAnimator {
         Ok(char_twist)
     }
 
+    /// AnimLayer.updateInternalGrapple
+    fn update_internal_grapple(
+        &mut self,
+        id: u32,
+        src: &AnimNode,
+        env: &mut Env,
+    ) -> Result<(), String> {
+        let Some(grapple) = env.owner.grapple() else {
+            return Ok(());
+        };
+        if grapple.grappling && src.is_grappler() {
+            let tracks: Vec<(f32, f32)> = self
+                .node(id)?
+                .playing_tracks()
+                .into_iter()
+                .filter_map(|t| self.track(t))
+                .filter(|t| t.is_playing && t.is_grappler())
+                .map(|t| (t.get_current_track_time(), t.get_duration()))
+                .collect();
+            let node = NodeGrapple {
+                name: &src.name,
+                matching: &src.matching_grappled_anim_node,
+                offset_forward: src.grapple_offset_forward,
+                offset_yaw: src.grapple_offset_yaw,
+                tween_in_time: src.grapple_tween_in_time,
+                behaviour: src
+                    .grappler_offset_behaviour
+                    .unwrap_or(GrappleOffsetBehaviour::None),
+            };
+            grapple.while_grappling(node, &tracks, &mut self.node_mut(id)?.grapple_tween);
+        }
+        if grapple.being_grappled
+            && crate::java::equals_ignore_case(&src.name, &grapple.shared_node)
+        {
+            for tid in self.node(id)?.playing_tracks() {
+                let Some(t) = self.track_mut(tid) else {
+                    continue;
+                };
+                if t.is_playing && t.is_primary {
+                    t.move_current_time_value_to(grapple.shared_fraction * t.get_duration());
+                    let now = t.get_current_time_value();
+                    self.node_mut(id)?.node_anim_time = now;
+                }
+            }
+            grapple.while_grappled(src.grapple_tween_in_time);
+        }
+        Ok(())
+    }
+
     /// AnimLayer.Update -> updateInternal
     fn layer_update(&mut self, layer: u32, delta_t: f32, env: &mut Env) -> Result<(), String> {
         let set = self.set()?;
@@ -1998,8 +2194,6 @@ impl AdvancedAnimator {
             Some(t) => t.get_current_time_fraction(),
             None => -1.0,
         };
-        let grappling = env.owner.is_grappling();
-        let being_grappled = env.owner.is_being_grappled();
         for id in ids {
             let Ok(node) = self.node(id) else { continue };
             let source = node.source.clone();
@@ -2026,10 +2220,7 @@ impl AdvancedAnimator {
                     }
                 }
             }
-            // updateInternalGrapple
-            if (grappling && src.is_grappler()) || being_grappled {
-                return Err("AnimLayer.updateInternalGrapple: grappling is not ported".into());
-            }
+            self.update_internal_grapple(id, src, env)?;
             if !src.events.is_empty() {
                 let n = self.node(id)?;
                 let anim_percent = n.node_anim_time / duration;
@@ -2087,9 +2278,16 @@ impl AdvancedAnimator {
                 }
                 let n = self.node(id)?;
                 let node_weight = n.weight;
-                let remaining_node_weight = node_weight;
+                let mut remaining_node_weight = node_weight;
                 let main = n.animation_tracks.clone();
                 let is_blend_field = n.is_blend_field;
+                let running_ragdoll = n.running_ragdoll_track;
+                if let Some(t) = running_ragdoll.and_then(|t| self.track_mut(t)) {
+                    let scalar = env.owner.get_variable_float(scalar_name, 1.0);
+                    let weight_scalar = pz_math::clamp(scalar, 0.0, 1.0);
+                    t.set_blend_weight(node_weight * weight_scalar);
+                    remaining_node_weight = node_weight - t.get_blend_field_weight() * node_weight;
+                }
                 if !main.is_empty() {
                     if is_blend_field {
                         let x = env.owner.get_variable_float(scalar_name, 0.0);
@@ -2174,7 +2372,8 @@ impl AdvancedAnimator {
     /// LiveAnimNode.getMaxDuration
     fn node_max_duration(&self, node_id: u32) -> Result<f32, String> {
         let mut max_duration = 0.0f32;
-        for t in &self.node(node_id)?.animation_tracks {
+        let n = self.node(node_id)?;
+        for t in n.animation_tracks.iter().chain(&n.ragdoll_tracks) {
             if let Some(t) = self.track(*t) {
                 max_duration = pz_math::max(t.get_duration(), max_duration);
             }
@@ -2298,7 +2497,51 @@ impl AdvancedAnimator {
                     }
                 }
             }
-            // updateRagdollTracks: no ragdoll tracks exist (ragdoll nodes are not ported)
+            self.update_ragdoll_tracks(id, src.blend_time)?;
+        }
+        Ok(())
+    }
+
+    /// LiveAnimNode.updateRagdollTracks
+    fn update_ragdoll_tracks(&mut self, id: u32, blend_time: f32) -> Result<(), String> {
+        let n = self.node(id)?;
+        if n.ragdoll_tracks.is_empty() {
+            return Ok(());
+        }
+        let node_anim_time = n.node_anim_time;
+        let has_main = !n.animation_tracks.is_empty();
+        let mut running = n.running_ragdoll_track;
+        if running.is_none() {
+            let mut found: Option<(u32, f32)> = None;
+            for t in n.ragdoll_tracks.iter().filter_map(|t| self.track(*t)) {
+                let start = t.ragdoll_start_time;
+                if !(start > node_anim_time) && found.is_none_or(|(_, s)| start < s) {
+                    found = Some((t.id, start));
+                }
+            }
+            running = found.map(|(t, _)| t);
+            if let Some(t) = running {
+                self.node_mut(id)?.running_ragdoll_track = running;
+                if let Some(t) = self.track_mut(t) {
+                    t.set_blend_field_weight(0.0);
+                }
+            }
+        }
+        let Some(t) = running.and_then(|t| self.track_mut(t)) else {
+            return Ok(());
+        };
+        if !has_main {
+            t.set_blend_field_weight(1.0);
+        } else if t.get_blend_field_weight() != 1.0 {
+            let time_diff = node_anim_time - t.ragdoll_start_time;
+            let new_weight = if time_diff > 0.0 && time_diff <= blend_time {
+                time_diff / blend_time
+            } else if time_diff > blend_time {
+                1.0
+            } else {
+                0.0
+            };
+            t.set_blend_field_weight(pz_math::max(t.get_blend_field_weight(), new_weight));
         }
         Ok(())
     }
@@ -2543,6 +2786,7 @@ impl AdvancedAnimator {
                 deferred_rotation_scale: rotation_scale,
                 matching_grappled_anim_node: "",
                 bone_weights: &old_src.sub_state_bone_weights,
+                ragdoll: None,
             },
         )
     }

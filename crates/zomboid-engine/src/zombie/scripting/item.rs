@@ -5,6 +5,8 @@ use super::objects::resource_location::ResourceLocation;
 use super::script_parser::{self, BlockElement};
 use crate::java;
 use crate::zombie::util::string_utils;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldValue {
@@ -50,8 +52,9 @@ pub struct Item {
     pub name: String,
     pub enabled: bool,
     pub debug_only: bool,
-    /// Values of `FIELDS`, same order.
-    pub values: Vec<Value>,
+    /// The `FIELDS` whose value is not the declared default, as (index, value) by index (`get` answers for all): the
+    /// 345 of each of the game's 4700 items took 40 MB.
+    values: Vec<(u16, Value)>,
     /// Parameters with non-trivial handling in the original (`COMPLEX`), as (lower-case name, value text), in script order.
     pub unported: Vec<(String, String)>,
     /// Parameters the original has no branch for at all, as (name, value): `Item.DoParam` puts them into `defaultModData`.
@@ -66,10 +69,66 @@ pub struct Item {
     /// The `component <Id> { ... }` blocks: the ids that are `ComponentType` names (GameEntityScript.LoadComponentBlock
     /// makes a component script for each; only which components the item has is kept), in script order.
     pub components: Vec<String>,
+    /// zombie.scripting.entity.components.contextmenuconfig.ContextMenuConfigScript.entries
+    pub context_entries: Vec<ContextEntry>,
     /// The `component FluidContainer` blocks seen (a second one is not modelled: `fluid` holds the last).
     pub fluid_blocks: usize,
     /// What `FluidContainerScript` keeps of the last `component FluidContainer` block.
     pub fluid: Option<FluidScript>,
+    /// zombie.entity.components.combat.DurabilityScript: `maxHitPoints` and `material` (None: the original's null)
+    pub durability: Option<(f32, Option<String>)>,
+}
+
+/// zombie.scripting.entity.components.contextmenuconfig.ContextMenuConfigScript.EntryScript
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContextEntry {
+    pub menu: Option<String>,
+    pub icon: Option<String>,
+    pub timed_action: Option<String>,
+    pub open_window: Option<String>,
+    pub custom_submenu: Option<String>,
+    pub custom_function: Option<String>,
+    pub extra_param: Option<String>,
+    pub allow_distance: bool,
+    pub time: i32,
+}
+
+impl ContextEntry {
+    /// zombie.scripting.entity.components.contextmenuconfig.ContextMenuConfigScript.LoadEntry
+    pub fn load(block: &script_parser::Block) -> Result<ContextEntry, String> {
+        let mut e = ContextEntry {
+            menu: None,
+            icon: None,
+            timed_action: None,
+            open_window: None,
+            custom_submenu: None,
+            custom_function: None,
+            extra_param: None,
+            allow_distance: false,
+            time: 5,
+        };
+        for value in &block.values {
+            let (k, v) = (java::trim(value.get_key()), java::trim(value.get_value()));
+            let text = Some(v.to_string());
+            match k.to_ascii_lowercase().as_str() {
+                "menu" => e.menu = text,
+                "icon" => e.icon = text,
+                "customsubmenu" => e.custom_submenu = text,
+                "customfunction" => e.custom_function = text,
+                "openwindow" => e.open_window = text,
+                "timedaction" => e.timed_action = text,
+                "extraparam" => e.extra_param = text,
+                "allowdistance" => e.allow_distance = java::equals_ignore_case(v, "true"),
+                "time" => {
+                    e.time = java::parse_int(v).ok_or_else(|| {
+                        format!("java.lang.NumberFormatException: For input string: \"{v}\"")
+                    })?;
+                }
+                _ => {}
+            }
+        }
+        Ok(e)
+    }
 }
 
 /// zombie.scripting.entity.components.fluids.FluidContainerScript: the fields that decide how a fresh item's
@@ -90,11 +149,16 @@ pub struct FluidScript {
     /// Fluid type names in the same order as initial_percentages.
     pub initial_types: Vec<String>,
     pub has_custom_color: bool,
+    /// `FluidScript.customColor` of each initial fluid
+    pub initial_colors: Vec<Option<[f32; 3]>>,
     pub input_locked: bool,
     pub can_empty: bool,
     pub hidden_amount: bool,
     pub container_name: Option<String>,
     pub custom_drink_sound: Option<String>,
+    pub fills_with_clean_water: bool,
+    pub rain_catcher: f32,
+    pub transfer_rate: f32,
     /// A `whitelist` or `blacklist` block is present.
     pub has_filter: bool,
 }
@@ -112,17 +176,21 @@ impl FluidScript {
             initial_percentages: Vec::new(),
             initial_types: Vec::new(),
             has_custom_color: false,
+            initial_colors: Vec::new(),
             input_locked: false,
             can_empty: true,
             hidden_amount: false,
             container_name: None,
             custom_drink_sound: None,
+            fills_with_clean_water: false,
+            rain_catcher: 0.0,
+            transfer_rate: 1.0,
             has_filter: false,
         }
     }
 
     /// FluidContainerScript.load for the keys that matter here, then `OnScriptsLoaded`.
-    fn load(block: &script_parser::Block) -> Result<Self, String> {
+    pub(crate) fn load(block: &script_parser::Block) -> Result<Self, String> {
         let mut f = FluidScript::new();
         let float = |v: &str| {
             parse_float(v).ok_or_else(|| {
@@ -155,9 +223,16 @@ impl FluidScript {
                         } else if java::equals_ignore_case(k, "HiddenAmount") {
                             f.hidden_amount = java::equals_ignore_case(val, "true");
                         } else if java::equals_ignore_case(k, "ContainerName") {
-                            f.container_name = Some(val.chars().filter(|c| !c.is_whitespace()).collect());
+                            f.container_name =
+                                Some(val.chars().filter(|c| !c.is_whitespace()).collect());
                         } else if java::equals_ignore_case(k, "CustomDrinkSound") {
                             f.custom_drink_sound = Some(val.to_owned());
+                        } else if java::equals_ignore_case(k, "FillsWithCleanWater") {
+                            f.fills_with_clean_water = java::equals_ignore_case(val, "true");
+                        } else if java::equals_ignore_case(k, "RainFactor") {
+                            f.rain_catcher = float(val)?;
+                        } else if java::equals_ignore_case(k, "TransferRate") {
+                            f.transfer_rate = float(val)?;
                         }
                     }
                 }
@@ -170,8 +245,14 @@ impl FluidScript {
                                 f.initial_fluids += 1;
                                 // readFluid: `Type:percentage[:r:g:b]`
                                 let parts = java::split_char(java::trim(value.get_value()), ':');
-                                f.initial_types.push(parts.first().copied().unwrap_or("").to_owned());
+                                f.initial_types
+                                    .push(parts.first().copied().unwrap_or("").to_owned());
                                 f.has_custom_color |= parts.len() == 5;
+                                f.initial_colors.push(if parts.len() == 5 {
+                                    Some([float(parts[2])?, float(parts[3])?, float(parts[4])?])
+                                } else {
+                                    None
+                                });
                                 f.initial_percentages.push(if parts.len() > 1 {
                                     float(parts[1])?
                                 } else {
@@ -189,20 +270,29 @@ impl FluidScript {
                                 // readFluidAsBlock: the last `percentage` value
                                 let mut pct = 1.0f32;
                                 let mut fluid_type = "";
+                                let mut color: Option<[f32; 3]> = None;
                                 for v in &fb.values {
                                     if java::equals_ignore_case(
                                         java::trim(v.get_key()),
                                         "percentage",
                                     ) {
                                         pct = float(java::trim(v.get_value()))?;
-                                    } else if java::equals_ignore_case(java::trim(v.get_key()), "type") {
+                                    } else if java::equals_ignore_case(
+                                        java::trim(v.get_key()),
+                                        "type",
+                                    ) {
                                         fluid_type = java::trim(v.get_value());
-                                    } else if ["r", "g", "b"].iter().any(|k| java::equals_ignore_case(java::trim(v.get_key()), k)) {
+                                    } else if let Some(k) = ["r", "g", "b"].iter().position(|k| {
+                                        java::equals_ignore_case(java::trim(v.get_key()), k)
+                                    }) {
                                         f.has_custom_color = true;
+                                        color.get_or_insert([1.0; 3])[k] =
+                                            float(java::trim(v.get_value()))?;
                                     }
                                 }
                                 f.initial_types.push(fluid_type.to_owned());
                                 f.initial_percentages.push(pct);
+                                f.initial_colors.push(color);
                             }
                         }
                     } else if java::equals_ignore_case(&child.r#type, "whitelist")
@@ -300,30 +390,45 @@ const ATTRIBUTES: [&str; 17] = [
     "originz",
 ];
 
+/// The declared defaults of `FIELDS`, same order.
+static DEFAULTS: LazyLock<Vec<Value>> = LazyLock::new(|| {
+    FIELDS
+        .iter()
+        .map(|f| match &f.default {
+            FieldValue::F32(v) => Value::F32(*v),
+            FieldValue::I32(v) => Value::I32(*v),
+            FieldValue::Bool(v) => Value::Bool(*v),
+            FieldValue::Str(v) => Value::Str(v.map(str::to_string)),
+        })
+        .collect()
+});
+
+/// The index in `FIELDS` of each name (the first of equal ones).
+static FIELD_INDEX: LazyLock<HashMap<&'static str, usize>> = LazyLock::new(|| {
+    let mut index = HashMap::new();
+    for (i, f) in FIELDS.iter().enumerate() {
+        index.entry(f.name).or_insert(i);
+    }
+    index
+});
+
 impl Item {
     pub fn new(module: &str, name: &str) -> Self {
-        let values = FIELDS
-            .iter()
-            .map(|f| match &f.default {
-                FieldValue::F32(v) => Value::F32(*v),
-                FieldValue::I32(v) => Value::I32(*v),
-                FieldValue::Bool(v) => Value::Bool(*v),
-                FieldValue::Str(v) => Value::Str(v.map(str::to_string)),
-            })
-            .collect();
         Item {
             module: module.to_string(),
             name: name.to_string(),
             enabled: true,
             debug_only: false,
-            values,
+            values: Vec::new(),
             unported: Vec::new(),
             unknown: Vec::new(),
             sound_parameters: Vec::new(),
             tags: Vec::new(),
             components: Vec::new(),
+            context_entries: Vec::new(),
             fluid_blocks: 0,
             fluid: None,
+            durability: None,
         }
     }
 
@@ -344,7 +449,9 @@ impl Item {
 
     /// Attribute parameters are implicit Attributes component members.
     pub fn attribute_params(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.unported.iter().filter(|(k, _)| ATTRIBUTES.contains(&k.as_str()))
+        self.unported
+            .iter()
+            .filter(|(k, _)| ATTRIBUTES.contains(&k.as_str()))
             .map(|(k, v)| (k.as_str(), v.as_str()))
     }
 
@@ -354,15 +461,31 @@ impl Item {
     }
 
     pub fn get(&self, field: &str) -> Option<&Value> {
-        FIELDS
-            .iter()
-            .position(|f| f.name == field)
-            .map(|i| &self.values[i])
+        let i = *FIELD_INDEX.get(field)?;
+        match self.values.binary_search_by_key(&(i as u16), |v| v.0) {
+            Ok(at) => Some(&self.values[at].1),
+            Err(_) => DEFAULTS.get(i),
+        }
+    }
+
+    fn set_index(&mut self, i: usize, value: Value) {
+        let at = self.values.binary_search_by_key(&(i as u16), |v| v.0);
+        // a float by its bits: `-0.0` is not the default `0.0`
+        let default = match (&value, &DEFAULTS[i]) {
+            (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
+            (a, b) => a == b,
+        };
+        match (at, default) {
+            (Ok(at), true) => drop(self.values.remove(at)),
+            (Ok(at), false) => self.values[at].1 = value,
+            (Err(_), true) => {}
+            (Err(at), false) => self.values.insert(at, (i as u16, value)),
+        }
     }
 
     pub fn set(&mut self, field: &str, value: Value) {
-        if let Some(i) = FIELDS.iter().position(|f| f.name == field) {
-            self.values[i] = value;
+        if let Some(&i) = FIELD_INDEX.get(field) {
+            self.set_index(i, value);
         }
     }
 
@@ -397,6 +520,27 @@ impl Item {
                                 if id == "FluidContainer" {
                                     self.fluid_blocks += 1;
                                     self.fluid = Some(FluidScript::load(child)?);
+                                } else if id == "ContextMenuConfig" {
+                                    let entries = child.children.iter().filter(|c| {
+                                        java::equals_ignore_case(&c.r#type, "contextEntry")
+                                    });
+                                    for entry in entries {
+                                        self.context_entries.push(ContextEntry::load(entry)?);
+                                    }
+                                } else if id == "Durability" {
+                                    // DurabilityScript.load: a `currentHitPoints` is the script's maximum
+                                    let d = self.durability.get_or_insert((0.0, None));
+                                    for v in &child.values {
+                                        let (k, v) =
+                                            (java::trim(v.get_key()), java::trim(v.get_value()));
+                                        if java::equals_ignore_case(k, "MaxHitPoints") {
+                                            d.0 = parse_float(v).ok_or_else(|| {
+                                                format!("java.lang.NumberFormatException: For input string: \"{v}\"")
+                                            })?;
+                                        } else if java::equals_ignore_case(k, "Material") {
+                                            d.1 = Some(v.to_string());
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -466,7 +610,7 @@ impl Item {
         };
         let nfe =
             || format!("java.lang.NumberFormatException: For input string: \"{val}\" ({param})");
-        self.values[i] = match (&FIELDS[i].default, op) {
+        let value = match (&FIELDS[i].default, op) {
             (FieldValue::F32(_), Op::IntToFloat) => {
                 Value::F32(java::parse_int(val).ok_or_else(nfe)? as f32)
             }
@@ -479,6 +623,7 @@ impl Item {
             }
             (FieldValue::Str(_), _) => Value::Str(Some(val.to_string())),
         };
+        self.set_index(i, value);
         Ok(())
     }
 }

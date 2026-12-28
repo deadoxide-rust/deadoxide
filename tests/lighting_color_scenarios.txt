@@ -1,0 +1,22 @@
+# name walkPos rmod gmod bmod ambient night viewDist viewDistMax skyLight lightSourceUpdate [; L x y z radius r g b]...
+# The render settings of LightingJNI.update (RenderSettings.PlayerRenderSettings) as explicit inputs, and the lights of the scenario.
+day_room      in_sw_room 1.0 1.0 1.0 0.8  0.0 42 42 0 100
+day_street    south_street 1.0 1.0 1.0 0.8  0.0 42 42 0 100
+dusk_room     in_sw_room 0.9 0.75 0.6 0.4  0.4 30 42 0 100
+night_room    in_sw_room 0.5 0.55 0.8 0.12 1.0 20 42 0 100
+night_street  south_street 0.5 0.55 0.8 0.12 1.0 20 42 0 100
+night_lamp    in_sw_room 0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; L 8037 11562 0 8 1.0 0.9 0.7
+# a nonzero sky light (the int of GameTime.getSkyLightLevel: b | g << 8 | r << 16), alone and with a lamp
+day_sky_room    in_sw_room   1.0 1.0 1.0 0.8  0.0 42 42 8423568 100
+day_sky_street  south_street 1.0 1.0 1.0 0.8  0.0 42 42 8423568 100
+dusk_sky_lamp   in_sw_room   0.9 0.75 0.6 0.4 0.4 30 42 4210752 100 ; L 8037 11562 0 8 1.0 0.9 0.7
+street_lamps    south_street 0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; L 8035 11568 0 8 1.0 0.5 0.2 ; L 8040 11568 0 6 0.2 0.8 1.0
+# room lights (LightingJNI.addRoomLight: R x y z w h active), on and off, with a lamp, seen from the street, two overlapping rects
+room_light_night   in_sw_room   0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; R 8035 11559 0 4 5 1
+room_light_day     in_sw_room   1.0 1.0 1.0 0.8  0.0 42 42 0 100 ; R 8035 11559 0 4 5 1
+room_light_off     in_sw_room   0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; R 8035 11559 0 4 5 0
+room_light_street  south_street 0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; R 8035 11559 0 4 5 1
+room_light_two     in_sw_room   0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; R 8035 11559 0 4 5 1 ; R 8037 11560 0 6 5 1 ; R 8031 11558 0 8 8 1
+room_light_lamp    in_sw_room   0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; R 8035 11559 0 4 5 1 ; L 8037 11562 0 8 1.0 0.9 0.7
+room_light_sky     in_sw_room   0.9 0.75 0.6 0.4  0.4 30 42 4210752 100 ; R 8035 11559 0 4 5 1
+room_light_roof    roof         0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; R 8035 11556 1 4 6 1

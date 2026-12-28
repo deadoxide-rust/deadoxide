@@ -91,6 +91,15 @@ pub fn can_place(placement: &[String], floor_name: &str) -> bool {
 pub fn matches_tile_pattern(pattern: &str, name: &str) -> bool {
     // Java Pattern's default dot excludes all five line terminators.
     let dot = |c| !matches!(c, '\n' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}');
+    // most patterns are a name, or its beginning and one `*`
+    let start = pattern.strip_suffix('*').unwrap_or(pattern);
+    if !start.contains(['*', '?']) {
+        return match name.strip_prefix(start) {
+            Some(rest) if start.len() < pattern.len() => rest.chars().all(dot),
+            Some(rest) => rest.is_empty(),
+            None => false,
+        };
+    }
     let p: Vec<char> = pattern.chars().collect();
     let n: Vec<char> = name.chars().collect();
     let mut dp = vec![false; n.len() + 1];
@@ -130,7 +139,10 @@ mod pattern_tests {
         assert!(!matches_tile_pattern("Road_*", "Road"));
         assert!(matches_tile_pattern("vegetation_?", "vegetation_a"));
         assert!(matches_tile_pattern("vegetation_?", "vegetation_"));
-        assert!(!matches_tile_pattern("blends_natural_01_?", "blends_natural_01_123"));
+        assert!(!matches_tile_pattern(
+            "blends_natural_01_?",
+            "blends_natural_01_123"
+        ));
         let rules = ["blends_*".to_owned(), "!blends_street_*".to_owned()];
         assert!(can_place(&rules, "blends_natural_01_0"));
         assert!(!can_place(&rules, "blends_street_01"));

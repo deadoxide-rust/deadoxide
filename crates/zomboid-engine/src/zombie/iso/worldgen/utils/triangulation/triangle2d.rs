@@ -63,9 +63,7 @@ impl Triangle2D {
             + (self.b.y - point.y) * (self.b.y - point.y);
         let a33 = (self.c.x - point.x) * (self.c.x - point.x)
             + (self.c.y - point.y) * (self.c.y - point.y);
-        let det = a11 * a22 * a33
-            + a12 * a23 * a31
-            + a13 * a21 * a32
+        let det = a11 * a22 * a33 + a12 * a23 * a31 + a13 * a21 * a32
             - a13 * a22 * a31
             - a12 * a21 * a33
             - a11 * a23 * a32;
@@ -91,7 +89,9 @@ impl Triangle2D {
     /// `(a == edge.a || b == edge.a || c == edge.a) && (a == edge.b || b == edge.b || c == edge.b)` —
     /// reference identity: both endpoints of the edge among this triangle's vertices.
     pub fn is_neighbour(&self, edge: &Edge2D) -> bool {
-        (Rc::ptr_eq(&self.a, &edge.a) || Rc::ptr_eq(&self.b, &edge.a) || Rc::ptr_eq(&self.c, &edge.a))
+        (Rc::ptr_eq(&self.a, &edge.a)
+            || Rc::ptr_eq(&self.b, &edge.a)
+            || Rc::ptr_eq(&self.c, &edge.a))
             && (Rc::ptr_eq(&self.a, &edge.b)
                 || Rc::ptr_eq(&self.b, &edge.b)
                 || Rc::ptr_eq(&self.c, &edge.b))
@@ -153,13 +153,7 @@ impl Triangle2D {
     fn compute_closest_point(edge: &Edge2D, point: &Vector2D) -> Vector2D {
         let ab = edge.b.sub(&edge.a);
         let t = point.sub(&edge.a).dot(&ab) / ab.dot(&ab);
-        let t = if t < 0.0 {
-            0.0
-        } else if t > 1.0 {
-            1.0
-        } else {
-            t
-        };
+        let t = t.clamp(0.0, 1.0);
         edge.a.add(&ab.mult(t))
     }
 

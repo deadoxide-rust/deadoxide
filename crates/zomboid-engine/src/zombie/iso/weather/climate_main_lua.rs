@@ -2,17 +2,17 @@
 //! handler the original runs when a ClimateManager is constructed (`LuaEventManager.triggerEvent`): it sets the
 //! night, fog and cloud colours and the season colours.
 //!
-//! The ported Lua VM does not expose ClimateManager, ClimateColorInfo or WeatherPeriod to scripts yet (UNKNOWN:
-//! running the real handler there is not done). So this reads the player's own file and replays exactly the
+//! The menu session runs the real handler (`lua::exposed_climate`). The window client's own climate has no Lua state, so
+//! this reads the player's own file and replays exactly the
 //! statement forms that file uses, and fails on any other statement instead of guessing: the numbers come from the
 //! game's file at run time, none are kept in the source. Lua numbers are doubles; Kahlua converts them to the
 //! float parameters with a `(float)` cast, as here.
 use super::climate_color_info::ClimateColorInfo;
-use super::climate_manager::ClimateManager;
+use super::climate_manager::{ClimateManager, COLOR_GLOBAL_LIGHT};
 
 /// Which colour object a local variable (`c`) points at.
-#[derive(Clone, Copy)]
-enum Target {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
     NightNoMoon,
     NightMoon,
     Fog,
@@ -26,9 +26,12 @@ enum Target {
     CloudPurplish,
     CloudTropical,
     CloudBlizzard,
+    /// `globalLight.finalValue`
+    GlobalLight,
 }
 
-fn color_mut(cm: &mut ClimateManager, t: Target) -> &mut ClimateColorInfo {
+/// The colour object `t` of `cm`.
+pub fn color_mut(cm: &mut ClimateManager, t: Target) -> &mut ClimateColorInfo {
     match t {
         Target::NightNoMoon => &mut cm.col_night_no_moon,
         Target::NightMoon => &mut cm.col_night_moon,
@@ -43,14 +46,16 @@ fn color_mut(cm: &mut ClimateManager, t: Target) -> &mut ClimateColorInfo {
         Target::CloudPurplish => &mut cm.weather_period.cloud_color_purplish,
         Target::CloudTropical => &mut cm.weather_period.cloud_color_tropical,
         Target::CloudBlizzard => &mut cm.weather_period.cloud_color_blizzard,
+        Target::GlobalLight => &mut cm.climate_colors[COLOR_GLOBAL_LIGHT].final_value,
     }
 }
 
 /// `_clim:getXxx()` on the manager.
-fn manager_getter(name: &str) -> Option<Target> {
+pub fn manager_getter(name: &str) -> Option<Target> {
     Some(match name {
         "getColNightNoMoon" => Target::NightNoMoon,
         "getColNightMoon" => Target::NightMoon,
+        "getGlobalLight" => Target::GlobalLight,
         "getColFog" => Target::Fog,
         "getColFogLegacy" => Target::FogLegacy,
         "getColFogNew" => Target::FogNew,
@@ -61,7 +66,7 @@ fn manager_getter(name: &str) -> Option<Target> {
 }
 
 /// `w:getXxx()` on the weather period.
-fn period_getter(name: &str) -> Option<Target> {
+pub fn period_getter(name: &str) -> Option<Target> {
     Some(match name {
         "getCloudColorReddish" => Target::CloudReddish,
         "getCloudColorGreenish" => Target::CloudGreenish,

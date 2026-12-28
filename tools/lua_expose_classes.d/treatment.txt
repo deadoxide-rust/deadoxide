@@ -1,0 +1,8 @@
+# the treatment menu (ISHealthPanel): the fluids of the bottles that disinfect a wound
+zombie.entity.ComponentType
+zombie.entity.components.fluids.Fluid
+zombie.entity.components.fluids.FluidCategory
+zombie.entity.components.fluids.FluidContainer
+zombie.entity.components.fluids.FluidType
+zombie.entity.components.fluids.PoisonEffect
+zombie.entity.components.fluids.SealedFluidProperties

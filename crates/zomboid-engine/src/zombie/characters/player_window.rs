@@ -10,14 +10,20 @@ pub enum WindowAttempt {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowMutation {
-    Toggle { open: bool },
+    Toggle {
+        open: bool,
+    },
     BreakLock,
-    Smash { floor_glass: Option<u8> },
+    Smash {
+        floor_glass: Option<u8>,
+    },
     RemoveGlass,
     ToggleCurtain,
     AddSheet,
     RemoveSheet,
-    Barricade { plank_health: i32 },
+    Barricade {
+        plank_health: i32,
+    },
     Unbarricade,
     /// Animation completion only; the desktop must prepare actual materials
     /// and commit a checked MetalBarricadeMutation, not a generic window edit.
@@ -43,8 +49,13 @@ impl WindowAuxAction {
             Self::RemoveGlass => 100.0,
             Self::AddSheet | Self::RemoveSheet => 50.0,
             Self::Barricade { .. } => (100 - woodwork * 5 - handy) as f32,
-            Self::Unbarricade { .. } | Self::MetalWork { remove:true,.. } => (200 - woodwork * 5 - handy) as f32,
-            Self::MetalWork { remove:false,welding } => (170 - welding * 5 - handy) as f32,
+            Self::Unbarricade { .. } | Self::MetalWork { remove: true, .. } => {
+                (200 - woodwork * 5 - handy) as f32
+            }
+            Self::MetalWork {
+                remove: false,
+                welding,
+            } => (170 - welding * 5 - handy) as f32,
         }
     }
     pub fn animation(self) -> &'static str {
@@ -68,9 +79,9 @@ impl WindowAuxAction {
     }
     pub fn metabolic_target(self) -> f32 {
         match self {
-            Self::AddSheet => 1.6, // Metabolics.LightDomestic
+            Self::AddSheet => 1.6,    // Metabolics.LightDomestic
             Self::RemoveSheet => 2.0, // HeavyDomestic
-            _ => 3.2, // LightWork
+            _ => 3.2,                 // LightWork
         }
     }
 }
@@ -110,19 +121,22 @@ pub fn open_window_attempt(
     if next(100) < break_chance {
         return WindowAttempt::BreakLock;
     }
-    if (strength > 7 && next(100) < 20)
-        || (strength > 5 && next(100) < 10)
-        || (strength > 3 && next(100) < 6)
-        || (strength > 1 && next(100) < 4)
-        || next(100) <= 1
-    {
+    // IsoGameCharacter.getBaseForceOpenChance
+    let chance = match strength {
+        2 | 3 => 4,
+        4 | 5 => 6,
+        6 | 7 => 10,
+        8..=10 => 20,
+        _ => 1,
+    };
+    if next(100) <= chance {
         WindowAttempt::Success
     } else {
         WindowAttempt::Struggle
     }
 }
 
-/// zombie.ai.states.OpenWindowState.exert: raw amount passed to IsoGameCharacter.exert.
+/// zombie.characters.IsoGameCharacter.exertForForcing: raw amount passed to IsoGameCharacter.exert.
 pub fn open_window_exertion(fitness: i32) -> f32 {
     match fitness {
         0 => 0.011,
@@ -146,18 +160,36 @@ mod tests {
 
     #[test]
     fn only_remaining_glass_rolls_for_traversal_injury() {
-        assert!(!climb_window_scratches(false, |_| panic!("clean window roll")));
-        assert!(climb_window_scratches(true, |n| {assert_eq!(n,2);0}));
-        assert!(!climb_window_scratches(true, |n| {assert_eq!(n,2);1}));
+        assert!(!climb_window_scratches(false, |_| panic!(
+            "clean window roll"
+        )));
+        assert!(climb_window_scratches(true, |n| {
+            assert_eq!(n, 2);
+            0
+        }));
+        assert!(!climb_window_scratches(true, |n| {
+            assert_eq!(n, 2);
+            1
+        }));
     }
 
     #[test]
     fn wooden_barricade_and_curtain_durations() {
-        assert_eq!(WindowAuxAction::RemoveGlass.duration(10,true),100.0);
-        assert_eq!(WindowAuxAction::AddSheet.duration(10,true),50.0);
-        assert_eq!(WindowAuxAction::RemoveSheet.duration(10,true),50.0);
-        assert_eq!(WindowAuxAction::Barricade{plank_health:1000}.duration(10,true),30.0);
-        assert_eq!(WindowAuxAction::Unbarricade{crowbar:true,high:true}.duration(10,true),130.0);
+        assert_eq!(WindowAuxAction::RemoveGlass.duration(10, true), 100.0);
+        assert_eq!(WindowAuxAction::AddSheet.duration(10, true), 50.0);
+        assert_eq!(WindowAuxAction::RemoveSheet.duration(10, true), 50.0);
+        assert_eq!(
+            WindowAuxAction::Barricade { plank_health: 1000 }.duration(10, true),
+            30.0
+        );
+        assert_eq!(
+            WindowAuxAction::Unbarricade {
+                crowbar: true,
+                high: true
+            }
+            .duration(10, true),
+            130.0
+        );
     }
 
     #[test]
@@ -165,8 +197,8 @@ mod tests {
         let cases: &[(i32, bool, &[i32], WindowAttempt)] = &[
             (8, false, &[9], WindowAttempt::BreakLock),
             (8, true, &[9, 19], WindowAttempt::Success),
-            (8, false, &[10, 20, 10, 6, 4, 1], WindowAttempt::Success),
-            (8, false, &[10, 20, 10, 6, 4, 2], WindowAttempt::Struggle),
+            (8, false, &[10, 20], WindowAttempt::Success),
+            (8, false, &[10, 21], WindowAttempt::Struggle),
             (6, false, &[10, 9], WindowAttempt::Success),
             (4, false, &[10, 5], WindowAttempt::Success),
             (2, false, &[10, 3], WindowAttempt::Success),
@@ -174,19 +206,34 @@ mod tests {
         ];
         for &(strength, burglar, draws, expected) in cases {
             let mut draws = draws.iter().copied();
-            assert_eq!(open_window_attempt(strength, burglar, true, false, true, |bound| {
-                assert_eq!(bound, 100);
-                draws.next().expect("unexpected draw")
-            }), expected);
+            assert_eq!(
+                open_window_attempt(strength, burglar, true, false, true, |bound| {
+                    assert_eq!(bound, 100);
+                    draws.next().expect("unexpected draw")
+                }),
+                expected
+            );
             assert_eq!(draws.next(), None);
         }
     }
 
     #[test]
     fn inside_and_permanent_do_not_roll() {
-        assert_eq!(open_window_start(true, false, false), WindowAttempt::Success);
-        assert_eq!(open_window_start(true, true, false), WindowAttempt::Struggle);
-        assert_eq!(open_window_attempt(5, false, true, false, false, |_| panic!("inside draw")), WindowAttempt::Success);
-        assert_eq!(open_window_attempt(5, false, false, true, true, |_| panic!("permanent draw")), WindowAttempt::Fail);
+        assert_eq!(
+            open_window_start(true, false, false),
+            WindowAttempt::Success
+        );
+        assert_eq!(
+            open_window_start(true, true, false),
+            WindowAttempt::Struggle
+        );
+        assert_eq!(
+            open_window_attempt(5, false, true, false, false, |_| panic!("inside draw")),
+            WindowAttempt::Success
+        );
+        assert_eq!(
+            open_window_attempt(5, false, false, true, true, |_| panic!("permanent draw")),
+            WindowAttempt::Fail
+        );
     }
 }

@@ -1,0 +1,33 @@
+# MenuScreensProbe: x y left key dump, 1280x720.
+0 0 0 0 0
+609 506 0 0 0     # over the terms' ACCEPT
+609 506 1 0 0
+609 506 0 0 0
+609 506 0 0 1     # the main menu
+170 433 0 0 0     # SOLO
+170 433 1 0 0
+170 433 0 0 0
+170 433 0 0 1     # the new game screen
+1168 520 0 0 0     # mode panel: Challenges
+1168 520 1 0 0
+1168 520 0 0 0
+1168 520 0 0 1
+1228 698 0 0 0    # NEXT with Challenges: the challenge list (clickChallenges)
+1228 698 1 0 0
+1228 698 0 0 0
+1228 698 0 0 1
+321 520 0 0 0     # the first challenge
+321 520 1 0 0
+321 520 0 0 0
+321 520 0 0 1
+1228 698 0 0 0     # NEXT: doChallenge, useDefaultSpawnRegion, the profession screen (CharacterCreationProfession)
+1228 698 1 0 0
+1228 698 0 0 0
+1007 698 0 0 0     # RESET (resetTraits)
+1007 698 1 0 0
+1007 698 0 0 0
+1007 698 0 0 1
+1228 698 0 0 0     # NEXT: CharacterCreationMain
+1228 698 1 0 0
+1228 698 0 0 0
+1228 698 0 0 1

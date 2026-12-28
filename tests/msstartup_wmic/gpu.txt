@@ -1,0 +1,4 @@
+AdapterRAM  Name                     
+4293918720  NameBrand GPU 1060         
+1073741824  Intel(R) UHD Graphics 630  
+

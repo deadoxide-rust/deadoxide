@@ -24,12 +24,19 @@ pub struct WindowDiff {
 impl ChunkWindow {
     /// IsoChunkMap.update: chunk coordinate is floor(player tile position / 8).
     pub fn for_player(x: f32, y: f32, radius: i32) -> Result<Self, String> {
-        if !x.is_finite() || !y.is_finite() || !(1..=16).contains(&radius)
-            || x.abs() > (i32::MAX as f32) / 2.0 || y.abs() > (i32::MAX as f32) / 2.0
+        if !x.is_finite()
+            || !y.is_finite()
+            || !(1..=16).contains(&radius)
+            || x.abs() > (i32::MAX as f32) / 2.0
+            || y.abs() > (i32::MAX as f32) / 2.0
         {
             return Err("invalid player position or streaming radius".into());
         }
-        Ok(Self { cx: (x.floor() as i32).div_euclid(8), cy: (y.floor() as i32).div_euclid(8), radius })
+        Ok(Self {
+            cx: (x.floor() as i32).div_euclid(8),
+            cy: (y.floor() as i32).div_euclid(8),
+            radius,
+        })
     }
 
     pub fn contains(self, wx: i32, wy: i32) -> bool {
@@ -38,8 +45,12 @@ impl ChunkWindow {
     }
 
     pub fn cells(self) -> (i32, i32, i32, i32) {
-        ((self.cx - self.radius).div_euclid(32), (self.cy - self.radius).div_euclid(32),
-         (self.cx + self.radius).div_euclid(32), (self.cy + self.radius).div_euclid(32))
+        (
+            (self.cx - self.radius).div_euclid(32),
+            (self.cy - self.radius).div_euclid(32),
+            (self.cx + self.radius).div_euclid(32),
+            (self.cy + self.radius).div_euclid(32),
+        )
     }
 
     pub fn coords(self) -> Vec<(i32, i32)> {
@@ -55,11 +66,19 @@ impl ChunkWindow {
     /// The queue still contains missing slots after a partial IsoChunkMap.updateInternal.
     /// Sort by proximity so the player's current chunk is available first after a teleport.
     pub fn missing_resident(self, resident: &HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-        let mut missing: Vec<_> = self.coords().into_iter()
-            .filter(|key| !resident.contains(key)).collect();
-        missing.sort_by_key(|&(wx, wy)| (
-            (i64::from(wx) - i64::from(self.cx)).abs()
-                + (i64::from(wy) - i64::from(self.cy)).abs(), wx, wy));
+        let mut missing: Vec<_> = self
+            .coords()
+            .into_iter()
+            .filter(|key| !resident.contains(key))
+            .collect();
+        missing.sort_by_key(|&(wx, wy)| {
+            (
+                (i64::from(wx) - i64::from(self.cx)).abs()
+                    + (i64::from(wy) - i64::from(self.cy)).abs(),
+                wx,
+                wy,
+            )
+        });
         missing
     }
 
@@ -69,19 +88,27 @@ impl ChunkWindow {
     /// Java's comparator returns the farthest job first and removes the last;
     /// our queue consumes the closest first, which is equivalent.
     pub fn missing_resident_projected(
-        self, resident: &HashSet<(i32, i32)>,
-        player: (f32, f32), previous: (f32, f32),
+        self,
+        resident: &HashSet<(i32, i32)>,
+        player: (f32, f32),
+        previous: (f32, f32),
     ) -> Vec<(i32, i32)> {
         // Vector2.setLength calls normalize again, and normalize preserves an
         // already unit-length vector within 1e-5. Keep the Java float operation order.
         let target = if player != previous {
-            let mut delta = super::vector2::Vector2::new(player.0 - previous.0, player.1 - previous.1);
+            let mut delta =
+                super::vector2::Vector2::new(player.0 - previous.0, player.1 - previous.1);
             delta.normalize();
             delta.set_length(10.0);
             (delta.x + player.0, delta.y + player.1)
-        } else { player };
-        let mut missing: Vec<_> = self.coords().into_iter()
-            .filter(|key| !resident.contains(key)).collect();
+        } else {
+            player
+        };
+        let mut missing: Vec<_> = self
+            .coords()
+            .into_iter()
+            .filter(|key| !resident.contains(key))
+            .collect();
         missing.sort_by(|a, b| {
             let score = |(wx, wy): &(i32, i32)| {
                 let x = *wx as f32 * 8.0 + 4.0 - target.0;
@@ -113,12 +140,18 @@ impl ChunkWindow {
         let new: HashSet<_> = next.coords().into_iter().collect();
         let mut load: Vec<_> = new.difference(&old).copied().collect();
         let mut unload: Vec<_> = old.difference(&new).copied().collect();
-        let distance = |(x, y): &(i32, i32)| (i64::from(*x) - i64::from(next.cx)).abs()
-            + (i64::from(*y) - i64::from(next.cy)).abs();
+        let distance = |(x, y): &(i32, i32)| {
+            (i64::from(*x) - i64::from(next.cx)).abs() + (i64::from(*y) - i64::from(next.cy)).abs()
+        };
         load.sort_by_key(|p| (distance(p), p.0, p.1));
         unload.sort_by_key(|p| (std::cmp::Reverse(distance(p)), p.0, p.1));
-        WindowDiff { load, unload, teleport: (i64::from(next.cx) - i64::from(self.cx)).abs() >= (2 * self.radius + 1) as i64
-            || (i64::from(next.cy) - i64::from(self.cy)).abs() >= (2 * self.radius + 1) as i64 }
+        WindowDiff {
+            load,
+            unload,
+            teleport: (i64::from(next.cx) - i64::from(self.cx)).abs()
+                >= (2 * self.radius + 1) as i64
+                || (i64::from(next.cy) - i64::from(self.cy)).abs() >= (2 * self.radius + 1) as i64,
+        }
     }
 }
 
@@ -127,7 +160,11 @@ mod tests {
     use super::*;
     #[test]
     fn one_chunk_scroll_preserves_all_but_one_edge() {
-        let start = ChunkWindow { cx: 5, cy: 7, radius: 4 };
+        let start = ChunkWindow {
+            cx: 5,
+            cy: 7,
+            radius: 4,
+        };
         let diff = start.diff(ChunkWindow { cx: 6, ..start });
         assert_eq!(diff.load.len(), 9);
         assert_eq!(diff.unload.len(), 9);
@@ -137,11 +174,26 @@ mod tests {
     }
     #[test]
     fn teleport_replaces_window_and_handles_negative_chunks() {
-        let start = ChunkWindow { cx: 10, cy: 20, radius: 2 };
-        let diff = start.diff(ChunkWindow { cx: -10, cy: -20, ..start });
+        let start = ChunkWindow {
+            cx: 10,
+            cy: 20,
+            radius: 2,
+        };
+        let diff = start.diff(ChunkWindow {
+            cx: -10,
+            cy: -20,
+            ..start
+        });
         assert!(diff.teleport);
         assert_eq!((diff.load.len(), diff.unload.len()), (25, 25));
-        assert_eq!(ChunkWindow::for_player(-0.01, -8.01, 2).unwrap(), ChunkWindow { cx: -1, cy: -2, radius: 2 });
+        assert_eq!(
+            ChunkWindow::for_player(-0.01, -8.01, 2).unwrap(),
+            ChunkWindow {
+                cx: -1,
+                cy: -2,
+                radius: 2
+            }
+        );
     }
     #[test]
     fn no_new_requests_if_player_stays_in_same_chunk() {
@@ -152,13 +204,23 @@ mod tests {
     }
     #[test]
     fn partially_loaded_window_stays_queued_until_complete() {
-        let first = ChunkWindow { cx: 18, cy: 31, radius: 2 };
+        let first = ChunkWindow {
+            cx: 18,
+            cy: 31,
+            radius: 2,
+        };
         let moved = ChunkWindow { cx: 19, ..first };
         let mut resident: HashSet<_> = first.coords().into_iter().collect();
         let mut batches = Vec::new();
         for _ in 0..4 {
-            let batch: Vec<_> = moved.missing_resident(&resident).into_iter().take(2).collect();
-            for key in &batch { resident.insert(*key); }
+            let batch: Vec<_> = moved
+                .missing_resident(&resident)
+                .into_iter()
+                .take(2)
+                .collect();
+            for key in &batch {
+                resident.insert(*key);
+            }
             batches.push(batch.len());
         }
         assert_eq!(batches, vec![2, 2, 1, 0]);
@@ -177,8 +239,16 @@ mod tests {
 
     #[test]
     fn teleport_prioritizes_destination_center() {
-        let source = ChunkWindow { cx: 30, cy: 30, radius: 2 };
-        let far = ChunkWindow { cx: -8, cy: -15, radius: 2 };
+        let source = ChunkWindow {
+            cx: 30,
+            cy: 30,
+            radius: 2,
+        };
+        let far = ChunkWindow {
+            cx: -8,
+            cy: -15,
+            radius: 2,
+        };
         let present: HashSet<_> = source.coords().into_iter().collect();
         assert_eq!(far.missing_resident(&present).first(), Some(&(-8, -15)));
         assert_eq!(far.missing_resident(&present).len(), 25);
@@ -186,7 +256,11 @@ mod tests {
 
     #[test]
     fn moving_player_prioritizes_chunks_ten_tiles_ahead() {
-        let window = ChunkWindow { cx: 10, cy: 10, radius: 2 };
+        let window = ChunkWindow {
+            cx: 10,
+            cy: 10,
+            radius: 2,
+        };
         let loaded = HashSet::new();
         let east = window.missing_resident_projected(&loaded, (84.0, 84.0), (83.0, 84.0));
         let west = window.missing_resident_projected(&loaded, (84.0, 84.0), (85.0, 84.0));
@@ -197,8 +271,16 @@ mod tests {
 
     #[test]
     fn crossing_cell_32_boundary_preserves_neighbors() {
-        let start = ChunkWindow { cx: 31, cy: 31, radius: 2 };
-        let next = ChunkWindow { cx: 32, cy: 32, radius: 2 };
+        let start = ChunkWindow {
+            cx: 31,
+            cy: 31,
+            radius: 2,
+        };
+        let next = ChunkWindow {
+            cx: 32,
+            cy: 32,
+            radius: 2,
+        };
         let diff = start.diff(next);
         assert_eq!((diff.load.len(), diff.unload.len()), (9, 9));
         assert_eq!(next.cells(), (0, 0, 1, 1));

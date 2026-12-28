@@ -4,10 +4,10 @@
 use std::{rc::Rc, time::Instant};
 
 use super::exposed_client::TextManagerObject;
-use super::exposed_game::{TextureObject, font_arg};
+use super::exposed_game::{font_arg, TextureObject};
 use super::exposed_methods::{npe, ret_bool, ret_int, singleton, this, type_error, want_args};
 use super::exposed_ui::on_resize;
-use super::exposer::{Fail, Imp, JavaStatics, Ret, class_named};
+use super::exposer::{class_named, Fail, Imp, JavaStatics, Ret};
 use super::lua_manager::LuaManager;
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTableImpl;
 use crate::se::krka::kahlua::vm::{
@@ -17,10 +17,10 @@ use crate::se::krka::kahlua::vm::{
 };
 use crate::zombie::ui::{
     text_manager::FontRef,
-    ui_element::{self as ue, UIElementObject, ui_element},
+    ui_element::{self as ue, ui_element, UIElementObject},
 };
 
-mod services;
+pub(super) mod services;
 mod tooltip;
 pub use tooltip::{do_item_tooltip, do_item_tooltip_with_read_pages, install_tooltip};
 
@@ -190,10 +190,10 @@ fn screen_rect(u: &Rc<dyn Userdata>, mut rect: [f64; 4], scroll: bool) -> Result
     Ok(rect.map(|v| (v as i32) as f32))
 }
 
-fn texture_info(
-    s: &Rc<JavaStatics>,
-    obj: &Object,
-) -> Result<Option<(TextureSource, [f64; 2], [f64; 2], [f64; 2])>, Fail> {
+/// A texture's source with three [x, y] pairs, as `texture_info` reads them.
+type TextureInfo = (TextureSource, [f64; 2], [f64; 2], [f64; 2]);
+
+fn texture_info(s: &Rc<JavaStatics>, obj: &Object) -> Result<Option<TextureInfo>, Fail> {
     if obj.is_nil() {
         return Ok(None);
     }
@@ -573,6 +573,12 @@ pub(super) fn instance_method(name: &str) -> Option<Imp> {
     ))
 }
 
+/// zombie.input.Mouse.getX, getY: the pointer on the zoomed picture of the world
+fn pointer_on_picture(s: &JavaStatics, axis: usize) -> i32 {
+    let at = s.state.ui_runtime.borrow().pointer[axis] as i32;
+    (at as f32 * s.state.offscreen_buffer.borrow().zoom()) as i32
+}
+
 pub(super) fn global_method(name: &str) -> Option<Imp> {
     Some(live_methods!(name, "zombie.Lua.LuaManager$GlobalObject";
         // LuaManager.GlobalObject.getTimestamp{,Ms} use System.currentTimeMillis,
@@ -588,11 +594,19 @@ pub(super) fn global_method(name: &str) -> Option<Imp> {
         },
         "timSort" => services::tim_sort,
         "getSoundManager" => services::get_sound_manager,
-        "getMouseX" | "getMouseXScaled" => |s, _, cf, _| {
+        "getMouseXScaled" => |s, _, cf, _| {
+            active(s)?;
+            ret_int(cf, pointer_on_picture(s, 0))
+        },
+        "getMouseYScaled" => |s, _, cf, _| {
+            active(s)?;
+            ret_int(cf, pointer_on_picture(s, 1))
+        },
+        "getMouseX" => |s, _, cf, _| {
             active(s)?;
             ret_int(cf, s.state.ui_runtime.borrow().pointer[0] as i32)
         },
-        "getMouseY" | "getMouseYScaled" => |s, _, cf, _| {
+        "getMouseY" => |s, _, cf, _| {
             active(s)?;
             ret_int(cf, s.state.ui_runtime.borrow().pointer[1] as i32)
         },
@@ -613,7 +627,7 @@ pub(super) fn global_method(name: &str) -> Option<Imp> {
     ))
 }
 
-fn wall_clock_ms() -> i64 {
+pub(super) fn wall_clock_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(elapsed) => elapsed.as_millis().min(i64::MAX as u128) as i64,
@@ -623,7 +637,7 @@ fn wall_clock_ms() -> i64 {
 
 /// Read-only UIManager access used by the original inventory drag and blink code.
 pub(super) fn static_method(name: &str) -> Option<Imp> {
-    use super::exposed_methods::{ArrayListObject, ret};
+    use super::exposed_methods::{ret, ArrayListObject};
     use std::cell::RefCell;
     Some(live_methods!(name, "zombie.ui.UIManager";
         "setShowPausedMessage" => |s, _, cf, n| {
@@ -687,7 +701,10 @@ pub(super) fn static_method(name: &str) -> Option<Imp> {
 pub fn is_mouse_over_inventory(s: &Rc<JavaStatics>, pointer: [f64; 2]) -> bool {
     let (tooltips, inventory) = {
         let state = s.state.ui_runtime.borrow();
-        (state.player_inventory_tooltip.clone(), state.player_inventory.clone())
+        (
+            state.player_inventory_tooltip.clone(),
+            state.player_inventory.clone(),
+        )
     };
     let over = |u: &Rc<dyn Userdata>| point_over(s, u, pointer[0], pointer[1]);
     let over_open = |u: &Rc<dyn Userdata>| {
@@ -837,10 +854,7 @@ fn render_node(
     };
     {
         let e = e.0.borrow();
-        if !e.enabled
-            || !e.visible
-            || (e.render_this_player_only >= 0 && e.render_this_player_only != 0)
-        {
+        if !e.enabled || !e.visible || e.render_this_player_only > 0 {
             return Ok(());
         }
     }
@@ -1181,7 +1195,7 @@ pub fn mouse(manager: &mut LuaManager, event: MouseEvent) -> Result<bool, String
 mod tests {
     use super::*;
     use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTableImpl;
-    use crate::se::krka::kahlua::luaj::compiler::lua_compiler::{CompileFiles, loadstring};
+    use crate::se::krka::kahlua::luaj::compiler::lua_compiler::{loadstring, CompileFiles};
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -1232,12 +1246,10 @@ mod tests {
         let inactive = r#"
 local element = UIElement.new({})
 local cases = {
-    { function() getMouseXScaled() end, 'zombie.Lua.LuaManager$GlobalObject.getMouseXScaled' },
-    { function() element:DrawTextureScaledColor() end, 'zombie.ui.UIElement.DrawTextureScaledColor' },
-    { function() UIManager.getUI() end, 'zombie.ui.UIManager.getUI' },
-    { function() timSort({}, nil) end, 'zombie.Lua.LuaManager$GlobalObject.timSort' },
+    -- DrawTextureScaledColor is ported (exposed_ui, the menudraw oracle) and validates its arguments first; this
+    -- one only the live runtime answers
+    { function() element:DrawTextureScaled() end, 'zombie.ui.UIElement.DrawTextureScaled' },
     { function() getSoundManager() end, 'zombie.Lua.LuaManager$GlobalObject.getSoundManager' },
-    { function() getTimestampMs() end, 'zombie.Lua.LuaManager$GlobalObject.getTimestampMs' },
 }
 for _, case in ipairs(cases) do
     local ok, err = pcall(case[1])
@@ -1351,17 +1363,15 @@ UIManager.AddUI(p)
                 [0.0, 0.0, 200.0, 100.0]
             )
         );
-        assert!(
-            mouse(
-                &mut lua,
-                MouseEvent::Down {
-                    x: 18.0,
-                    y: 29.0,
-                    button: 0
-                }
-            )
-            .expect("dispatch mouse")
-        );
+        assert!(mouse(
+            &mut lua,
+            MouseEvent::Down {
+                x: 18.0,
+                y: 29.0,
+                button: 0
+            }
+        )
+        .expect("dispatch mouse"));
         let Object::Table(child) =
             KahluaTableImpl::rawget(&lua.env, &Object::str("child")).expect("child table")
         else {
@@ -1427,28 +1437,24 @@ upper.javaObject:bringToTop(); lower.javaObject:bringToTop()
         };
         run_lua(&mut lua, roots);
         assert!(mouse(&mut lua, MouseEvent::Move { x: 130.0, y: 30.0 }).unwrap());
-        assert!(
-            mouse(
-                &mut lua,
-                MouseEvent::Down {
-                    x: 130.0,
-                    y: 30.0,
-                    button: 0
-                }
-            )
-            .unwrap()
-        );
-        assert!(
-            mouse(
-                &mut lua,
-                MouseEvent::Wheel {
-                    x: 130.0,
-                    y: 30.0,
-                    delta: 1.0
-                }
-            )
-            .unwrap()
-        );
+        assert!(mouse(
+            &mut lua,
+            MouseEvent::Down {
+                x: 130.0,
+                y: 30.0,
+                button: 0
+            }
+        )
+        .unwrap());
+        assert!(mouse(
+            &mut lua,
+            MouseEvent::Wheel {
+                x: 130.0,
+                y: 30.0,
+                delta: 1.0
+            }
+        )
+        .unwrap());
         run_lua(
             &mut lua,
             "assert(upper.inside == 1 and upper.move == 1 and upper.wheel == 1); assert(lower.inside == 0 and lower.outside == 0 and lower.move == 0 and lower.moveOutside == 0 and lower.wheel == 0)",

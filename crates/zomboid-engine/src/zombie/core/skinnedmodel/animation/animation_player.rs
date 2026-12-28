@@ -1,9 +1,14 @@
 //! zombie.core.skinnedmodel.animation.AnimationPlayer, the body-angle part: `setTargetDirection`, `DoAngles`
 //! (`interpolateBodyAngle`, `interpolateBodyTwist`, `interpolateShoulderTwist`) and the fields they keep. The bone
 //! transforms of the standard animation path are exposed through SkeletonPose. Human twist/reparent
-//! stages are opt-in; shared parent-player poses and the ragdoll controller remain unported. The deferred (root) movement the tracks
+//! stages are opt-in; shared parent-player poses remain unported (the ragdoll controller is the zombie's own:
+//! `iso_zombie_ragdoll`). The deferred (root) movement the tracks
 //! produce is accumulated here (`calculateDeferredMovement`, in `AdvancedAnimator`, fills the fields).
-use super::{animation_clips::AnimationClips, animation_track::AnimationTrack, pose::SkeletonPose};
+use super::{
+    animation_clips::AnimationClips,
+    animation_track::AnimationTrack,
+    pose::{BonePose, SkeletonPose},
+};
 use crate::org::lwjgl::util::vector::matrix4f::Matrix4f;
 use crate::zombie::core::math::pz_math;
 use crate::zombie::core::skinnedmodel::model::skinning_data::SkinningData;
@@ -46,6 +51,14 @@ pub struct AnimationPlayer {
     pub deferred_movement: Vector2,
     pub character_allows_twist: bool,
     standard_pose: Option<StandardPoseState>,
+    /// AnimatorsBoneTransform.previousTransform of each bone, and their timeDelta
+    previous_local: Vec<BonePose>,
+    bone_transforms_time_delta: f32,
+    /// liveAnimationTrackEntries of the last calculation, while one of them is a ragdoll track: the track's id and the
+    /// weight, the topmost last
+    pub live_ragdoll_entries: Vec<(u32, f32)>,
+    /// `ragdollAnimationWeight`
+    pub ragdoll_animation_weight: f32,
     counter_rotation_bone: Option<String>,
     pose_adjustments: Option<PoseAdjustments>,
 }
@@ -79,6 +92,10 @@ impl Default for AnimationPlayer {
             deferred_movement: Vector2::default(),
             character_allows_twist: false,
             standard_pose: None,
+            previous_local: Vec::new(),
+            bone_transforms_time_delta: -1.0,
+            live_ragdoll_entries: Vec::new(),
+            ragdoll_animation_weight: 0.0,
             counter_rotation_bone: None,
             pose_adjustments: None,
         }
@@ -137,6 +154,11 @@ impl AnimationPlayer {
                 && (t.layer_depth == 0 || !t.is_finished())
         });
         let need_first_frame = previous_pose.is_none() && !has_live_entry;
+        // AnimatorsBoneTransform.nextFrame
+        self.previous_local = match self.standard_pose.take() {
+            Some(s) if Arc::ptr_eq(&s.skinning, skinning) => s.pose.local_prs,
+            _ => vec![BonePose::default(); skinning.num_bones()],
+        };
         self.standard_pose = Some(StandardPoseState {
             skinning: Arc::clone(skinning),
             pose,
@@ -211,11 +233,38 @@ impl AnimationPlayer {
         }
     }
 
+    /// AnimationPlayer.isRagdolling, for the tracks that start in the next pose
+    pub fn set_pose_ragdolling(&mut self, ragdolling: bool) {
+        if let Some(settings) = &mut self.pose_adjustments {
+            settings.ragdolling = ragdolling;
+        }
+    }
+
     /// Java boneTransformsNeedFirstFrame before updating this tick's pose and deferred weights.
     pub fn standard_pose_needs_first_frame(&self, skinning: &SkinningData) -> bool {
         self.standard_pose
             .as_ref()
             .is_none_or(|s| !std::ptr::eq(s.skinning.as_ref(), skinning) || s.need_first_frame)
+    }
+
+    /// AnimationPlayer.isBoneTransformsNeedFirstFrame
+    pub fn is_bone_transforms_need_first_frame(&self) -> bool {
+        self.standard_pose
+            .as_ref()
+            .is_none_or(|s| s.need_first_frame)
+    }
+
+    /// AnimatorsBoneTransform.getPreviousTransform
+    pub fn previous_bone_pose(&self, bone: usize) -> BonePose {
+        self.previous_local.get(bone).copied().unwrap_or_default()
+    }
+
+    /// AnimationPlayer.getBoneTransformsTimeDelta: the time of the last pose, -1 before the first.
+    pub fn bone_transforms_time_delta(&self) -> f32 {
+        self.bone_transforms_time_delta
+    }
+    pub fn set_bone_transforms_time_delta(&mut self, delta_t: f32) {
+        self.bone_transforms_time_delta = delta_t;
     }
 
     /// The last successfully evaluated standard pose, in animation-mesh bone order.
@@ -224,9 +273,12 @@ impl AnimationPlayer {
     }
 
     /// Resolve a bone of the completed simulation pose by its original name.
-    pub fn standard_bone_transform(&self,name:&str)->Option<&crate::org::lwjgl::util::vector::matrix4f::Matrix4f>{
-        let s=self.standard_pose.as_ref()?;
-        let index=*s.skinning.bone_indices.get(name)? as usize;
+    pub fn standard_bone_transform(
+        &self,
+        name: &str,
+    ) -> Option<&crate::org::lwjgl::util::vector::matrix4f::Matrix4f> {
+        let s = self.standard_pose.as_ref()?;
+        let index = *s.skinning.bone_indices.get(name)? as usize;
         s.pose.model_transforms.get(index)
     }
 
@@ -239,31 +291,51 @@ impl AnimationPlayer {
         bone_name: &str,
         rotation: crate::org::lwjgl::util::vector::quaternion::Quaternion,
     ) -> Result<(), String> {
-        let state = self.standard_pose.as_mut().ok_or("AnimationPlayer: no standard pose evaluated")?;
+        let state = self
+            .standard_pose
+            .as_mut()
+            .ok_or("AnimationPlayer: no standard pose evaluated")?;
         let n = state.skinning.num_bones();
         let mut pose = state.pose.clone();
-        if pose.local_transforms.len()!=n || pose.local_prs.len()!=n || pose.model_transforms.len()!=n || n==0 {
+        if pose.local_transforms.len() != n
+            || pose.local_prs.len() != n
+            || pose.model_transforms.len() != n
+            || n == 0
+        {
             return Err("AnimationPlayer.transformRootChildBones: invalid pose size".into());
         }
-        let index = state.skinning.bone_indices.iter()
+        let index = state
+            .skinning
+            .bone_indices
+            .iter()
             .filter(|(name, _)| name.eq_ignore_ascii_case(bone_name))
             .map(|(_, &index)| index)
             .min();
-        if let Some(index)=index {
-            let index=usize::try_from(index).map_err(|_|"AnimationPlayer.transformRootChildBones: invalid bone index")?;
-            let local=pose.local_transforms.get_mut(index).ok_or("AnimationPlayer.transformRootChildBones: invalid bone index")?;
-            let matrix=pose_adjustments::rotation_matrix(rotation);
-            *local=Matrix4f::mul(&matrix,local);
-            pose.local_prs[index]=pose_adjustments::prs(local);
+        if let Some(index) = index {
+            let index = usize::try_from(index)
+                .map_err(|_| "AnimationPlayer.transformRootChildBones: invalid bone index")?;
+            let local = pose
+                .local_transforms
+                .get_mut(index)
+                .ok_or("AnimationPlayer.transformRootChildBones: invalid bone index")?;
+            let matrix = pose_adjustments::rotation_matrix(rotation);
+            *local = Matrix4f::mul(&matrix, local);
+            pose.local_prs[index] = pose_adjustments::prs(local);
         }
         for i in 0..n {
-            let parent=state.skinning.skeleton_hierarchy[i];
-            pose.model_transforms[i]=if i==0 && parent == -1 {pose.local_transforms[i]}
-                else if parent>=0 && (parent as usize)<i {
-                    Matrix4f::mul(&pose.local_transforms[i],&pose.model_transforms[parent as usize])
-                } else {return Err("AnimationPlayer.transformRootChildBones: invalid hierarchy".into());};
+            let parent = state.skinning.skeleton_hierarchy[i];
+            pose.model_transforms[i] = if i == 0 && parent == -1 {
+                pose.local_transforms[i]
+            } else if parent >= 0 && (parent as usize) < i {
+                Matrix4f::mul(
+                    &pose.local_transforms[i],
+                    &pose.model_transforms[parent as usize],
+                )
+            } else {
+                return Err("AnimationPlayer.transformRootChildBones: invalid hierarchy".into());
+            };
         }
-        state.pose=pose;
+        state.pose = pose;
         Ok(())
     }
 
@@ -271,24 +343,68 @@ impl AnimationPlayer {
     /// the visual half of the event; the caller first reverses the character's
     /// forward direction and calls set_target_and_current_direction. The track
     /// uses SkeletonBone's ordinal; the cached pose uses the name lookup.
-    pub fn turn_around_flip_skeleton(&mut self, track:&mut AnimationTrack, bone_name:&str) -> Result<(),String> {
-        use crate::org::lwjgl::util::vector::vector3f::Vector3f;
+    pub fn turn_around_flip_skeleton(
+        &mut self,
+        track: &mut AnimationTrack,
+        bone_name: &str,
+    ) -> Result<(), String> {
         use super::pose::BonePose;
+        use crate::org::lwjgl::util::vector::vector3f::Vector3f;
         // SkeletonBone.java declaration order (case-sensitive Enum.valueOf).
-        const BONES: [&str;36]=["Dummy01","Bip01","Bip01_Pelvis","Bip01_Spine","Bip01_Spine1","Bip01_Neck","Bip01_Head",
-            "Bip01_L_Clavicle","Bip01_L_UpperArm","Bip01_L_Forearm","Bip01_L_Hand","Bip01_L_Finger0","Bip01_L_Finger1",
-            "Bip01_R_Clavicle","Bip01_R_UpperArm","Bip01_R_Forearm","Bip01_R_Hand","Bip01_R_Finger0","Bip01_R_Finger1",
-            "Bip01_BackPack","Bip01_L_Thigh","Bip01_L_Calf","Bip01_L_Foot","Bip01_L_Toe0","Bip01_R_Thigh","Bip01_R_Calf",
-            "Bip01_R_Foot","Bip01_R_Toe0","Bip01_DressFront","Bip01_DressFront02","Bip01_DressBack","Bip01_DressBack02",
-            "Bip01_Prop1","Bip01_Prop2","Translation_Data","BONE_COUNT"];
-        let Some(bone)=BONES.iter().position(|&name|name==bone_name) else {
+        const BONES: [&str; 36] = [
+            "Dummy01",
+            "Bip01",
+            "Bip01_Pelvis",
+            "Bip01_Spine",
+            "Bip01_Spine1",
+            "Bip01_Neck",
+            "Bip01_Head",
+            "Bip01_L_Clavicle",
+            "Bip01_L_UpperArm",
+            "Bip01_L_Forearm",
+            "Bip01_L_Hand",
+            "Bip01_L_Finger0",
+            "Bip01_L_Finger1",
+            "Bip01_R_Clavicle",
+            "Bip01_R_UpperArm",
+            "Bip01_R_Forearm",
+            "Bip01_R_Hand",
+            "Bip01_R_Finger0",
+            "Bip01_R_Finger1",
+            "Bip01_BackPack",
+            "Bip01_L_Thigh",
+            "Bip01_L_Calf",
+            "Bip01_L_Foot",
+            "Bip01_L_Toe0",
+            "Bip01_R_Thigh",
+            "Bip01_R_Calf",
+            "Bip01_R_Foot",
+            "Bip01_R_Toe0",
+            "Bip01_DressFront",
+            "Bip01_DressFront02",
+            "Bip01_DressBack",
+            "Bip01_DressBack02",
+            "Bip01_Prop1",
+            "Bip01_Prop2",
+            "Translation_Data",
+            "BONE_COUNT",
+        ];
+        let Some(bone) = BONES.iter().position(|&name| name == bone_name) else {
             // Original logs a warning for an unknown enum and skips the flip.
             return Ok(());
         };
-        let rotation=pose_adjustments::axis_angle(Vector3f::of(0.,1.,0.),PI);
-        if self.standard_pose.is_none() {return Err("AnimationPlayer: no standard pose evaluated".into());}
-        track.set_bone_pose_adjustment(bone,BonePose{rotation,..BonePose::default()})?;
-        self.transform_root_child_bones(bone_name,rotation)
+        let rotation = pose_adjustments::axis_angle(Vector3f::of(0., 1., 0.), PI);
+        if self.standard_pose.is_none() {
+            return Err("AnimationPlayer: no standard pose evaluated".into());
+        }
+        track.set_bone_pose_adjustment(
+            bone,
+            BonePose {
+                rotation,
+                ..BonePose::default()
+            },
+        )?;
+        self.transform_root_child_bones(bone_name, rotation)
     }
 
     pub fn standard_skinning(&self) -> Option<&SkinningData> {
@@ -342,11 +458,11 @@ impl AnimationPlayer {
     }
 
     /// zombie.core.skinnedmodel.animation.AnimationPlayer.setTargetAndCurrentDirection.
-    pub fn set_target_and_current_direction(&mut self,dir_x:f32,dir_y:f32) {
-        self.target_angle=vector2_get_direction(dir_x,dir_y);
-        self.angle=self.target_angle;
-        self.target_twist_angle=0.0;
-        self.target_dir.set(dir_x,dir_y);
+    pub fn set_target_and_current_direction(&mut self, dir_x: f32, dir_y: f32) {
+        self.target_angle = vector2_get_direction(dir_x, dir_y);
+        self.angle = self.target_angle;
+        self.target_twist_angle = 0.0;
+        self.target_dir.set(dir_x, dir_y);
     }
 
     /// AnimationPlayer.getRenderedAngle: `angle + (float) (Math.PI / 2)`.
@@ -373,7 +489,7 @@ impl AnimationPlayer {
     }
 
     /// AnimationPlayer.setAngleToTarget
-    fn set_angle_to_target(&mut self) {
+    pub(crate) fn set_angle_to_target(&mut self) {
         self.angle = self.target_angle;
     }
 
@@ -557,9 +673,11 @@ mod tests {
     fn new_skeleton_and_reset_start_fresh_without_mutating_motion() {
         let a = skeleton("a");
         let b = skeleton("b");
-        let mut player = AnimationPlayer::default();
-        player.angle = 2.0;
-        player.deferred_movement = Vector2::new(1.0, 3.0);
+        let mut player = AnimationPlayer {
+            angle: 2.0,
+            deferred_movement: Vector2::new(1.0, 3.0),
+            ..Default::default()
+        };
         player
             .update_standard_pose(&a, &[track(8.0, 1.0)], true)
             .unwrap();

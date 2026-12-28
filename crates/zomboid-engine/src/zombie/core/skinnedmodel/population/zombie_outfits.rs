@@ -188,10 +188,12 @@ impl ZombieOutfits {
         persistent_bytes: Option<&[u8]>,
         rand: &mut RandAbstract<R>,
     ) -> Result<Self, String> {
-        let read =
-            |rel: &str| std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
+        let mods = crate::zombie::modding::loaded_mods::of(root);
+        let read = |rel: &str| {
+            std::fs::read_to_string(mods.path(root, rel)).map_err(|e| format!("{rel}: {e}"))
+        };
         let manager = OutfitManager::init(root)?.ok_or("missing clothing.xml")?;
-        let guids = FileGuidTable::load_game(root)?;
+        let guids = FileGuidTable::of_game_and_mods(root)?;
         let mut persistent = PersistentOutfits::default();
         persistent.init(&manager, false, &mut |n| rand.next(n));
         if let Some(bytes) = persistent_bytes {
@@ -309,12 +311,22 @@ impl ZombieOutfits {
                 }
             })
             .ok_or("no original outfit for sex")?;
+        self.dress_named(&name, female, no_black_clothes, rand, outfit_rng)
+    }
+    /// zombie.characters.IsoGameCharacter.dressInPersistentOutfit
+    pub fn dress_named<R: JavaRandom>(
+        &mut self,
+        name: &str,
+        female: bool,
+        no_black_clothes: bool,
+        rand: &mut RandAbstract<R>,
+        outfit_rng: &mut OutfitRng,
+    ) -> Result<DressedZombie, String> {
+        let pick = |n: i32| rand.next(n);
         let id = if female {
-            self.persistent
-                .pick_outfit_female(&name, &mut |n| rand.next(n))
+            self.persistent.pick_outfit_female(name, &mut { pick })
         } else {
-            self.persistent
-                .pick_outfit_male(&name, &mut |n| rand.next(n))
+            self.persistent.pick_outfit_male(name, &mut { pick })
         };
         self.dress_persistent(id, no_black_clothes, rand, outfit_rng)
     }
@@ -656,6 +668,23 @@ impl ZombieOutfits {
             location: link.location.clone(),
         }))
     }
+    /// The garment of an item somebody wears already, as it looks: `ItemVisual.getClothingItem`
+    pub fn garment_of(&mut self, visual: &ItemVisual, location: &str) -> Option<OutfitGarment> {
+        let name = &visual.clothing_item_name;
+        let path = format!("media/clothing/clothingItems/{name}.xml");
+        let guid = self.guids.get_guid_from_file_path(&path)?.to_owned();
+        let asset = self
+            .manager
+            .get_clothing_item(&guid, &self.guids, &self.root)
+            .filter(|a| !a.failed)?
+            .clone();
+        let link = self.links.get(name).map(|l| l.location.clone());
+        Some(OutfitGarment {
+            asset,
+            visual: visual.clone(),
+            location: link.unwrap_or_else(|| normalized(location)),
+        })
+    }
     fn insert(&self, garments: &mut Vec<OutfitGarment>, g: OutfitGarment) {
         garments.retain(|old| {
             (old.location != g.location || self.multi.contains(&g.location))
@@ -791,31 +820,23 @@ fn choose_style(s: &str, rng: &mut OutfitRng) -> Option<String> {
 }
 impl StyleAssets {
     fn load(root: &Path) -> Result<Self, String> {
-        use crate::zombie::util::pz_xml_util::parse_xml;
-        let hairs = parse_xml(&root.join("media/hairStyles/hairStyles.xml"))?;
-        let beards = parse_xml(&root.join("media/hairStyles/beardStyles.xml"))?;
-        let read = |p: &str| std::fs::read_to_string(root.join(p)).map_err(|e| format!("{p}: {e}"));
-        let valid = |sex: &str| {
-            hairs
-                .elements()
-                .filter(|e| {
-                    e.name == sex
-                        && !e
-                            .elements()
-                            .any(|c| c.name == "noChoose" && c.text() == "true")
-                })
-                .filter_map(|e| e.elements().find(|c| c.name == "name").map(|c| c.text()))
+        use super::beard_styles::BeardStyles;
+        use super::hair_styles::{HairStyle, HairStyles};
+        let mods = crate::zombie::modding::loaded_mods::of(root);
+        let hairs = HairStyles::init(root).ok_or("missing hairStyles.xml")?;
+        let beards = BeardStyles::init(root).ok_or("missing beardStyles.xml")?;
+        let read =
+            |p: &str| std::fs::read_to_string(mods.path(root, p)).map_err(|e| format!("{p}: {e}"));
+        let valid = |styles: &[HairStyle]| {
+            (styles.iter())
+                .filter(|s| !s.no_choose)
+                .map(|s| s.name.clone())
                 .collect::<Vec<_>>()
         };
-        let male = valid("male");
-        let female = valid("female");
-        let mut beard_list = vec![String::new()];
-        beard_list.extend(
-            beards
-                .elements()
-                .filter(|e| e.name == "style")
-                .filter_map(|e| e.elements().find(|c| c.name == "name").map(|c| c.text())),
-        );
+        let male = valid(&hairs.male_styles);
+        let female = valid(&hairs.female_styles);
+        // the first one is the unnamed style BeardStyles.init puts there
+        let beard_list = beards.styles.iter().map(|s| s.name.clone()).collect();
         let mut colors = Vec::new();
         let creation = read("media/lua/shared/NPCs/MainCreationMethods.lua")?;
         for l in active_lines(&creation) {

@@ -59,7 +59,7 @@ pub struct VehicleWindow {
 }
 
 /// zombie.vehicles.VehicleEngine, the state `BaseVehicle.load` gives it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VehicleEngine {
     /// `state == engineStateTypes.Running` (the field initialiser is `Idle`).
     pub running: bool,

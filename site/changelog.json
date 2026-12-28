@@ -1,6 +1,32 @@
 {
   "releases": [
     {
+      "version": "0.2.0",
+      "date": "2026-12-26",
+      "new": [
+        "Nov 23-28: the real main menu runs in Rust, with its animated background, logo, mouse and keyboard",
+        "Dec 7-9: Continue opens a saved game: loading screen, world and player; options, mods, load game and new game screens",
+        "Dec 10-13: character creation with a 3D preview, spawn selection and a new game that is saved; lighting, line of sight and walls that open around you; the menu is drawn by the graphics card; footsteps and music",
+        "Dec 14-19: moved to Project Zomboid 42.23; pause menu, clock, spawn map, health and skills windows",
+        "Dec 20-22: loot in containers, inventory and loot windows, eating, wearing and equipping, doors and curtains, zoom",
+        "Dec 23: zombies with sounds and corpses, crafting, medical treatment, radio, ambience and thunder",
+        "Dec 24: right-click menu, looting corpses, building, needs and moods, weather, sleep, world map with streets and symbols, power for fridges and stoves",
+        "Dec 24-25: vehicles: enter, drive, crash, repair, headlights, radio and trailers",
+        "Dec 25: fire, fishing, foraging, traps, generators, washing machines, alarm clocks, animals, and bodies that fall with physics",
+        "Dec 26: death and a new character in the same world; crops far from the player",
+        "Launcher: finds the game through Steam on any disk, checks its version, keeps saves apart and updates with one click",
+        "An early test, 54.5% ported: multiplayer, saves with active mods and many details are still missing"
+      ],
+      "fixed": [
+        "Continue loads faster: from 45 to 13 seconds on our test computer on Dec 8",
+        "Less memory used and fewer stutters while walking and loading the map",
+        "Zombies no longer freeze on stairs, at broken doors or during fights",
+        "Games with coloured clothes, open wounds, mannequins or jukeboxes no longer close or fail to load",
+        "Doors, built objects, corpses and vehicles are kept in the save",
+        "The launcher no longer opens a terminal window or asks for a build command"
+      ]
+    },
+    {
       "version": "unreleased",
       "date": "2026-11-12",
       "new": [

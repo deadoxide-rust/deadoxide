@@ -7,17 +7,21 @@
 //! `media/lua/client/LastStand/WinterIsComing.lua` does).
 use super::erosion_config::ErosionConfig;
 use super::erosion_data::{Chunk, Square};
-use super::erosion_env::{Env, Pos};
+use std::cell::RefCell;
+
+use super::erosion_env::{Env, Pos, Rands};
 use super::erosion_world::ErosionWorld;
 use super::season::erosion_ice_queen::ErosionIceQueen;
 use super::season::erosion_season::ErosionSeason;
 use super::utils::noise2d::Noise2D;
 use crate::java;
 use crate::java_nio::pack_float_unit_to_byte;
+use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::core::tile_property_alias_map::TilePropertyAliasMap;
 use crate::zombie::game_time::GameTime;
 use crate::zombie::iso::server_map::ServerMap;
 use crate::zombie::iso::sprite::iso_sprite_manager::IsoSpriteManager;
+use crate::zombie::iso::worldgen::world_gen_params::WorldGenParams;
 
 /// zombie.erosion.ErosionMain.soilTable
 const SOIL_TABLE: [[i32; 10]; 10] = [
@@ -80,6 +84,8 @@ pub struct ErosionMain {
     pub year: i32,
     pub epoch: i32,
     rands: Vec<i32>,
+    /// `WorldGenParams.INSTANCE` in single player, where each square draws from its `RandLocation`; None on a server.
+    single_player: Option<WorldGenParams>,
 }
 
 impl ErosionMain {
@@ -205,7 +211,32 @@ impl ErosionMain {
             season,
             epoch: 0,
             rands,
+            single_player: None,
         }
+    }
+
+    /// Not a server: the squares draw from `RandLocation` over the world's `WorldGenParams`.
+    pub fn set_single_player(&mut self, params: WorldGenParams) {
+        self.single_player = Some(params);
+    }
+
+    /// Follows the clock of the session's ErosionMain (the game has one; the thread that loads the chunks has its own
+    /// here) by the `erosion.ini` its `mainTimer` writes.
+    pub fn follow_ini(&mut self, ini: &str, game_time: &GameTime) {
+        let mut cfg = ErosionConfig::default();
+        if !cfg.read_file(Some(ini.as_bytes())) {
+            return;
+        }
+        self.ticks = cfg.time.ticks;
+        self.e_ticks = cfg.time.eticks;
+        self.epoch = cfg.time.epoch;
+        (self.day, self.month, self.year) = (game_time.day, game_time.month, game_time.year);
+        self.season.set_day(self.day, self.month, self.year);
+    }
+
+    /// `ErosionIceQueen.instance.setSnow(isSnow)`
+    pub fn ice_queen_set_snow(&mut self, sm: &mut IsoSpriteManager, is_snow: bool) {
+        self.ice_queen.set_snow(sm, is_snow);
     }
 
     /// zombie.erosion.ErosionMain.isSnow
@@ -213,15 +244,14 @@ impl ErosionMain {
         self.ice_queen.is_snow()
     }
 
-    /// zombie.erosion.ErosionMain.mainTimer on a server (`EveryTenMinutes`): moves the erosion clock, starts a new
-    /// epoch when the date changed, brings every loaded chunk whose stamp is old up to date and writes `erosion.ini`.
-    pub fn main_timer(
-        &mut self,
-        game_time: &GameTime,
-        map: &mut ServerMap,
-        sm: &mut IsoSpriteManager,
-        alias: &TilePropertyAliasMap,
-    ) -> Result<(), String> {
+    /// What `start` does outside a server: `this.debug = this.cfg.debug.enabled`
+    pub fn set_debug(&mut self) {
+        self.debug = self.cfg.debug.enabled;
+    }
+
+    /// The start of zombie.erosion.ErosionMain.mainTimer (all of it in single player, but for `main_timer_write`): moves
+    /// the erosion clock and starts a new epoch when the date changed.
+    pub fn main_timer_clock(&mut self, game_time: &GameTime) {
         let erosion_days = self.options.erosion_days;
         if self.debug {
             self.e_ticks = self.e_ticks.wrapping_add(1);
@@ -250,7 +280,28 @@ impl ErosionMain {
             self.season.set_day(self.day, self.month, self.year);
             // snowCheck(): empty in the original
         }
+    }
 
+    /// The end of zombie.erosion.ErosionMain.mainTimer: the clock into the config, and the text of `erosion.ini`.
+    pub fn main_timer_write(&mut self) -> String {
+        self.cfg.time.ticks = self.ticks;
+        self.cfg.time.eticks = self.e_ticks;
+        self.cfg.time.epoch = self.epoch;
+        let ini = self.cfg.write_file();
+        self.ini_file = Some(ini.clone());
+        ini
+    }
+
+    /// zombie.erosion.ErosionMain.mainTimer on a server (`EveryTenMinutes`): moves the erosion clock, starts a new
+    /// epoch when the date changed, brings every loaded chunk whose stamp is old up to date and writes `erosion.ini`.
+    pub fn main_timer(
+        &mut self,
+        game_time: &GameTime,
+        map: &mut ServerMap,
+        sm: &mut IsoSpriteManager,
+        alias: &TilePropertyAliasMap,
+    ) -> Result<(), String> {
+        self.main_timer_clock(game_time);
         // GameServer.server: every chunk of every loaded cell
         let cells: Vec<(i32, i32, bool)> = map
             .loaded_cells
@@ -290,10 +341,7 @@ impl ErosionMain {
             }
         }
 
-        self.cfg.time.ticks = self.ticks;
-        self.cfg.time.eticks = self.e_ticks;
-        self.cfg.time.epoch = self.epoch;
-        self.ini_file = Some(self.cfg.write_file());
+        self.main_timer_write();
         Ok(())
     }
 
@@ -349,12 +397,16 @@ impl ErosionMain {
         ed: &mut Square,
         chunk_data: &Chunk,
     ) -> Result<(), String> {
+        let rands = match &self.single_player {
+            Some(p) => Rands::Location(RefCell::new(RandAbstract::new(p.get_random(pos.0, pos.1)))),
+            None => Rands::Table(&self.rands),
+        };
         let mut env = Env {
             map,
             sm,
             alias,
             season: &self.season,
-            rands: &self.rands,
+            rands: &rands,
         };
         if !ed.init {
             Self::init_grid_square(
@@ -381,7 +433,7 @@ impl ErosionMain {
     fn init_grid_square(
         noise_main: &Noise2D,
         noise_kudzu: &Noise2D,
-        rands: &[i32],
+        rands: &Rands,
         pos: Pos,
         ed: &mut Square,
         chunk_mod_data: &Chunk,
@@ -393,7 +445,7 @@ impl ErosionMain {
         ed.noise_main_int = (f64::from(ed.noise_main * 100.0)).floor() as i32;
         ed.noise_kudzu = noise_kudzu.layered_noise(sqx as f32 / 10.0, sqy as f32 / 10.0);
         ed.soil = chunk_mod_data.soil;
-        // erosionModData.rand = new RandLocation(sqx, sqy): the server's rand() reads the table instead
+        // erosionModData.rand = new RandLocation(sqx, sqy): made by `run_square`; a server's rand() reads the table
         let magic = ed.rand(rands, sqx, sqy, 100) as f32 / 100.0;
         ed.magic_num_byte = pack_float_unit_to_byte(magic);
         ed.magic_num = magic;

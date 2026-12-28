@@ -1693,7 +1693,7 @@ mod tests {
         assert!(verts.len().is_multiple_of(3));
 
         // Verify vertices are sorted non-decreasing by isometric painter depth (allowing shadow offset).
-        for chunk in verts.chunks_exact(3) {
+        for chunk in verts.as_chunks::<3>().0 {
             for v in chunk {
                 assert!(v.world_pos.iter().all(|c| c.is_finite()));
                 assert!(v.normal.iter().all(|c| c.is_finite()));

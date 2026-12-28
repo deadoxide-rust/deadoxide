@@ -1,0 +1,3 @@
+zombie.scripting.objects.ResourceLocation
+zombie.core.skinnedmodel.visual.ItemVisual
+zombie.core.skinnedmodel.population.ClothingItem

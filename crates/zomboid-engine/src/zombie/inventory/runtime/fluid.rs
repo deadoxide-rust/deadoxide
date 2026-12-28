@@ -57,24 +57,43 @@ impl FluidContainer {
     /// Reject unknown components before any factory RNG draw.
     pub(crate) fn validate_script(item: &Item) -> Result<&FluidScript, String> {
         if item.module != "Base"
-            || !matches!(item.name.as_str(), "WaterBottle" | "Sportsbottle" | "Canteen" | "CanteenMilitaryFull")
+            || !matches!(
+                item.name.as_str(),
+                "WaterBottle" | "Sportsbottle" | "Canteen" | "CanteenMilitaryFull"
+            )
             || item.components.len() != 1
             || !item.contains_component("FluidContainer")
             || item.fluid_blocks != 1
         {
             return Err(unsupported(&item.full_name()));
         }
-        let f = item.fluid.as_ref().ok_or_else(|| unsupported("missing script data"))?;
-        if f.has_filter || f.has_custom_color || f.input_locked || !f.can_empty || f.hidden_amount
-            || !f.capacity.is_finite() || f.capacity < 0.05
-            || !f.initial_amount_min.is_finite() || !f.initial_amount_max.is_finite()
-            || f.initial_fluids != f.initial_types.len() || f.initial_fluids != f.initial_percentages.len()
+        let f = item
+            .fluid
+            .as_ref()
+            .ok_or_else(|| unsupported("missing script data"))?;
+        if f.has_filter
+            || f.has_custom_color
+            || f.input_locked
+            || !f.can_empty
+            || f.hidden_amount
+            || !f.capacity.is_finite()
+            || f.capacity < 0.05
+            || !f.initial_amount_min.is_finite()
+            || !f.initial_amount_max.is_finite()
+            || f.initial_fluids != f.initial_types.len()
+            || f.initial_fluids != f.initial_percentages.len()
             || f.initial_fluids == 0
             || (f.initial_fluids > 1 && !f.initial_fluids_is_random)
-            || f.initial_types.iter().any(|n| FluidType::from_name(n).is_none())
-            || f.initial_percentages.iter().any(|p| !p.is_finite() || *p != 1.0)
+            || f.initial_types
+                .iter()
+                .any(|n| FluidType::from_name(n).is_none())
+            || f.initial_percentages
+                .iter()
+                .any(|p| !p.is_finite() || *p != 1.0)
         {
-            return Err(unsupported("unsupported script properties or non-water fluid"));
+            return Err(unsupported(
+                "unsupported script properties or non-water fluid",
+            ));
         }
         Ok(f)
     }
@@ -100,7 +119,11 @@ impl FluidContainer {
         };
         if f.initial_fluids > 0 && initial_amount(rand) > 0.0 {
             let amount = initial_amount(rand);
-            let index = if f.initial_fluids == 1 { 0 } else { rand.next(f.initial_fluids as i32) as usize };
+            let index = if f.initial_fluids == 1 {
+                0
+            } else {
+                rand.next(f.initial_fluids as i32) as usize
+            };
             if let Some(kind) = FluidType::from_name(&f.initial_types[index]) {
                 result.add_single(kind, amount * f.initial_percentages[index]);
             }
@@ -109,32 +132,60 @@ impl FluidContainer {
     }
 
     /// FluidContainer.getCapacity.
-    pub fn capacity(&self) -> f32 { self.capacity }
+    pub fn capacity(&self) -> f32 {
+        self.capacity
+    }
     /// FluidContainer.getPrimaryFluidAmount (raw FluidInstance amount).
-    pub fn raw_amount(&self) -> f32 { self.raw_amount }
+    pub fn raw_amount(&self) -> f32 {
+        self.raw_amount
+    }
     /// FluidContainer.recalculateCaches/getAmount: snap only the cache.
     pub fn amount(&self) -> f32 {
-        if self.capacity - self.raw_amount < 0.001 { self.capacity } else { self.raw_amount }
+        if self.capacity - self.raw_amount < 0.001 {
+            self.capacity
+        } else {
+            self.raw_amount
+        }
     }
     /// FluidContainer.getPrimaryFluid.
-    pub fn fluid_type(&self) -> Option<FluidType> { self.fluid_type }
+    pub fn fluid_type(&self) -> Option<FluidType> {
+        self.fluid_type
+    }
     /// FluidContainer.isEmpty.
-    pub fn is_empty(&self) -> bool { self.amount() == 0.0 }
+    pub fn is_empty(&self) -> bool {
+        self.amount() == 0.0
+    }
     /// FluidContainer.isFull (PZMath.equal uses a strict epsilon).
-    pub fn is_full(&self) -> bool { (self.capacity - self.amount()).abs() < 0.0001 }
+    pub fn is_full(&self) -> bool {
+        (self.capacity - self.amount()).abs() < 0.0001
+    }
     /// FluidContainer.getFreeCapacity.
     pub fn free_capacity(&self) -> f32 {
         let free = self.capacity - self.amount();
-        if free.abs() < 0.0001 { 0.0 } else { free }
+        if free.abs() < 0.0001 {
+            0.0
+        } else {
+            free
+        }
     }
     /// FluidContainer.getFilledRatio.
     pub fn filled_ratio(&self) -> f32 {
-        if self.is_full() { 1.0 } else if self.is_empty() { 0.0 } else { self.amount() / self.capacity }
+        if self.is_full() {
+            1.0
+        } else if self.is_empty() {
+            0.0
+        } else {
+            self.amount() / self.capacity
+        }
     }
     /// FluidContainer.getProperties().getThirstChange: uses raw amount,
     /// before the cache snap. Both water definitions specify -50/100 per L.
     pub fn thirst_change(&self) -> f32 {
-        if self.raw_amount > 0.0 { 0.0 + (-50.0f32 / 100.0) * self.raw_amount } else { 0.0 }
+        if self.raw_amount > 0.0 {
+            0.0 + (-50.0f32 / 100.0) * self.raw_amount
+        } else {
+            0.0
+        }
     }
     /// FluidContainer.Empty.
     pub fn empty(&mut self) {
@@ -152,7 +203,10 @@ impl FluidContainer {
     }
     /// FluidContainer.addFluid(FluidType.Water, amount), no blending.
     pub fn add_water(&mut self, amount: f32) -> Result<(), String> {
-        if !amount.is_finite() || self.raw_amount < 0.0 || self.fluid_type.is_some_and(|kind| kind != FluidType::Water) {
+        if !amount.is_finite()
+            || self.raw_amount < 0.0
+            || self.fluid_type.is_some_and(|kind| kind != FluidType::Water)
+        {
             return Err(unsupported("invalid amount or mixing fluids"));
         }
         self.add_single(FluidType::Water, amount);
@@ -172,7 +226,9 @@ impl FluidContainer {
             return Ok(FluidConsume::default());
         }
         if self.raw_amount < 0.0 {
-            return Err(unsupported("positive direct removal from negative fluid residue"));
+            return Err(unsupported(
+                "positive direct removal from negative fluid residue",
+            ));
         }
         let remove = remove.min(self.amount());
         let fluid_remove_amount = remove * 1.0;
@@ -180,7 +236,10 @@ impl FluidContainer {
         if self.raw_amount.abs() < 0.0001 {
             self.empty();
         }
-        Ok(FluidConsume { amount: remove, thirst_change: 0.0 + (-50.0f32 / 100.0) * fluid_remove_amount })
+        Ok(FluidConsume {
+            amount: remove,
+            thirst_change: 0.0 + (-50.0f32 / 100.0) * fluid_remove_amount,
+        })
     }
 }
 
@@ -190,8 +249,11 @@ mod tests {
 
     fn bottle() -> FluidContainer {
         FluidContainer {
-            capacity: 1.0, raw_amount: 0.0, fluid_type: None,
-            container_name: None, custom_drink_sound: None,
+            capacity: 1.0,
+            raw_amount: 0.0,
+            fluid_type: None,
+            container_name: None,
+            custom_drink_sound: None,
         }
     }
 
@@ -201,7 +263,13 @@ mod tests {
         f.add_water(1.5).unwrap();
         assert!(f.is_full());
         assert_eq!(f.amount(), 1.0);
-        assert_eq!(f.remove_water(0.25).unwrap(), FluidConsume { amount: 0.25, thirst_change: -0.125 });
+        assert_eq!(
+            f.remove_water(0.25).unwrap(),
+            FluidConsume {
+                amount: 0.25,
+                thirst_change: -0.125
+            }
+        );
         assert_eq!(f.amount(), 0.75);
         assert_eq!(f.remove_water(1.5).unwrap().amount, 0.75);
         assert!(f.is_empty());

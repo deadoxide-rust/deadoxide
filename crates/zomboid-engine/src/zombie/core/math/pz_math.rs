@@ -119,6 +119,28 @@ pub fn min(a: f32, b: f32) -> f32 {
     }
 }
 
+/// zombie.core.math.PZMath.roundFloat.
+pub fn round_float(value: f32, scale: i32) -> f32 {
+    let mut pow = 10i32;
+    for _ in 1..scale {
+        pow = pow.wrapping_mul(10);
+    }
+    let tmp = value * pow as f32;
+    let tmp_sub = tmp - tmp as i32 as f32;
+    let rounded = if value >= 0.0 {
+        if tmp_sub >= 0.5 {
+            tmp + 1.0
+        } else {
+            tmp
+        }
+    } else if tmp_sub >= -0.5 {
+        tmp
+    } else {
+        tmp - 1.0
+    };
+    rounded as i32 as f32 / pow as f32
+}
+
 /// zombie.core.math.PZMath.sign (float).
 pub fn sign(val: f32) -> i32 {
     if val > 0.0 {
@@ -130,9 +152,28 @@ pub fn sign(val: f32) -> i32 {
     }
 }
 
+/// zombie.core.math.PZMath.roundToNearest
+pub fn round_to_nearest(val: f32) -> f32 {
+    floor(val + 0.5 * sign(val) as f32)
+}
+
+/// zombie.core.math.PZMath.roundToInt
+pub fn round_to_int(val: f32) -> i32 {
+    (round_to_nearest(val) + 1.0E-4) as i32
+}
+
 /// zombie.core.math.PZMath.floor (float).
 pub fn floor(val: f32) -> f32 {
     fastfloor(val) as f32
+}
+
+/// zombie.core.math.PZMath.ceil (float): `(int)(val + 0.9999999F)` for val >= 0, else `(int)(val - 1.0E-7F)`.
+pub fn ceil(val: f32) -> f32 {
+    if val >= 0.0 {
+        (val + 0.999_999_9_f32) as i32 as f32
+    } else {
+        (val - 1.0E-7_f32) as i32 as f32
+    }
 }
 
 /// zombie.core.math.PZMath.frac.
@@ -179,6 +220,17 @@ pub fn get_closest_angle(rads_a: f32, rads_b: f32) -> f32 {
     let diff = angle_b - angle_a;
     wrap(
         diff,
+        -(std::f64::consts::PI as f32),
+        std::f64::consts::PI as f32,
+    )
+}
+
+/// zombie.core.math.PZMath.lerpAngle
+pub fn lerp_angle(src: f32, dest: f32, alpha: f32) -> f32 {
+    let diff = get_closest_angle(src, dest);
+    let lerped = src + alpha * diff;
+    wrap(
+        lerped,
         -(std::f64::consts::PI as f32),
         std::f64::consts::PI as f32,
     )

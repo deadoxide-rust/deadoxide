@@ -14,19 +14,20 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
-import org.luaj.kahluafork.compiler.FuncState;
+import se.krka.kahlua.vm.ChunkOrigin;
 import org.luaj.kahluafork.compiler.LexState;
 import se.krka.kahlua.vm.Prototype;
 
 // The ORIGINAL Kahlua compiler (org.luaj.kahluafork.compiler.LexState.compile, as LuaCompiler.loadis calls it) over
 // every media/lua/**/*.lua of the game, in path order, read as LuaManager.RunLuaInternal reads them (a UTF-8
-// InputStreamReader; FuncState.currentFile = the file name, currentfullFile = the path; chunk name = the file name);
+// InputStreamReader; 42.23: a ChunkOrigin(file name, path, null mod id), was FuncState.currentFile/currentfullFile; chunk name = the file name);
 // then over the cases of tests/lua_compile_cases.txt (from a StringReader, chunk name "case<N>"). Prints every
 // prototype: name, file statics, params, vararg, stack, upvalues, code, lines, constants (doubles as raw bits), local
 // names, nested prototypes; or the exception. Core.debug stays false. No server needed.
 // Args: <cases file>; run from the game root (oracle.sh does).
 public class LuaCompileProbe {
     static PrintStream out;
+    static ChunkOrigin origin = ChunkOrigin.NONE;
 
     static void esc(StringBuilder sb, String s) {
         if (s == null) {
@@ -46,9 +47,9 @@ public class LuaCompileProbe {
         StringBuilder sb = new StringBuilder("P ").append(depth).append(' ');
         esc(sb, p.name);
         sb.append(' ');
-        esc(sb, p.file);
+        esc(sb, p.origin.file());
         sb.append(' ');
-        esc(sb, p.filename);
+        esc(sb, p.origin.filename());
         sb.append(' ').append(p.numParams).append(' ').append(p.isVararg ? 1 : 0).append(' ').append(p.maxStacksize).append(' ')
             .append(p.numUpvalues).append(' ').append(p.code.length).append(' ').append(p.constants.length).append(' ')
             .append(p.prototypes.length).append(' ').append(p.locvars.length);
@@ -82,7 +83,7 @@ public class LuaCompileProbe {
 
     static void compile(Reader r, String name) {
         try {
-            proto(LexState.compile(r.read(), r, name, null), 0);
+            proto(LexState.compile(r.read(), r, name, null, origin), 0);
         } catch (Throwable e) {
             StringBuilder sb = new StringBuilder("ERR ");
             esc(sb, e.getClass().getName() + ": " + e.getMessage());
@@ -139,16 +140,15 @@ public class LuaCompileProbe {
         for (String rel : files) {
             out.println("F " + rel);
             String name = rel.substring(rel.lastIndexOf('/') + 1);
-            FuncState.currentFile = name;
-            FuncState.currentfullFile = rel;
+            // 42.23: LuaManager passes new ChunkOrigin(getFileName(f), f, modId) to the compiler (FuncState.currentFile is gone)
+            origin = new ChunkOrigin(name, rel, null);
             try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(root.resolve(rel).toFile()), "UTF-8"))) {
                 compile(r, name);
             }
         }
         String all = Files.readString(Paths.get(a[0]), StandardCharsets.UTF_8);
         String[] cases = all.split("\n--@@case\n", -1);
-        FuncState.currentFile = "cases";
-        FuncState.currentfullFile = "tests/lua_compile_cases.txt";
+        origin = new ChunkOrigin("cases", "tests/lua_compile_cases.txt", null);
         for (int i = 1; i < cases.length; i++) {
             String src = cases[i];
             if (src.startsWith("--@@gen ")) {

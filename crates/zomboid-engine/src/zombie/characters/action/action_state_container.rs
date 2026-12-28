@@ -1,4 +1,5 @@
 //! zombie.characters.action.ActionStateContainer
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use super::action_context_events::ActionContextEvents;
@@ -104,11 +105,11 @@ impl ActionStateContainer {
     }
 
     /// ActionStateContainer.getTransitionTo
-    fn get_transition_to(ctx: &Eval, transition: &ActionTransition) -> Option<String> {
+    fn get_transition_to<'a>(ctx: &Eval, transition: &'a ActionTransition) -> Option<Cow<'a, str>> {
         if transition.transition_out {
-            Some(ctx.peek_previous_state_name())
+            Some(ctx.peek_previous_state_name().into())
         } else {
-            transition.transition_to.clone()
+            transition.transition_to.as_deref().map(Cow::Borrowed)
         }
     }
 

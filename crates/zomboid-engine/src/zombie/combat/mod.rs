@@ -252,7 +252,10 @@ impl CombatConfig {
 
     /// zombie.combat.CombatConfig.get
     pub fn get(&self, key: CombatConfigKey) -> f32 {
-        self.values.get(&key).copied().unwrap_or_else(|| key.get_default_value())
+        self.values
+            .get(&key)
+            .copied()
+            .unwrap_or_else(|| key.get_default_value())
     }
 
     /// zombie.combat.CombatConfig.set
@@ -262,7 +265,10 @@ impl CombatConfig {
     }
 
     /// zombie.combat.CombatConfig.getByCategory
-    pub fn get_by_category(&self, category: CombatConfigCategory) -> BTreeMap<CombatConfigKey, f32> {
+    pub fn get_by_category(
+        &self,
+        category: CombatConfigCategory,
+    ) -> BTreeMap<CombatConfigKey, f32> {
         self.values
             .iter()
             .filter(|(k, _)| k.get_category() == category)
@@ -467,6 +473,8 @@ impl Rect3D {
         if ty_min > ty_max {
             std::mem::swap(&mut ty_min, &mut ty_max);
         }
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        // the Java `!(a < b)` form: also true when an operand is NaN
         if !(t_min > ty_max) && !(ty_min > t_max) {
             t_min = t_min.max(ty_min);
             t_max = t_max.min(ty_max);
@@ -475,6 +483,8 @@ impl Rect3D {
             if tz_min > tz_max {
                 std::mem::swap(&mut tz_min, &mut tz_max);
             }
+            #[allow(clippy::neg_cmp_op_on_partial_ord)]
+            // the Java `!(a < b)` form: also true when an operand is NaN
             if !(t_min > tz_max) && !(tz_min > t_max) {
                 t_min = t_min.max(tz_min);
                 if t_min > 0.0 {
@@ -571,20 +581,32 @@ mod tests {
     fn combat_config_defaults_clamping_and_categories() {
         let mut cfg = CombatConfig::new();
         assert_eq!(cfg.get(CombatConfigKey::BaseWeaponDamageMultiplier), 0.3);
-        assert_eq!(cfg.get(CombatConfigKey::BallisticsControllerDistanceThreshold), 2.75);
+        assert_eq!(
+            cfg.get(CombatConfigKey::BallisticsControllerDistanceThreshold),
+            2.75
+        );
         cfg.set(CombatConfigKey::BaseWeaponDamageMultiplier, 9.0);
         assert_eq!(cfg.get(CombatConfigKey::BaseWeaponDamageMultiplier), 1.0);
         cfg.set(CombatConfigKey::BaseWeaponDamageMultiplier, -5.0);
         assert_eq!(cfg.get(CombatConfigKey::BaseWeaponDamageMultiplier), 0.0);
         assert_eq!(cfg.get_by_category(CombatConfigCategory::General).len(), 8);
         assert_eq!(cfg.get_by_category(CombatConfigCategory::Melee).len(), 9);
-        assert_eq!(cfg.get_by_category(CombatConfigCategory::Ballistics).len(), 1);
+        assert_eq!(
+            cfg.get_by_category(CombatConfigCategory::Ballistics).len(),
+            1
+        );
     }
 
     #[test]
     fn hit_reaction_and_shot_direction_roundtrip() {
-        assert_eq!(HitReaction::from_string("shotheadfwd"), HitReaction::ShotHeadFwd);
-        assert_eq!(HitReaction::from_string("HitSpearDeath2"), HitReaction::HitSpear2);
+        assert_eq!(
+            HitReaction::from_string("shotheadfwd"),
+            HitReaction::ShotHeadFwd
+        );
+        assert_eq!(
+            HitReaction::from_string("HitSpearDeath2"),
+            HitReaction::HitSpear2
+        );
         assert_eq!(HitReaction::from_string("unknown"), HitReaction::None);
         assert_eq!(ShotDirection::North.get_value(), "North");
         assert_eq!(ShotDirection::Right.get_value(), "Right");
@@ -598,13 +620,42 @@ mod tests {
         assert_eq!(r.get_center(), [3.0, 0.0, 0.0]);
         assert_eq!(r.get_corners().len(), 8);
         assert!((r.ray_intersection([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]) - 2.0).abs() < 1e-6);
-        assert!(r.ray_intersection([0.0, 5.0, 0.0], [1.0, 0.0, 0.0]).is_infinite());
+        assert!(r
+            .ray_intersection([0.0, 5.0, 0.0], [1.0, 0.0, 0.0])
+            .is_infinite());
 
-        let getting_up = TargetCandidate { dist_sq: 4.0, is_zombie: true, prone: false, getting_up: true, crawling: false };
-        let prone = TargetCandidate { dist_sq: 1.0, is_zombie: true, prone: true, getting_up: false, crawling: false };
-        let crawler = TargetCandidate { dist_sq: 3.0, is_zombie: true, prone: true, getting_up: false, crawling: true };
-        assert_eq!(MeleeTargetComparator.compare(&getting_up, &prone), Ordering::Less);
-        assert_eq!(RangeTargetComparator.compare(&crawler, &prone), Ordering::Less);
-        assert_eq!(TargetComparator.compare(&getting_up, &prone), Ordering::Equal);
+        let getting_up = TargetCandidate {
+            dist_sq: 4.0,
+            is_zombie: true,
+            prone: false,
+            getting_up: true,
+            crawling: false,
+        };
+        let prone = TargetCandidate {
+            dist_sq: 1.0,
+            is_zombie: true,
+            prone: true,
+            getting_up: false,
+            crawling: false,
+        };
+        let crawler = TargetCandidate {
+            dist_sq: 3.0,
+            is_zombie: true,
+            prone: true,
+            getting_up: false,
+            crawling: true,
+        };
+        assert_eq!(
+            MeleeTargetComparator.compare(&getting_up, &prone),
+            Ordering::Less
+        );
+        assert_eq!(
+            RangeTargetComparator.compare(&crawler, &prone),
+            Ordering::Less
+        );
+        assert_eq!(
+            TargetComparator.compare(&getting_up, &prone),
+            Ordering::Equal
+        );
     }
 }

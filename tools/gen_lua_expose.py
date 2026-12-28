@@ -10,59 +10,55 @@ original's own order is not stable between runs for some classes (SandboxOptions
 of the globals. Registry constants
 (`public static final X NAME = registerBase("Id")`, `... = new PerkFactory.Perk("Id")`) take their id from the
 decompiled class.
-  python3 tools/gen_lua_expose.py [target/oracle/luaexpose.txt]"""
+  python3 tools/gen_lua_expose.py [target/oracle/luaexpose.txt] [--out PATH]
+
+The class list is data, not code:
+  tools/lua_expose_classes.txt     the base list, one Java class per line, in walking order (= output order): frozen.
+  tools/lua_expose_classes.d/*.txt extra classes, one per line, read in file-name order AFTER the base list. A branch
+                                   that needs a new exposed class adds its own file here (e.g. <branch>.txt) instead of
+                                   editing a shared list, so two branches never touch the same line; `#` starts a comment.
+
+WARNING: the committed exposed_table.rs is NOT what this script emits from the current inputs. It was generated from a
+macOS measurement and then HAND-SPLICED, class by class, from later Linux and Windows measurements (its header lists
+every splice, 240 java classes against the 158 a fresh run gives; the macOS measurement it started from no longer
+exists). Running the script writes to the committed path by default and would replace the spliced file with a smaller
+one that lacks the spliced classes: use `--out` to write elsewhere (a scratch path) and splice the entries you need.
+"""
 import pathlib, re, sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
-meas = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "target/oracle/luaexpose.txt"
+args = sys.argv[1:]
+dst = root / "crates/zomboid-engine/src/zombie/lua/exposed_table.rs"
+if "--out" in args:
+    k = args.index("--out")
+    dst = pathlib.Path(args[k + 1])
+    del args[k : k + 2]
+meas = pathlib.Path(args[0]) if args else root / "target/oracle/luaexpose.txt"
+
+
+def read_class_list(path):
+    """One class per line; `#` starts a comment; several per line are accepted too."""
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        out += line.split("#", 1)[0].split()
+    return out
+
 
 # The classes the game's media/lua/shared, media/lua/server and media/lua/client read while loading and while the boot
 # events run, standalone and after the client's startup (luagame) (measured, docs/COMPATIBILITY.md),
 # the classes of the objects they call methods on, and SandboxOptions/Core. Nested classes come along with their outer class.
-CLASSES = """
-zombie.characters.animals.AnimalDefinitions zombie.characters.animals.AnimalGenomeDefinitions
-zombie.characters.animals.AnimalPartsDefinitions java.util.ArrayList
-zombie.characters.AttachedItems.AttachedLocations zombie.characters.AttachedItems.AttachedLocationGroup
-zombie.characters.AttachedItems.AttachedLocation zombie.characters.WornItems.BodyLocations
-zombie.characters.WornItems.BodyLocationGroup zombie.characters.WornItems.BodyLocation
-zombie.characters.BodyDamage.BodyPartType zombie.scripting.objects.CharacterProfession
-zombie.scripting.objects.CharacterTrait zombie.debug.DebugType zombie.iso.IsoDirections
-zombie.iso.SpriteDetails.IsoFlagType zombie.iso.IsoGridSquare zombie.scripting.objects.ItemBodyLocation
-zombie.scripting.objects.ItemKey zombie.scripting.objects.ItemTag zombie.input.KeybindId org.lwjglx.input.Keyboard
-zombie.worldMap.symbols.MapSymbolDefinitions zombie.characters.BodyDamage.Metabolics zombie.input.Mouse
-zombie.scripting.ScriptManager zombie.iso.Vector2 zombie.SandboxOptions zombie.core.Core zombie.core.textures.ColorInfo
-zombie.iso.BentFences zombie.iso.BrokenFences zombie.iso.TileOverlays zombie.iso.ContainerOverlays
-zombie.ai.states.ClimbDownSheetRopeState zombie.ai.states.ClimbOverFenceState zombie.ai.states.ClimbOverWallState
-zombie.ai.states.ClimbSheetRopeState zombie.ai.states.ClimbThroughWindowState zombie.inventory.ItemPickerJava
-zombie.Lua.LuaEventManager zombie.Lua.MapObjects zombie.characters.skills.PerkFactory zombie.globalObjects.SGlobalObjects
-zombie.globalObjects.SGlobalObjectSystem zombie.ui.UIFont zombie.ui.TextManager zombie.iso.worldgen.WorldGenUtils
-zombie.iso.IsoWorld zombie.randomizedWorld.RandomizedWorldBase
-zombie.ai.states.CloseWindowState zombie.ai.states.OpenWindowState zombie.input.JoypadButton
-zombie.characters.CharacterInputBindingSet zombie.audio.MusicIntensityConfig zombie.audio.MusicThreatConfig org.joml.Vector3f
-zombie.globalObjects.CGlobalObjects zombie.input.JoypadAxis1d zombie.input.JoypadAxis2d
-zombie.characters.CharacterJoypadButtonBinding zombie.characters.CharacterJoypadAxis2dBinding zombie.ui.AtomUI
-zombie.ui.AtomUIText zombie.ui.AtomUITexture zombie.ui.AtomUITextEntry
-zombie.characters.traits.CharacterTraitDefinition zombie.characters.professions.CharacterProfessionDefinition
-zombie.characters.traits.ObservationFactory zombie.characters.SurvivorFactory zombie.characters.SurvivorDesc
-zombie.gameStates.TermsOfServiceState zombie.ui.UIElement
-zombie.core.fonts.AngelCodeFont zombie.core.textures.Texture zombie.core.Translator zombie.core.Language
-zombie.scripting.objects.Item zombie.network.ServerOptions zombie.core.GameMode zombie.GameWindow zombie.MapGroups
-java.io.BufferedReader zombie.Lua.LuaManager$GlobalObject$LuaFileWriter
-zombie.SystemDisabler zombie.ui.UIManager zombie.ui.UITransition zombie.audio.DummySoundBank zombie.core.Color
-zombie.SandboxOptions$BooleanSandboxOption zombie.SandboxOptions$DoubleSandboxOption
-zombie.SandboxOptions$EnumSandboxOption zombie.SandboxOptions$IntegerSandboxOption
-zombie.SandboxOptions$StringSandboxOption zombie.network.ServerOptions$BooleanServerOption
-zombie.network.ServerOptions$DoubleServerOption zombie.network.ServerOptions$EnumServerOption
-zombie.network.ServerOptions$IntegerServerOption zombie.network.ServerOptions$StringServerOption
-zombie.network.ServerOptions$TextServerOption zombie.characters.Capability
-""".split()
+CLASSES = read_class_list(root / "tools/lua_expose_classes.txt")
+for extra in sorted((root / "tools/lua_expose_classes.d").glob("*.txt")):
+    CLASSES += read_class_list(extra)
 
 
 def parse_key(s):
     """A key as the probe prints it: an escaped string or a value form. Returns (key, rest)."""
     if s.startswith('"'):
         j = s.index('"', 1)
-        return ("s", s[1:j]), s[j + 2:]
+        # the probe writes every char outside printable ASCII (and '"', '\') as \uXXXX, a UTF-16 unit
+        units = re.sub(r"\\u([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), s[1:j])
+        return ("s", units.encode("utf-16", "surrogatepass").decode("utf-16")), s[j + 2:]
     k, _, rest = s.partition(" ")
     return ("v", k), rest
 
@@ -238,6 +234,5 @@ lines.append("/// LuaManager.GlobalObject's `@LuaMethod(global = true)` function
 lines.append("pub static GLOBALS: [(&str, u8); %d] = [" % len(glob))
 lines += ["    %s," % g for g in glob]
 lines.append("];")
-dst = root / "crates/zomboid-engine/src/zombie/lua/exposed_table.rs"
 dst.write_text("\n".join(lines) + "\n", encoding="utf-8")
 print(len(out_classes), "classes,", sum(len(methods.get(c, [])) for c in want), "methods,", len(glob), "global functions,", len(names), "java classes")

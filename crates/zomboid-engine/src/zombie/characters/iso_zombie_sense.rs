@@ -362,13 +362,16 @@ impl IsoZombie {
         self.get_dot_with_forward_direction(sound.x as f32, sound.y as f32) < 0.0
     }
 
-    /// zombie.characters.IsoZombie.RespondToSound() (single-player)
+    /// zombie.characters.IsoZombie.RespondToSound() (single-player). `math_random` is `java.lang.Math.random()`: a stream
+    /// apart from `Rand`, drawn only when the way to the sound is blocked.
+    /// NOT PORTED: `ghost`, `isUseless`, `isNearSirenVehicle`, the worn items' hearing modifier (1.0 here).
     pub fn respond_to_sound(
         &mut self,
         sounds: &WorldSoundManager,
         sense: &SenseWorldContext,
         world: &mut ZombieWorld,
         rd: &SpRead,
+        math_random: &mut dyn FnMut() -> f64,
     ) -> Result<(), String> {
         let (mx, my, mz) = (
             self.character.moving.x,
@@ -589,10 +592,28 @@ impl IsoZombie {
                     pz_math::fastfloor(self.path.target_z),
                 ]);
             } else {
-                return Err(
-                    "IsoZombie.RespondToSound: blocked-LOS offsetHearing uses unseeded java.lang.Math.random()"
-                        .into(),
-                );
+                let mut offset_hearing = 2;
+                if sense.climate_rain > 0.5 {
+                    offset_hearing = 5;
+                }
+                if world.lore.hearing == 1 {
+                    offset_hearing -= 2;
+                }
+                if world.lore.hearing == 3 {
+                    offset_hearing += 2;
+                }
+                offset_hearing = offset_hearing.clamp(2, 10);
+                let mut heard =
+                    || -offset_hearing + (math_random() * f64::from(offset_hearing * 2 + 1)) as i32;
+                let heard_x = heard();
+                let heard_y = heard();
+                self.path_to_sound(sound_x + heard_x, sound_y + heard_y, sound_z, rd)?;
+                // the original adds the offset a second time here
+                self.sp.last_heard_sound = Some([
+                    pz_math::fastfloor(self.path.target_x) + heard_x,
+                    pz_math::fastfloor(self.path.target_y) + heard_y,
+                    pz_math::fastfloor(self.path.target_z),
+                ]);
             }
 
             self.allow_repath_delay = 120.0;

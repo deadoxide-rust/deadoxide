@@ -15,7 +15,11 @@ pub struct CustomSandboxOptionHeader {
 impl CustomSandboxOptionHeader {
     /// zombie.sandbox.CustomSandboxOption.CustomSandboxOption
     pub fn new(id: String) -> Self {
-        Self { id, page: None, translation: None }
+        Self {
+            id,
+            page: None,
+            translation: None,
+        }
     }
 
     /// zombie.sandbox.CustomSandboxOption.getValueDouble
@@ -45,10 +49,12 @@ impl CustomSandboxOptionHeader {
     /// zombie.sandbox.CustomSandboxOption.parseCommon
     pub fn parse_common(&mut self, block: &Block) -> bool {
         if let Some(v) = block.get_value("page") {
-            self.page = string_utils::discard_null_or_whitespace(Some(v.get_value().trim().to_owned()));
+            self.page =
+                string_utils::discard_null_or_whitespace(Some(v.get_value().trim().to_owned()));
         }
         if let Some(v) = block.get_value("translation") {
-            self.translation = string_utils::discard_null_or_whitespace(Some(v.get_value().trim().to_owned()));
+            self.translation =
+                string_utils::discard_null_or_whitespace(Some(v.get_value().trim().to_owned()));
         }
         true
     }
@@ -70,7 +76,10 @@ impl CustomBooleanSandboxOption {
         if !common.parse_common(block) {
             return None;
         }
-        Some(Self { common, default_value })
+        Some(Self {
+            common,
+            default_value,
+        })
     }
 }
 
@@ -96,7 +105,12 @@ impl CustomDoubleSandboxOption {
         if !common.parse_common(block) {
             return None;
         }
-        Some(Self { common, min, max, default_value })
+        Some(Self {
+            common,
+            min,
+            max,
+            default_value,
+        })
     }
 }
 
@@ -121,10 +135,15 @@ impl CustomEnumSandboxOption {
         if !common.parse_common(block) {
             return None;
         }
-        let value_translation = block
-            .get_value("valueTranslation")
-            .and_then(|v| string_utils::discard_null_or_whitespace(Some(v.get_value().trim().to_owned())));
-        Some(Self { common, num_values, default_value, value_translation })
+        let value_translation = block.get_value("valueTranslation").and_then(|v| {
+            string_utils::discard_null_or_whitespace(Some(v.get_value().trim().to_owned()))
+        });
+        Some(Self {
+            common,
+            num_values,
+            default_value,
+            value_translation,
+        })
     }
 }
 
@@ -150,7 +169,12 @@ impl CustomIntegerSandboxOption {
         if !common.parse_common(block) {
             return None;
         }
-        Some(Self { common, min, max, default_value })
+        Some(Self {
+            common,
+            min,
+            max,
+            default_value,
+        })
     }
 }
 
@@ -169,7 +193,10 @@ impl CustomStringSandboxOption {
         if !common.parse_common(block) {
             return None;
         }
-        Some(Self { common, default_value: v.get_value().trim().to_owned() })
+        Some(Self {
+            common,
+            default_value: v.get_value().trim().to_owned(),
+        })
     }
 }
 
@@ -278,11 +305,21 @@ option MyMod.Label {
         let mut opts = CustomSandboxOptions::default();
         opts.parse(src).unwrap();
         assert_eq!(opts.options.len(), 5);
-        assert!(matches!(&opts.options[0], CustomSandboxOption::Boolean(b) if b.default_value && b.common.page.as_deref() == Some("MyPage")));
-        assert!(matches!(&opts.options[1], CustomSandboxOption::Double(d) if (d.default_value - 1.5).abs() < 1e-9));
-        assert!(matches!(&opts.options[2], CustomSandboxOption::Enum(e) if e.num_values == 3 && e.value_translation.as_deref() == Some("MyMod_Mode")));
-        assert!(matches!(&opts.options[3], CustomSandboxOption::Integer(i) if i.min == 0 && i.max == 100 && i.default_value == 10));
-        assert!(matches!(&opts.options[4], CustomSandboxOption::String(s) if s.default_value == "hello"));
+        assert!(
+            matches!(&opts.options[0], CustomSandboxOption::Boolean(b) if b.default_value && b.common.page.as_deref() == Some("MyPage"))
+        );
+        assert!(
+            matches!(&opts.options[1], CustomSandboxOption::Double(d) if (d.default_value - 1.5).abs() < 1e-9)
+        );
+        assert!(
+            matches!(&opts.options[2], CustomSandboxOption::Enum(e) if e.num_values == 3 && e.value_translation.as_deref() == Some("MyMod_Mode"))
+        );
+        assert!(
+            matches!(&opts.options[3], CustomSandboxOption::Integer(i) if i.min == 0 && i.max == 100 && i.default_value == 10)
+        );
+        assert!(
+            matches!(&opts.options[4], CustomSandboxOption::String(s) if s.default_value == "hello")
+        );
         opts.reset();
         assert!(opts.options.is_empty());
     }

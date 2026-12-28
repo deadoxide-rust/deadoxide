@@ -77,12 +77,12 @@ impl Placements {
 /// `Map<FeatureType, List<IBiome>>`: the sub-biomes of one outer feature type.
 #[derive(Clone, Debug, Default)]
 pub struct SubBiomeInner {
-    pub by_type: [Option<Vec<Biome>>; 5],
+    pub by_type: [Option<Vec<Rc<Biome>>>; 5],
 }
 
 impl SubBiomeInner {
     /// `map.get(type)`.
-    pub fn get(&self, feature_type: FeatureType) -> Option<&Vec<Biome>> {
+    pub fn get(&self, feature_type: FeatureType) -> Option<&Vec<Rc<Biome>>> {
         self.by_type[feature_type.index()].as_ref()
     }
 }

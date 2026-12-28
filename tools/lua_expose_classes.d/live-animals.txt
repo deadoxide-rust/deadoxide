@@ -1,0 +1,12 @@
+# the live animals: what their menus, windows and timed actions call, spliced by hand at the end of exposed_table.rs
+zombie.characters.animals.IsoAnimal
+zombie.characters.animals.datas.AnimalData
+zombie.characters.animals.behavior.BaseAnimalBehavior
+zombie.characters.animals.AnimalGene
+zombie.characters.animals.AnimalAllele
+zombie.characters.animals.AnimalTracks
+zombie.core.skinnedmodel.visual.AnimalVisual
+zombie.iso.objects.IsoFeedingTrough
+zombie.iso.objects.IsoHutch
+zombie.iso.objects.IsoAnimalTrack
+zombie.iso.IsoButcherHook

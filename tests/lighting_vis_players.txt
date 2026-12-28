@@ -1,0 +1,16 @@
+# Player states for the oracle case `lightingvis` (the second half: LightingJNI.updatePlayer over live character state).
+# name  walkPos  fatigue  intoxication  drunkLevel  panicLevel  traits(comma list of CharacterTrait ids or -)  dayLight  lightHere(r,g,b)  lightAhead(r,g,b)
+# The probe sets those on the ORIGINAL IsoPlayer (stats, Moodle levels, CharacterTraits, ClimateManager.setDayLightStrength,
+# the cached lightInfo of the player's square and of the square in front) and runs the original LightingJNI.updatePlayer
+# three times per scenario (after 120 warm-up calls of calculateVisionCone that settle its two lerps). Walk positions are
+# the names of tests/cutaway_walk.txt.
+rested_day        in_sw_room   0.0  0    0  0  -                      1.0   1,1,1        1,1,1
+rested_dusk       in_e_room    0.0  0    0  0  -                      0.3   0.6,0.5,0.4  0.3,0.3,0.3
+dark_night        nw_behind    0.0  0    0  0  -                      0.0   0,0,0        0,0,0
+dark_night_nv     nw_behind    0.0  0    0  0  NightVision            0.0   0.1,0.2,0.3  0,0.1,0
+sunny_eagle       south_street 0.0  0    0  0  EagleEyed              1.0   1,1,1        1,1,1
+tired             in_e_room    0.8  0    0  0  -                      1.0   1,1,1        1,1,1
+exhausted_drunk   in_e_corner  1.0  60   2  0  -                      1.0   0.9,0.9,0.8  0.8,0.8,0.7
+panic_deaf        in_sw_room   0.3  0    0  4  Deaf                   1.0   1,1,1        1,1,1
+keen_hard         in_nw_room   0.7  20   0  0  KeenHearing,HardOfHearing  0.5  0.4,0.4,0.4  0.5,0.5,0.5
+short_roof        roof         0.0  0    0  0  ShortSighted           0.8   1,1,1        1,1,1

@@ -11,6 +11,10 @@ pub fn is_null_or_whitespace(s: Option<&str>) -> bool {
 
 /// zombie.util.StringUtils.isWhitespace.
 fn is_whitespace(s: &str) -> bool {
+    // the scan's first test, before the copy of the characters
+    if s.chars().next().is_some_and(|c| !java::is_whitespace(c)) {
+        return false;
+    }
     let c: Vec<char> = s.chars().collect();
     let length = c.len();
     if length == 0 {

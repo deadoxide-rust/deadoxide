@@ -1,7 +1,7 @@
 //! zombie.characters.traits.CharacterTraits: the traits a character has, as a save stores them.
 use std::collections::BTreeSet;
 
-use crate::java_nio::{read_string, ByteBuffer};
+use crate::java_nio::{read_string, write_string, ByteBuffer, ByteBufferWriter};
 use crate::zombie::scripting::objects::resource_location::ResourceLocation;
 
 /// zombie.characters.traits.CharacterTraits: `knownTraits` in the order they were added (a trait added twice is in
@@ -13,6 +13,15 @@ pub struct CharacterTraits {
 }
 
 impl CharacterTraits {
+    /// zombie.characters.traits.CharacterTraits.save(ByteBuffer): write knownTraits in insertion order,
+    /// including repeated additions of the same trait.
+    pub fn save(&self, output: &mut ByteBufferWriter) {
+        output.put_int(self.known_traits.len() as i32);
+        for trait_id in &self.known_traits {
+            write_string(output, Some(&trait_id.to_string()));
+        }
+    }
+
     /// zombie.characters.traits.CharacterTraits.load: `reset()`, then each saved trait through
     /// `CharacterTrait.get(ResourceLocation.of(name))` and `add`. The trait registry is not modelled: the original
     /// throws on a trait it does not know.

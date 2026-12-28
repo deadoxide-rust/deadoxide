@@ -1,0 +1,144 @@
+# The character creation screens (UiScriptProbe's format): profession, traits, the look and the clothes
+# the terms' ACCEPT
+frame 609 506 0 0 0
+frame 609 506 1 0 0
+frame 609 506 0 0 0
+lua function shown() local m, s = MainScreen.instance, '' for _, n in ipairs({ 'soloScreen', 'worldSelect', 'mapSpawnSelect', 'sandOptions', 'charCreationProfession', 'charCreationMain', 'loadScreen' }) do if m[n] and m[n]:isVisible() then s = s .. n .. ' ' end end return s end
+# SOLO
+frame 170 433 0 0 0
+frame 170 433 1 0 0
+frame 170 433 0 0 0
+# NEXT with the first mode
+frame 1228 698 0 0 0
+frame 1228 698 1 0 0
+frame 1228 698 0 0 0
+# NEXT: the professions
+frame 1228 698 0 0 0
+frame 1228 698 1 0 0
+frame 1228 698 0 0 1
+lua return shown()
+# a profession
+frame 200 230 0 0 0
+frame 200 230 1 0 0
+frame 200 230 0 0 1
+# a good trait
+frame 600 135 0 0 0
+frame 600 135 1 0 0
+frame 600 135 0 0 1
+# its ADD
+frame 812 370 0 0 0
+frame 812 370 1 0 0
+frame 812 370 0 0 1
+# a bad trait
+frame 600 430 0 0 0
+frame 600 430 1 0 0
+frame 600 430 0 0 1
+# its ADD
+frame 812 666 0 0 0
+frame 812 666 1 0 0
+frame 812 666 0 0 1
+# a chosen trait
+frame 1000 430 0 0 0
+frame 1000 430 1 0 0
+frame 1000 430 0 0 1
+# its REMOVE
+frame 1224 370 0 0 0
+frame 1224 370 1 0 0
+frame 1224 370 0 0 1
+# RANDOM
+frame 1128 698 0 0 0
+frame 1128 698 1 0 0
+frame 1128 698 0 0 1
+# RESET
+frame 1007 698 0 0 0
+frame 1007 698 1 0 0
+frame 1007 698 0 0 1
+# the help window
+frame 1229 22 0 0 0
+frame 1229 22 1 0 0
+frame 1229 22 0 0 1
+# over it
+frame 640 640 0 0 0
+frame 640 640 1 0 0
+frame 640 640 0 0 1
+lua local w = CharacterCreationProfession.instance.infoRichText return w and w:getHeight()
+# the avatar has no 3D model without a window: UI3DModel.render would throw and stop the original's drawing
+lua CharacterCreationMain.instance.avatarPanel.avatarPanel:setVisible(false)
+# NEXT: the look
+frame 1228 698 0 0 0
+frame 1228 698 1 0 0
+frame 1228 698 0 0 1
+lua return shown()
+# the gender's list
+frame 319 122 0 0 0
+frame 319 122 1 0 0
+frame 319 122 0 0 1
+# the other gender
+frame 319 160 0 0 0
+frame 319 160 1 0 0
+frame 319 160 0 0 1
+# the skin's colours
+frame 180 192 0 0 0
+frame 180 192 1 0 0
+frame 180 192 0 0 1
+# one of them
+frame 200 215 0 0 0
+frame 200 215 1 0 0
+frame 200 215 0 0 1
+# the hair's list
+frame 319 428 0 0 0
+frame 319 428 1 0 0
+frame 319 428 0 0 1
+# one of them
+frame 319 480 0 0 0
+frame 319 480 1 0 0
+frame 319 480 0 0 1
+# the hair's colours
+frame 180 460 0 0 0
+frame 180 460 1 0 0
+frame 180 460 0 0 1
+# one of them
+frame 210 490 0 0 0
+frame 210 490 1 0 0
+frame 210 490 0 0 1
+# the stubble
+frame 180 492 0 0 0
+frame 180 492 1 0 0
+frame 180 492 0 0 1
+# the shirt's list
+frame 994 225 0 0 0
+frame 994 225 1 0 0
+frame 994 225 0 0 1
+# one of them
+frame 994 275 0 0 0
+frame 994 275 1 0 0
+frame 994 275 0 0 1
+# the shoes' list
+frame 994 417 0 0 0
+frame 994 417 1 0 0
+frame 994 417 0 0 1
+# one of them
+frame 994 460 0 0 0
+frame 994 460 1 0 0
+frame 994 460 0 0 1
+# RANDOM
+frame 1129 698 0 0 0
+frame 1129 698 1 0 0
+frame 1129 698 0 0 1
+# the first name
+frame 319 58 0 0 0
+frame 319 58 1 0 0
+frame 319 58 0 0 1
+frame 319 58 0 0 1 +29 +30 -30 -29
+frame 319 58 0 0 1 =Ana
+frame 240 500 0 1 1
+frame 240 500 0 0 1
+# SAVE
+frame 387 698 0 0 0
+frame 387 698 1 0 0
+frame 387 698 0 0 1
+# BACK, under the window
+frame 51 698 0 0 0
+frame 51 698 1 0 0
+frame 51 698 0 0 1
+lua return shown()

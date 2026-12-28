@@ -31,13 +31,43 @@ impl ColorSet {
     }
 }
 
-/// zombie.core.Colors.ColNfo, the ported part: the set, the name and the colour (the r/g/b/hex copies are not kept).
+/// zombie.core.Colors.ColNfo
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColNfo {
     pub color_set: ColorSet,
     pub name: String,
+    pub hex: String,
     /// Index into the colour pool (`ColNfo.color`).
     pub color: usize,
+    /// The channels when the ColNfo was made (copies: a later `color.set` does not change them).
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub r_int: i32,
+    pub g_int: i32,
+    pub b_int: i32,
+}
+
+impl ColNfo {
+    /// zombie.core.Colors.ColNfo.<init>: `rInt = (int)this.r * 255` (the cast binds first, so a channel below 1
+    /// gives 0) and `hex = String.format("#%02x%02x%02x", rInt, gInt, bInt)`.
+    fn new(name: &str, c: Color, index: usize, color_set: ColorSet) -> ColNfo {
+        let r_int = (c.r as i32).wrapping_mul(255);
+        let g_int = (c.g as i32).wrapping_mul(255);
+        let b_int = (c.b as i32).wrapping_mul(255);
+        ColNfo {
+            color_set,
+            name: name.to_string(),
+            hex: format!("#{:02x}{:02x}{:02x}", r_int, g_int, b_int),
+            color: index,
+            r: c.r,
+            g: c.g,
+            b: c.b,
+            r_int,
+            g_int,
+            b_int,
+        }
+    }
 }
 
 /// zombie.core.Colors: its static tables as one value.
@@ -266,12 +296,9 @@ impl Colors {
 
     /// zombie.core.Colors.addColor
     fn add_color(&mut self, name: &str, color: Color) -> usize {
-        let color = self.intern(color);
-        let nfo = ColNfo {
-            color_set: ColorSet::Standard,
-            name: name.to_string(),
-            color,
-        };
+        let index = self.intern(color);
+        let nfo = ColNfo::new(name, color, index, ColorSet::Standard);
+        let color = index;
         self.info_map.insert(name.to_string(), nfo.clone());
         self.info_list.push(nfo);
         self.colors.push(color);
@@ -291,12 +318,9 @@ impl Colors {
                 return i;
             }
         }
-        let color = self.intern(color);
-        let nfo = ColNfo {
-            color_set: ColorSet::Game,
-            name: name.to_string(),
-            color,
-        };
+        let index = self.intern(color);
+        let nfo = ColNfo::new(name, color, index, ColorSet::Game);
+        let color = index;
         self.info_map.insert(name.to_string(), nfo.clone());
         self.info_list.push(nfo);
         self.color_map.insert(java::to_lower_case(name), color);
@@ -307,12 +331,9 @@ impl Colors {
 
     /// zombie.core.Colors.addColorCB
     fn add_color_cb(&mut self, name: &str, color: Color) -> usize {
-        let color = self.intern(color);
-        let nfo = ColNfo {
-            color_set: ColorSet::ColorBlind,
-            name: name.to_string(),
-            color,
-        };
+        let index = self.intern(color);
+        let nfo = ColNfo::new(name, color, index, ColorSet::ColorBlind);
+        let color = index;
         self.info_list.push(nfo.clone());
         self.cb_info_map.insert(name.to_string(), nfo);
         self.cb_colors.push(color);
@@ -374,6 +395,56 @@ impl Colors {
     /// zombie.core.Colors.CB_ColorExists
     pub fn cb_color_exists(&self, name: &str) -> bool {
         self.cb_color_set.contains(&java::to_lower_case(name))
+    }
+
+    /// zombie.core.Colors.GetColorByName as the colour's index in the pool (the shared instance).
+    pub fn get_color_index_by_name(&self, name: &str) -> Option<usize> {
+        self.color_map.get(&java::to_lower_case(name)).copied()
+    }
+
+    /// zombie.core.Colors.CB_GetColorByName as the colour's index in the pool.
+    pub fn cb_get_color_index_by_name(&self, name: &str) -> Option<usize> {
+        self.cb_color_map.get(&java::to_lower_case(name)).copied()
+    }
+
+    /// zombie.core.Colors.GetColorFromIndex as the colour's index in the pool (`None`: out of bounds).
+    pub fn get_color_from_index(&self, index: i32) -> Option<usize> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.colors.get(i).copied())
+    }
+
+    /// zombie.core.Colors.CB_GetColorFromIndex as the colour's index in the pool.
+    pub fn cb_get_color_from_index(&self, index: i32) -> Option<usize> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.cb_colors.get(i).copied())
+    }
+
+    /// zombie.core.Colors.GetColorNameFromIndex (`None`: out of bounds).
+    pub fn get_color_name_from_index(&self, index: i32) -> Option<&str> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.color_names.get(i))
+            .map(String::as_str)
+    }
+
+    /// zombie.core.Colors.CB_GetColorNameFromIndex
+    pub fn cb_get_color_name_from_index(&self, index: i32) -> Option<&str> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.cb_color_names.get(i))
+            .map(String::as_str)
+    }
+
+    /// zombie.core.Colors.CB_GetColorsCount
+    pub fn cb_get_colors_count(&self) -> usize {
+        self.cb_colors.len()
+    }
+
+    /// The number of colour instances (every `new Color` the tables hold).
+    pub fn pool_len(&self) -> usize {
+        self.pool.len()
     }
 
     /// The ColNfo of every colour in creation order (`infoList`).

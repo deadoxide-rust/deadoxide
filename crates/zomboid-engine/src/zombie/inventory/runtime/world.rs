@@ -6,14 +6,13 @@ use std::path::Path;
 use super::container::Container;
 use super::fluid::FluidContainer;
 use super::item::{ItemId, Kind, LiveItem, ToolHead};
+use super::visual::Visual;
 use crate::java::Random;
 use crate::zombie::core::random::rand_abstract::RandAbstract;
-use crate::zombie::core::skinnedmodel::population::clothing_item::ClothingItem;
-use crate::zombie::core::skinnedmodel::population::outfit_rng::OutfitRng;
-use crate::zombie::util::pz_xml_util::parse_xml;
-use super::visual::Visual;
 use crate::zombie::core::skinnedmodel::population::clothing_decals::ClothingDecals;
+use crate::zombie::core::skinnedmodel::population::clothing_item::ClothingItem;
 use crate::zombie::core::skinnedmodel::population::outfit_manager::OutfitManager;
+use crate::zombie::core::skinnedmodel::population::outfit_rng::OutfitRng;
 use crate::zombie::file_guid_table::FileGuidTable;
 use crate::zombie::game_time::GameTime;
 use crate::zombie::inventory::inventory_item::ItemType;
@@ -23,36 +22,70 @@ use crate::zombie::inventory::item_picker_roll::{
 use crate::zombie::sandbox_options::SandboxOptions;
 use crate::zombie::scripting::item::{Item, Value};
 use crate::zombie::scripting::script_manager::{BucketIndex, ScriptManager};
+use crate::zombie::util::pz_xml_util::parse_xml;
 
 /// Implicit Attributes script for the two stock origin-bearing key types.
-pub fn key_origin_attributes(script:&Item)->Result<Option<Vec<(u8,i32)>>,String>{
-    if !script.has_components(){return Ok(None);}
-    if !matches!(script.full_name().as_str(),"Base.Key1"|"Base.CarKey") || !script.components.is_empty(){
-        return Err(unported(format!("key components ({})",script.full_name())));
+pub fn key_origin_attributes(script: &Item) -> Result<Option<Vec<(u8, i32)>>, String> {
+    if !script.has_components() {
+        return Ok(None);
     }
-    let mut values=Vec::new();
-    for (key,value) in script.attribute_params(){
-        let id=match key {"originx"=>5,"originy"=>6,"originz"=>7,_=>return Err(unported(format!("key attribute {key}")))};
-        let n=crate::java::parse_int(crate::java::trim(value)).unwrap_or(0);
-        if let Some(entry)=values.iter_mut().find(|entry:&&mut (u8,i32)|entry.0==id){entry.1=n;}else{values.push((id,n));}
+    if !matches!(script.full_name().as_str(), "Base.Key1" | "Base.CarKey")
+        || !script.components.is_empty()
+    {
+        return Err(unported(format!("key components ({})", script.full_name())));
     }
-    if values.len()!=3{return Err(unported("incomplete key origin script"));}
+    let mut values = Vec::new();
+    for (key, value) in script.attribute_params() {
+        let id = match key {
+            "originx" => 5,
+            "originy" => 6,
+            "originz" => 7,
+            _ => return Err(unported(format!("key attribute {key}"))),
+        };
+        let n = crate::java::parse_int(crate::java::trim(value)).unwrap_or(0);
+        if let Some(entry) = values
+            .iter_mut()
+            .find(|entry: &&mut (u8, i32)| entry.0 == id)
+        {
+            entry.1 = n;
+        } else {
+            values.push((id, n));
+        }
+    }
+    if values.len() != 3 {
+        return Err(unported("incomplete key origin script"));
+    }
     // AttributesScript.createTemplateContainer iterates its Java HashMap.
     // The stock generated key scripts spell the Z member "originZ".
-    let names:Vec<_>=values.iter().map(|(id,_)|match id{5=>"OriginX",6=>"OriginY",_=>"originZ"}).collect();
-    let order=crate::java::hash_map_order(&names);
-    Ok(Some(order.into_iter().map(|i|values[i]).collect()))
+    let names: Vec<_> = values
+        .iter()
+        .map(|(id, _)| match id {
+            5 => "OriginX",
+            6 => "OriginY",
+            _ => "originZ",
+        })
+        .collect();
+    let order = crate::java::hash_map_order(&names);
+    Ok(Some(order.into_iter().map(|i| values[i]).collect()))
 }
 
 /// The three stock cutting weapons have only an implicit, fresh Sharpness
 /// attribute. Combat and the native codec retain its live value separately
 /// from the script template.
-pub(crate) fn fresh_cutting_attributes(script: &Item) -> Result<bool,String> {
-    if !matches!(script.full_name().as_str(),"Base.HuntingKnife"|"Base.Machete"|"Base.MeatCleaver") {
+pub(crate) fn fresh_cutting_attributes(script: &Item) -> Result<bool, String> {
+    if !matches!(
+        script.full_name().as_str(),
+        "Base.HuntingKnife" | "Base.Machete" | "Base.MeatCleaver"
+    ) {
         return Ok(false);
     }
-    if !script.components.is_empty() || script.attribute_params().collect::<Vec<_>>() != vec![("sharpness","1.0")] {
-        return Err(unported(format!("cutting weapon attributes ({})",script.full_name())));
+    if !script.components.is_empty()
+        || script.attribute_params().collect::<Vec<_>>() != vec![("sharpness", "1.0")]
+    {
+        return Err(unported(format!(
+            "cutting weapon attributes ({})",
+            script.full_name()
+        )));
     }
     Ok(true)
 }
@@ -61,25 +94,41 @@ pub(crate) fn fresh_cutting_attributes(script: &Item) -> Result<bool,String> {
 /// with implicit HeadCondition attributes. Explicit component blocks and
 /// unrelated attributes still require their own runtime implementation.
 fn window_tool_head(script: &Item) -> Result<Option<ToolHead>, String> {
-    if !script.has_components() { return Ok(None); }
+    if !script.has_components() {
+        return Ok(None);
+    }
     if script.full_name() != "Base.Hammer" || !script.components.is_empty() {
-        return Err(unported(format!("window tool components ({})", script.full_name())));
+        return Err(unported(format!(
+            "window tool components ({})",
+            script.full_name()
+        )));
     }
     let mut condition = None;
     let mut max = None;
     let mut times_repaired = 0;
     for (key, value) in script.attribute_params() {
-        let n = crate::java::parse_int(crate::java::trim(value)).unwrap_or(if key == "timesheadrepaired" {0} else {10}).clamp(0, 1000);
+        let n = crate::java::parse_int(crate::java::trim(value))
+            .unwrap_or(if key == "timesheadrepaired" { 0 } else { 10 })
+            .clamp(0, 1000);
         match key {
-            "headcondition" => { condition = Some(n); times_repaired = 0; }
+            "headcondition" => {
+                condition = Some(n);
+                times_repaired = 0;
+            }
             "headconditionmax" => max = Some(n),
             "timesheadrepaired" => times_repaired = n,
             _ => return Err(unported(format!("window tool attribute {key}"))),
         }
     }
     let condition = condition.ok_or_else(|| unported("hammer without HeadCondition"))?;
-    let max = max.unwrap_or_else(|| crate::zombie::inventory::item_picker_roll::script_int(script, "conditionMax"));
-    Ok(Some(ToolHead { condition, max, times_repaired }))
+    let max = max.unwrap_or_else(|| {
+        crate::zombie::inventory::item_picker_roll::script_int(script, "conditionMax")
+    });
+    Ok(Some(ToolHead {
+        condition,
+        max,
+        times_repaired,
+    }))
 }
 
 /// `ScriptManager.instance`'s items with the lookups `ScriptManager.FindItem`/`getItem` use.
@@ -95,12 +144,16 @@ pub struct Scripts<'a> {
     registry: HashMap<String, i16>,
     /// `WorldDictionary.getItemTypeFromID`
     registry_types: HashMap<i16, String>,
+    /// the loaded world's dictionary, read in place of `registry` and `registry_types` (`from_lookups`)
+    dictionary: Option<&'a crate::zombie::world::dictionary_data::DictionaryData>,
     /// `Item.getClothingItemAsset()` of every item script (by index), as `OutfitManager.loadAllClothingItems` sets it:
     /// the clothing item the script's `ClothingItem` names, `None` where it names none or the file guid table has no
     /// such file. An asset whose file did not parse is there too, not ready (`ClothingItem::failed`).
-    clothing: Vec<Option<ClothingItem>>,
+    pub clothing: Vec<Option<ClothingItem>>,
     /// `ClothingDecals.instance` (`None`: the original's null)
     pub decals: Option<ClothingDecals>,
+    /// `ZomboidRadio.GetChannelList` (None: no radio can be made)
+    pub radio_channels: Option<&'a crate::zombie::radio::zomboid_radio::ChannelNames>,
     /// `IsoSpriteManager.instance` + `TilePropertyAliasMap` (loaded in `new_with_clothing` for `Moveable.ReadFromWorldSprite`).
     pub sprites: Option<(
         crate::zombie::iso::sprite::iso_sprite_manager::IsoSpriteManager,
@@ -108,11 +161,55 @@ pub struct Scripts<'a> {
     )>,
 }
 
+/// The name lookups of a `Scripts`: kept between items (making them reads every item script).
+pub struct ScriptLookups {
+    index: BucketIndex,
+    by_full: HashMap<String, usize>,
+}
+
+impl ScriptLookups {
+    pub fn new(manager: &ScriptManager) -> Self {
+        ScriptLookups {
+            index: manager.item_index(),
+            by_full: (manager.items.iter().enumerate())
+                .map(|(i, item)| (item.full_name(), i))
+                .collect(),
+        }
+    }
+}
+
 impl<'a> Scripts<'a> {
+    /// `from_dictionary` over kept lookups.
+    pub fn from_lookups(
+        manager: &'a ScriptManager,
+        lookups: ScriptLookups,
+        dictionary: &'a crate::zombie::world::dictionary_data::DictionaryData,
+    ) -> Self {
+        Scripts {
+            manager,
+            index: lookups.index,
+            by_full: lookups.by_full,
+            registry: HashMap::new(),
+            registry_types: HashMap::new(),
+            dictionary: Some(dictionary),
+            clothing: Vec::new(),
+            decals: None,
+            radio_channels: None,
+            sprites: None,
+        }
+    }
+
+    pub fn into_lookups(self) -> ScriptLookups {
+        ScriptLookups {
+            index: self.index,
+            by_full: self.by_full,
+        }
+    }
+
     /// The scripts of `manager` with the lookups of `ScriptManager`, the world dictionary's registry ids and the clothing
     /// assets `OutfitManager.loadAllClothingItems` attaches to them (read from the game folder `root`).
     pub fn new_with_clothing(manager: &'a ScriptManager, root: &Path) -> Result<Self, String> {
-        let table = FileGuidTable::load_game(root)?;
+        let table = FileGuidTable::of_game_and_mods(root)?;
         let mut outfits = OutfitManager::init(root)?
             .ok_or_else(|| "media/clothing/clothing.xml is missing".to_string())?;
         // OutfitManager.loadAllClothingItems: the `replacePrimaryHand` and `replaceSecondHand` replacements keep their own
@@ -154,27 +251,43 @@ impl<'a> Scripts<'a> {
             registry.insert(keys[i].to_string(), next as i16);
             registry_types.insert(next as i16, keys[i].to_string());
         }
+        let ScriptLookups { index, by_full } = ScriptLookups::new(manager);
         Scripts {
             manager,
-            index: manager.item_index(),
-            by_full: (manager.items.iter().enumerate())
-                .map(|(i, item)| (item.full_name(), i))
-                .collect(),
+            index,
+            by_full,
             registry,
             registry_types,
+            dictionary: None,
             clothing: Vec::new(),
             decals: None,
+            radio_channels: None,
             sprites: None,
         }
     }
 
     /// zombie.world.WorldDictionary.getItemRegistryID/getItemTypeFromID: use
     /// the loaded world's IDs rather than renumbering the scripts as a new world.
-    pub fn from_dictionary(manager: &'a ScriptManager, dictionary: &crate::zombie::world::dictionary_data::DictionaryData) -> Self {
+    pub fn from_dictionary(
+        manager: &'a ScriptManager,
+        dictionary: &crate::zombie::world::dictionary_data::DictionaryData,
+    ) -> Self {
         let mut scripts = Self::without_clothing(manager);
-        scripts.registry = dictionary.item_types.clone();
-        scripts.registry_types = dictionary.items.iter().map(|(&id, info)| (id, info.full_type.clone())).collect();
+        scripts.use_dictionary(dictionary);
         scripts
+    }
+
+    /// zombie.world.WorldDictionary.init: retain the IDs already stored in the save.
+    pub fn use_dictionary(
+        &mut self,
+        dictionary: &crate::zombie::world::dictionary_data::DictionaryData,
+    ) {
+        self.registry = dictionary.item_types.clone();
+        self.registry_types = dictionary
+            .items
+            .iter()
+            .map(|(&id, info)| (id, info.full_type.clone()))
+            .collect();
     }
 
     /// `Item.getClothingItemAsset()` of the script at `index` when the asset is ready (`ClothingItem.isReady()`).
@@ -187,12 +300,16 @@ impl<'a> Scripts<'a> {
 
     /// `WorldDictionary.getItemTypeFromID` (the full type), `None` for the original's null.
     pub fn registry_type(&self, id: i16) -> Option<&str> {
-        self.registry_types.get(&id).map(String::as_str)
+        match self.dictionary {
+            Some(d) => d.items.get(&id).map(|info| info.full_type.as_str()),
+            None => self.registry_types.get(&id).map(String::as_str),
+        }
     }
 
     /// `WorldDictionary.getItemRegistryID(fullType)` for a new world, -1 where the original gives it (not registered).
     pub fn registry_id(&self, full_type: &str) -> i16 {
-        self.registry.get(full_type).copied().unwrap_or(-1)
+        let registry = self.dictionary.map_or(&self.registry, |d| &d.item_types);
+        registry.get(full_type).copied().unwrap_or(-1)
     }
 
     /// ScriptManager.FindItem(name): the index of the item script, `None` for the original's null.
@@ -212,10 +329,17 @@ impl<'a> Scripts<'a> {
 }
 
 /// The items and containers of a scenario and everything outside them that their operations read.
+/// The native function of a script's `OnCreate`: the new item and `Rand`.
+pub type OnCreate<'f> =
+    dyn FnMut(&mut LiveItem, &mut RandAbstract<Random>) -> Result<(), String> + 'f;
+
 pub struct World<'a> {
     pub scripts: &'a Scripts<'a>,
     /// `Rand` (`RandStandard.INSTANCE`): a seeded `java.util.Random` here.
     pub rand: RandAbstract<Random>,
+    /// The items are for the Lua session: every component is made and kept as saved bytes, and InventoryItem's
+    /// `initialiseItem` and the id are the caller's to do.
+    pub session: bool,
     pub game_time: GameTime,
     pub sandbox: SandboxOptions,
     /// `OutfitRNG` of the thread the items are made on
@@ -245,6 +369,7 @@ impl<'a> World<'a> {
         World {
             scripts,
             rand: RandAbstract::new(Random::new(seed)),
+            session: false,
             game_time: GameTime::default(),
             sandbox,
             // InventoryProbe.reset: the OutfitRNG of the thread starts from the seed 0 (a game's depends on what
@@ -273,17 +398,39 @@ impl<'a> World<'a> {
     /// random id; a drainable starts full). `Ok(None)` is the original's null (no such script). A script that
     /// `InstanceItem` would give a class, component, `OnCreate` or ammo type this port does not model is an `Err`.
     pub fn create_item(&mut self, item_type: &str) -> Result<Option<ItemId>, String> {
-        self.create_item_inner(item_type, false)
+        self.create_item_inner(item_type, false, None)
+    }
+
+    /// `create_item` for a script with an `OnCreate`: `on_create` is the function the original's `initialiseItem` calls
+    /// (a native `ItemCodeOnCreate` one), run on the item with the world's `Rand` before the factory draws the item id.
+    pub fn create_item_with_on_create(
+        &mut self,
+        item_type: &str,
+        on_create: &mut OnCreate<'_>,
+    ) -> Result<Option<ItemId>, String> {
+        self.create_item_inner(item_type, false, Some(on_create))
     }
 
     /// Used by `InventoryItem.loadItem`: in original Java, deserializing a saved item
     /// constructs the item instance without invoking `OnCreate` Lua callbacks (those only
     /// run in `InventoryItemFactory.CreateItem`).
     pub fn create_item_for_load(&mut self, item_type: &str) -> Result<Option<ItemId>, String> {
-        self.create_item_inner(item_type, true)
+        self.create_item_inner(item_type, true, None)
     }
 
-    fn create_item_inner(&mut self, item_type: &str, allow_on_create: bool) -> Result<Option<ItemId>, String> {
+    /// `InventoryItem.registryId` of every item by these scripts' dictionary: items made before the save's was known.
+    pub fn use_registry_ids(&mut self) {
+        for item in &mut self.items {
+            item.registry_id = self.scripts.registry_id(&item.full_type);
+        }
+    }
+
+    fn create_item_inner(
+        &mut self,
+        item_type: &str,
+        allow_on_create: bool,
+        on_create: Option<&mut OnCreate<'_>>,
+    ) -> Result<Option<ItemId>, String> {
         let mut empty_fluid = false;
         let si = if let Some(si) = self.scripts.find_item(item_type) {
             si
@@ -293,7 +440,14 @@ impl<'a> World<'a> {
             if let Some(stripped) = item_type.strip_suffix("Empty") {
                 if let Some(s2) = self.scripts.find_item(stripped) {
                     let script = self.scripts.item(s2);
-                    if script.has_components() {
+                    if self.session && script.contains_component("Durability") {
+                        s2
+                    } else if self.session && script.contains_component("FluidContainer") {
+                        empty_fluid = true;
+                        s2
+                    } else if self.session {
+                        return Ok(None);
+                    } else if script.has_components() {
                         FluidContainer::validate_script(script)?;
                         empty_fluid = true;
                         s2
@@ -309,18 +463,44 @@ impl<'a> World<'a> {
         };
         let script = self.scripts.item(si);
         let class = self.script_class(si)?;
-        let fresh_blade = class == ItemType::Weapon && fresh_cutting_attributes(script)?;
-        let tool_head = if class == ItemType::Weapon && !fresh_blade && super::item::is_window_tool(&script.full_name()) {
+        let session = self.session && class != ItemType::Key;
+        let fresh_blade =
+            !session && class == ItemType::Weapon && fresh_cutting_attributes(script)?;
+        let tool_head = if !session
+            && class == ItemType::Weapon
+            && !fresh_blade
+            && super::item::is_window_tool(&script.full_name())
+        {
             window_tool_head(script)?
-        } else { None };
-        let key_origin = if class == ItemType::Key { key_origin_attributes(script)? } else { None };
-        let fluid = if script.has_components() && !fresh_blade && tool_head.is_none() && key_origin.is_none() {
+        } else {
+            None
+        };
+        let key_origin = if class == ItemType::Key {
+            key_origin_attributes(script)?
+        } else {
+            None
+        };
+        let fluid = if !session
+            && script.has_components()
+            && !fresh_blade
+            && tool_head.is_none()
+            && key_origin.is_none()
+        {
             if class != ItemType::Normal {
-                return Err(unported(format!("fluid component class ({})", script.full_name())));
+                return Err(unported(format!(
+                    "fluid component class ({})",
+                    script.full_name()
+                )));
             }
             Some(FluidContainer::validate_script(script)?)
-        } else { None };
-        if !allow_on_create && script_str(script, "luaCreate").is_some() {
+        } else {
+            None
+        };
+        if !self.session
+            && !allow_on_create
+            && on_create.is_none()
+            && script_str(script, "luaCreate").is_some()
+        {
             return Err(unported(format!("OnCreate ({})", script.full_name())));
         }
         if let Some(accept) = script_str(script, "acceptItemFunction")
@@ -330,31 +510,49 @@ impl<'a> World<'a> {
             // The installed KeyRing scripts use the original Lua callback;
             // `ItemContainer.is_item_allowed` ports its exact Key/FitsKeyRing predicate.
             // Unrelated Lua acceptance callbacks remain unsupported, not silently ignored.
-            if !super::item::is_key_ring_script(script)
+            if self.session {
+                // asked when an item goes in (`ItemContainer.isItemAllowed`)
+            } else if !super::item::is_key_ring_script(script)
                 || accept != "AcceptItemFunction.KeyRing"
             {
-                return Err(unported(format!("AcceptItemFunction ({})", script.full_name())));
+                return Err(unported(format!(
+                    "AcceptItemFunction ({})",
+                    script.full_name()
+                )));
             }
         }
-        let clothing_asset = if class == ItemType::Clothing && super::item::is_clean_clothing(&script.full_name()) {
-            Some(self.clean_clothing_asset(script)?)
-        } else { None };
-        let mut item = LiveItem::instance_with_rng(si, script, class, Some(self.scripts), &mut self.rand,self.game_time.get_world_age_hours() as f32)?;
+        let clothing_asset =
+            if class == ItemType::Clothing && super::item::is_clean_clothing(&script.full_name()) {
+                Some(self.clean_clothing_asset(script)?)
+            } else {
+                None
+            };
+        let mut item = LiveItem::instance_with_rng(
+            si,
+            script,
+            class,
+            Some(self.scripts),
+            &mut self.rand,
+            self.game_time.get_world_age_hours() as f32,
+        )?;
         if item.firearm.is_some() {
-            crate::zombie::characters::player_firearm::validate_family(self,&item)?;
+            crate::zombie::characters::player_firearm::validate_family(self, &item)?;
         }
         if super::item::is_detachable_magazine(&item.full_type) {
-            crate::zombie::characters::player_firearm::validate_magazine(self,&item)?;
+            crate::zombie::characters::player_firearm::validate_magazine(self, &item)?;
         }
-        if matches!(item.kind,Kind::KeyRing{..}|Kind::Bag{..}) {
-            let (_,capacity) = crate::zombie::inventory::item_picker_roll::script_weight_capacity(script);
-            let c = self.new_container(&script.name,capacity);
-            if let Some(cat) = script_str(script,"onlyAcceptCategory") {
-                self.set_only_accept_category(c,cat);
+        if matches!(item.kind, Kind::KeyRing { .. } | Kind::Bag { .. }) {
+            let (_, capacity) =
+                crate::zombie::inventory::item_picker_roll::script_weight_capacity(script);
+            let c = self.new_container(&script.name, capacity);
+            if let Some(cat) = script_str(script, "onlyAcceptCategory") {
+                self.set_only_accept_category(c, cat);
             }
             match &mut item.kind {
-                Kind::KeyRing{container,..}|Kind::Bag{container,..} => *container=Some(c),
-                _=>{}
+                Kind::KeyRing { container, .. } | Kind::Bag { container, .. } => {
+                    *container = Some(c)
+                }
+                _ => {}
             }
         }
         if let Kind::Clothing(data) = &mut item.kind {
@@ -374,22 +572,37 @@ impl<'a> World<'a> {
             // AttributesScript iterates the Java HashMap of named attributes.
             let mut names = Vec::new();
             let mut ids = Vec::new();
-            for (key,_) in script.attribute_params() {
+            for (key, _) in script.attribute_params() {
                 match key {
-                    "headcondition"=>{names.extend(["HeadCondition","TimesHeadRepaired"]);ids.extend([1u8,4u8]);},
-                    "headconditionmax"=>{names.push("HeadConditionMax");ids.push(2u8);},
-                    "timesheadrepaired"=>{names.push("TimesHeadRepaired");ids.push(4u8);},
-                    _=>return Err(unported("Hammer attribute template member")),
+                    "headcondition" => {
+                        names.extend(["HeadCondition", "TimesHeadRepaired"]);
+                        ids.extend([1u8, 4u8]);
+                    }
+                    "headconditionmax" => {
+                        names.push("HeadConditionMax");
+                        ids.push(2u8);
+                    }
+                    "timesheadrepaired" => {
+                        names.push("TimesHeadRepaired");
+                        ids.push(4u8);
+                    }
+                    _ => return Err(unported("Hammer attribute template member")),
                 }
             }
-            item.weapon_attribute_order = crate::java::hash_map_order(&names).into_iter().map(|i| ids[i]).collect();
+            item.weapon_attribute_order = crate::java::hash_map_order(&names)
+                .into_iter()
+                .map(|i| ids[i])
+                .collect();
             item.weapon_script_info = true;
         }
-        item.key_script_info=key_origin.as_ref().map(|_|script.full_name());
+        item.key_script_info = key_origin.as_ref().map(|_| script.full_name());
         item.key_origin = key_origin;
         // GameEntityFactory.CreateInventoryItemEntity precedes OutfitRNG.
         if let Some(fluid) = fluid {
             item.fluid = Some(FluidContainer::from_script(fluid, &mut self.rand));
+        }
+        if session && script.has_components() {
+            item.components = super::components::create(script, empty_fluid, &mut self.rand)?;
         }
         // InstanceItem: `OutfitRNG.setSeed(Rand.Next(Integer.MAX_VALUE))`, then `item.synchWithVisual()`
         let saved_seed = self.outfit_rng.get_seed();
@@ -404,33 +617,55 @@ impl<'a> World<'a> {
             let mut outfit = OutfitRng::default();
             outfit.set_seed(i64::from(outfit_seed));
             data.visual.full_type = item.full_type.clone();
-            data.visual.clothing_item_name = data.asset.mame.clone().ok_or("missing clothing asset name")?;
+            data.visual.clothing_item_name = data
+                .asset
+                .mame
+                .clone()
+                .ok_or("missing clothing asset name")?;
             data.visual.hue = 0.0;
             data.visual.tint = Some([255; 3]);
-            data.visual.base_texture = if data.asset.base_textures.is_empty() { -1 }
-                else { outfit.next(data.asset.base_textures.len() as i32) };
-            data.visual.texture_choice = if data.asset.texture_choices.is_empty() { -1 }
-                else { outfit.next(data.asset.texture_choices.len() as i32) };
+            data.visual.base_texture = if data.asset.base_textures.is_empty() {
+                -1
+            } else {
+                outfit.next(data.asset.base_textures.len() as i32)
+            };
+            data.visual.texture_choice = if data.asset.texture_choices.is_empty() {
+                -1
+            } else {
+                outfit.next(data.asset.texture_choices.len() as i32)
+            };
             item.col = [item.color_red, item.color_green, item.color_blue, 1.0];
         }
         // InstanceItem: `item.setRegistry_id(this)`, then `initialiseItem()` on the game's own threads (this one, as the
         // probe runs on the server's main thread): `setInitialised(true)`; the script's `OnCreate` is a Lua call, refused above
         item.registry_id = self.scripts.registry_id(&item.full_type);
         item.is_initialised = true;
+        // `initialiseItem`: the script's OnCreate
+        if let Some(on_create) = on_create {
+            on_create(&mut item, &mut self.rand)?;
+        }
         if empty_fluid {
             if let Some(fluid) = &mut item.fluid {
                 fluid.empty();
             }
         }
         // the factory: `item.id = Rand.Next(2146250223) + 1233423`
-        item.id = self.rand.next(2_146_250_223).wrapping_add(1_233_423);
+        if !self.session {
+            item.id = self.rand.next(2_146_250_223).wrapping_add(1_233_423);
+        }
         // createItemInternal: `if (itemType.equals(Core.getInstance().getPoisonousBerry()))` the (Food) item gets detection
         // level 1 and power 5, the poisonous mushroom 2 and 10 (a ClassCastException when it is not a Food)
         for (named, level, power) in [
             (&self.poisonous_berry, 1, 5),
             (&self.poisonous_mushroom, 2, 10),
         ] {
-            if named.as_deref() == Some(if empty_fluid { item.full_type.as_str() } else { item_type }) {
+            if named.as_deref()
+                == Some(if empty_fluid {
+                    item.full_type.as_str()
+                } else {
+                    item_type
+                })
+            {
                 let Kind::Food(fd) = &mut item.kind else {
                     return Err("ClassCastException: not a Food".to_string());
                 };
@@ -440,7 +675,13 @@ impl<'a> World<'a> {
         }
         let id = self.items.len();
         self.items.push(item);
-        if let Kind::KeyRing{container:Some(c),..}|Kind::Bag{container:Some(c),..} = self.items[id].kind {
+        if let Kind::KeyRing {
+            container: Some(c), ..
+        }
+        | Kind::Bag {
+            container: Some(c), ..
+        } = self.items[id].kind
+        {
             self.containers[c].containing_item = Some(id);
         }
         // `if (item instanceof Drainable) item.setCurrentUses((int)(item.getMaxUses() * useDelta))`, useDelta 1
@@ -462,20 +703,40 @@ impl<'a> World<'a> {
             || script_complex(script, "palettes").is_some()
             || script_complex(script, "bloodclothingtype").is_some()
         {
-            return Err(unported(format!("non-clean clothing factory ({})", script.full_name())));
+            return Err(unported(format!(
+                "non-clean clothing factory ({})",
+                script.full_name()
+            )));
         }
         let name = script_str(script, "clothingItem").ok_or("missing ClothingItem script asset")?;
         if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
             return Err(unported("non-ordinary clothing asset path"));
         }
-        let root = self.scripts.manager.game_root.as_ref().ok_or("not ported: clothing asset root unavailable")?;
-        let path = root.join("media/clothing/clothingItems").join(format!("{name}.xml"));
+        let root = self
+            .scripts
+            .manager
+            .game_root
+            .as_ref()
+            .ok_or("not ported: clothing asset root unavailable")?;
+        let path = root
+            .join("media/clothing/clothingItems")
+            .join(format!("{name}.xml"));
         let xml = parse_xml(&path)?;
         let mut asset = ClothingItem::from_xml(&xml)?;
-        if !asset.is_static || !asset.has_model() || asset.allow_random_hue || asset.allow_random_tint
-            || asset.decal_group.as_deref().is_some_and(|v| !v.trim().is_empty())
-            || !asset.masks.is_empty() || !asset.spawn_with.is_empty()
-            || asset.attach_bone.as_deref().is_none_or(|v| v.trim().is_empty())
+        if !asset.is_static
+            || !asset.has_model()
+            || asset.allow_random_hue
+            || asset.allow_random_tint
+            || asset
+                .decal_group
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty())
+            || !asset.masks.is_empty()
+            || !asset.spawn_with.is_empty()
+            || asset
+                .attach_bone
+                .as_deref()
+                .is_none_or(|v| v.trim().is_empty())
             || (asset.base_textures.is_empty() && asset.texture_choices.is_empty())
         {
             return Err(unported(format!("non-clean clothing asset ({name})")));
@@ -485,15 +746,23 @@ impl<'a> World<'a> {
     }
 
     /// ISMoveableSpriteProps.instanceItem for the validated ordinary glass
-    /// sprites: custom item retains script weight (0.5 in vanilla), not
-    /// PickUpWeight/10. Caller must validate actual scene sprite properties.
+    /// sprites: Moveable.ReadFromWorldSprite gives it the sprite's PickUpWeight / 10, 0.1 for the four of them
+    /// (measured in 42.23), as a custom weight. Caller must validate actual scene sprite properties.
     pub fn create_floor_glass_item(&mut self, variant: u8) -> Result<ItemId, String> {
-        if variant > 3 { return Err("invalid original glass sprite variant".into()); }
-        let id = self.create_item("Base.BrokenGlass")?.ok_or("missing Base.BrokenGlass")?;
+        if variant > 3 {
+            return Err("invalid original glass sprite variant".into());
+        }
+        let id = self
+            .create_item("Base.BrokenGlass")?
+            .ok_or("missing Base.BrokenGlass")?;
         let Kind::BrokenGlass(ref mut world_sprite) = self.items[id].kind else {
             return Err("Base.BrokenGlass is not the original Moveable".into());
         };
         *world_sprite = variant;
+        let it = &mut self.items[id];
+        it.weight = 1.0 / 10.0;
+        it.actual_weight = 1.0 / 10.0;
+        it.custom_weight = true;
         Ok(id)
     }
 
@@ -509,7 +778,9 @@ impl<'a> World<'a> {
     ) -> Result<(), String> {
         let weapon_sprites = match &item.kind {
             Kind::HandWeapon(w) => w.weapon_sprites_by_index.as_ref().map(Vec::len),
-            Kind::WindowTool=>script_complex(script,"weaponspritesbyindex").map(|v|crate::java::split_char(v,';').len()).filter(|&n|n>0),
+            Kind::WindowTool => script_complex(script, "weaponspritesbyindex")
+                .map(|v| crate::java::split_char(v, ';').len())
+                .filter(|&n| n > 0),
             _ => None,
         };
         if let Some(max_index) = weapon_sprites.filter(|_| item.model_index == -1) {
@@ -546,7 +817,14 @@ impl<'a> World<'a> {
         }
         // In Java both kinds are InventoryContainer. Even a key ring must
         // take this branch when its script provides a ready ClothingItem.
-        if matches!(item.kind, Kind::Bag{..}|Kind::KeyRing{..}|Kind::GeneralClothing(_)|Kind::AlarmClockClothing(_, _)) && self.get_visual(item)? {
+        if matches!(
+            item.kind,
+            Kind::Bag { .. }
+                | Kind::KeyRing { .. }
+                | Kind::GeneralClothing(_)
+                | Kind::AlarmClockClothing(_, _)
+        ) && self.get_visual(item)?
+        {
             if let Kind::GeneralClothing(c) | Kind::AlarmClockClothing(c, _) = &mut item.kind {
                 if c.blood_clothing_type.is_some() {
                     c.calc_total_blood_level(item.visual.as_ref())?;
@@ -621,7 +899,15 @@ impl<'a> World<'a> {
     /// zombie.inventory.InventoryItem.setKeyId and `Key.setKeyId`.
     pub fn set_key_id(&mut self, id: ItemId, key_id: i32) {
         match &mut self.items[id].kind {
-            Kind::Key{key_id:current,..} => *current=if key_id == -1 {self.rand.next(10_000_000)}else{key_id},
+            Kind::Key {
+                key_id: current, ..
+            } => {
+                *current = if key_id == -1 {
+                    self.rand.next(10_000_000)
+                } else {
+                    key_id
+                }
+            }
             _ => self.items[id].key_id = key_id,
         }
     }
@@ -794,22 +1080,42 @@ impl<'a> World<'a> {
     /// InventoryItem.getContentsWeight: the rounds it holds, or fluid amount.
     pub fn contents_weight(&self, id: ItemId) -> f32 {
         let it = &self.items[id];
-        if let Kind::KeyRing{container:Some(c),..}|Kind::Bag{container:Some(c),..}=it.kind{return self.container_contents_weight(c);}
+        if let Kind::KeyRing {
+            container: Some(c), ..
+        }
+        | Kind::Bag {
+            container: Some(c), ..
+        } = it.kind
+        {
+            return self.container_contents_weight(c);
+        }
         if let Some(key) = &it.ammo_item {
             if let Some(si) = self.scripts.find_item(key) {
                 let ammo_weight = script_actual_weight(self.scripts.item(si));
                 let mut contents = 0.0;
                 if let Some(gun) = &it.firearm {
-                    if gun.have_chamber && gun.round_chambered { contents += ammo_weight; }
+                    if gun.have_chamber && gun.round_chambered {
+                        contents += ammo_weight;
+                    }
                     if gun.contains_clip {
                         if let Some(mag) = self.scripts.find_item(&gun.magazine_type) {
                             contents += script_actual_weight(self.scripts.item(mag));
                         }
                     }
                 }
-                if let Kind::HandWeapon(gun)=&it.kind {
-                    if gun.have_chamber&&gun.round_chambered {contents+=ammo_weight;}
-                    if gun.contains_clip {if let Some(si)=gun.magazine_type.as_deref().and_then(|mag|self.scripts.find_item(mag)){contents+=script_actual_weight(self.scripts.item(si));}}
+                if let (Kind::HandWeapon(gun), None) = (&it.kind, &it.firearm) {
+                    if gun.have_chamber && gun.round_chambered {
+                        contents += ammo_weight;
+                    }
+                    if gun.contains_clip {
+                        if let Some(si) = gun
+                            .magazine_type
+                            .as_deref()
+                            .and_then(|mag| self.scripts.find_item(mag))
+                        {
+                            contents += script_actual_weight(self.scripts.item(si));
+                        }
+                    }
                 }
                 return contents + ammo_weight * it.current_ammo_count as f32;
             }
@@ -828,7 +1134,15 @@ impl<'a> World<'a> {
     /// InventoryItem.getEquippedWeight and the InventoryContainer override: the bag's own weight is cut by the
     /// multiplier, its contents by the weight reduction.
     pub fn equipped_weight(&self, id: ItemId) -> f32 {
-        if let Kind::KeyRing{weight_reduction:reduction,..}|Kind::Bag{weight_reduction:reduction,..}=self.items[id].kind {
+        if let Kind::KeyRing {
+            weight_reduction: reduction,
+            ..
+        }
+        | Kind::Bag {
+            weight_reduction: reduction,
+            ..
+        } = self.items[id].kind
+        {
             let mut weight_reduction = 1.0f32;
             if reduction > 0 {
                 weight_reduction = 1.0f32 - reduction as f32 / 100.0f32;
@@ -848,11 +1162,18 @@ mod clothing_tests {
     #[test]
     fn clothing_factory_requires_clean_asset_and_keeps_general_clothing_out_of_player() {
         let mut manager = ScriptManager::default();
-        manager.module_list.push(ScriptModule { name: "Base".into(), ..Default::default() });
+        manager.module_list.push(ScriptModule {
+            name: "Base".into(),
+            ..Default::default()
+        });
         for name in ["Glasses_Aviators", "UnimplementedShirt"] {
             let mut script = Item::new("Base", name);
-            script.unported.push(("itemtype".into(), "base:clothing".into()));
-            script.unported.push(("bodylocation".into(), "base:eyes".into()));
+            script
+                .unported
+                .push(("itemtype".into(), "base:clothing".into()));
+            script
+                .unported
+                .push(("bodylocation".into(), "base:eyes".into()));
             script.set("clothingItem", Value::Str(Some(name.into())));
             manager.item_parse_order.push(script.full_name());
             manager.items.push(script);
@@ -864,15 +1185,22 @@ mod clothing_tests {
         assert_eq!(w.rand.id(), 0);
         // E67 models generic Clothing in the inventory core. It is not a
         // clean accessory and must not enter the bounded player bridge.
-        let shirt=w.create_item("Base.UnimplementedShirt").unwrap().unwrap();
-        assert!(matches!(w.items[shirt].kind,Kind::GeneralClothing(_)));
+        let shirt = w.create_item("Base.UnimplementedShirt").unwrap().unwrap();
+        assert!(matches!(w.items[shirt].kind, Kind::GeneralClothing(_)));
         assert!(w.items[shirt].is_clothing());
         assert!(w.items[shirt].clothing().is_none());
-        assert!(crate::zombie::characters::player_equipment::wearable_location(&w,shirt).is_err());
-        let root=w.new_container("inventory",50);
-        let before=(w.items.len(),w.rand.id(),w.rand.rand.clone());
-        assert!(crate::zombie::characters::player_inventory::add_clothing_item_type(&mut w,root,"Base.UnimplementedShirt").is_err());
-        assert_eq!((w.items.len(),w.rand.id(),w.rand.rand.clone()),before);
+        assert!(crate::zombie::characters::player_equipment::wearable_location(&w, shirt).is_err());
+        let root = w.new_container("inventory", 50);
+        let before = (w.items.len(), w.rand.id(), w.rand.rand.clone());
+        assert!(
+            crate::zombie::characters::player_inventory::add_clothing_item_type(
+                &mut w,
+                root,
+                "Base.UnimplementedShirt"
+            )
+            .is_err()
+        );
+        assert_eq!((w.items.len(), w.rand.id(), w.rand.rand.clone()), before);
         assert!(w.containers[root].items.is_empty());
     }
 
@@ -890,7 +1218,9 @@ mod clothing_tests {
             ("Glasses_Sun", "aviatorglasses", 50),
         ] {
             let full_type = format!("Base.{name}");
-            for _ in 0..3 { oracle_rand.next(255); }
+            for _ in 0..3 {
+                oracle_rand.next(255);
+            }
             oracle_rand.next(i32::MAX);
             let java_id = oracle_rand.next(2_146_250_223).wrapping_add(1_233_423);
             let id = world.create_item(&full_type).unwrap().unwrap();
@@ -937,12 +1267,24 @@ mod window_tool_tests {
         let scripts = Scripts::new(&manager);
         let mut world = World::new(&scripts, SandboxOptions::default(), 1.0, 1234);
         for (name, class, weight, condition, head, draws) in [
-            ("Base.Hammer", ItemType::Weapon, 1.5, 10, Some(ToolHead { condition: 10, max: 10, times_repaired: 0 }), 3),
+            (
+                "Base.Hammer",
+                ItemType::Weapon,
+                1.5,
+                10,
+                Some(ToolHead {
+                    condition: 10,
+                    max: 10,
+                    times_repaired: 0,
+                }),
+                3,
+            ),
             ("Base.Crowbar", ItemType::Weapon, 2.0, 15, None, 3),
             ("Base.Plank", ItemType::Weapon, 3.0, 10, None, 2),
             ("Base.Nails", ItemType::Normal, 0.05, 10, None, 2),
             ("Base.Sheet", ItemType::Normal, 1.0, 10, None, 2),
-            ("Base.BrokenGlass", ItemType::Moveable, 0.5, 10, None, 2),
+            // no sprites here: Moveable's own 1.0
+            ("Base.BrokenGlass", ItemType::Moveable, 1.0, 10, None, 2),
         ] {
             let before = world.rand.id();
             let id = world.create_item(name).unwrap().unwrap();
@@ -955,7 +1297,7 @@ mod window_tool_tests {
         }
         let glass = world.create_floor_glass_item(3).unwrap();
         assert!(matches!(world.items[glass].kind, Kind::BrokenGlass(3)));
-        assert_eq!(world.items[glass].actual_weight, 0.5);
+        assert_eq!(world.items[glass].actual_weight, 0.1);
         assert!(world.create_floor_glass_item(4).is_err());
     }
 

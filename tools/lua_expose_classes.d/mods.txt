@@ -1,0 +1,3 @@
+# The mod list of the main menu (getModInfo, getModInfoByID)
+zombie.gameStates.ChooseGameInfo$Mod
+zombie.core.GameVersion

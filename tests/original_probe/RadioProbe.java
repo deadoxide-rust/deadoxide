@@ -299,7 +299,7 @@ public class RadioProbe {
                         set(RandStandard.INSTANCE, RandAbstract.class, "id", 0);
                     }
                     case "sandbox" -> SandboxOptions.instance.timeSinceApo.setValue(Integer.parseInt(p[1]));
-                    case "gamemode" -> Core.gameMode = rest;
+                    case "gamemode" -> Core.getInstance().setGameMode(rest);
                     case "nights" -> GameTime.getInstance().setNightsSurvived(Integer.parseInt(p[1]));
                     case "hour" -> GameTime.getInstance().setTimeOfDay(Float.parseFloat(p[1]));
                     case "weather" -> {

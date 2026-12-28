@@ -34,7 +34,7 @@ public class LotHeadersProbe {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-lotheaders-probe");
         ZomboidFileSystem.instance.init();
         zombie.network.GameServer.server = true;
-        zombie.core.random.RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         String dir = args[0];
         String path = ZomboidFileSystem.instance.getDirectoryString("media/maps/" + dir + "/");
         java.io.File file = new java.io.File(path);

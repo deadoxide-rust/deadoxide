@@ -7,7 +7,7 @@ fn main() {
     let (cx, cy): (i32, i32) = (a[2].parse().expect("cell x"), a[3].parse().expect("cell y"));
     let scene = load_region(Path::new(&a[1]), cx, cy, cx, cy).expect("scene");
     let f = |s: &String| s.parse::<f32>().expect("number");
-    for p in a[4..].chunks_exact(5) {
+    for p in a[4..].as_chunks::<5>().0 {
         let (dx, dy, n) = (f(&p[2]), f(&p[3]), p[4].parse::<usize>().expect("steps"));
         let mut m = Mover {
             x: f(&p[0]),

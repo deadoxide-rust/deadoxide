@@ -1,0 +1,429 @@
+# IngameProbe / pz-dump ingame. After reset: a new IngameState, mode Apocalypse, clock 1000, one player slot and no
+# player, one empty chunk map, every flag false.
+
+# enter in single player: shaders off, FBO UI on
+reset
+player 0
+flag core.Core.supportsFBO true
+flag core.Core.getOptionUIFBO true
+enter
+yield
+reenter
+redirect
+
+# enter: tutorial, shaders, MapCollisionData.startGame throwing
+reset
+player 0
+string core.Core.getGameMode Tutorial
+flag core.Core.getUseShaders true
+fail MapCollisionData.startGame
+enter
+
+# enter as a client: the wait for the player id, Steam rich presence
+reset
+player 0
+int network.GameClient.port 16261
+string network.GameClient.ip 127.0.0.1
+flag network.GameClient.client true
+flag network.GameClient.connection true
+flag core.znet.SteamUtils.isSteamModeEnabled true
+idAfter 3
+enter
+
+# enter as a client whose connection is gone
+reset
+player 0
+flag network.GameClient.client true
+enter
+
+# enter on a server: no chunk loading
+reset
+player 0
+flag network.GameServer.server true
+flag core.Core.supportsFBO true
+enter
+
+# focus
+reset
+focusGained
+focusLost
+flag core.Core.getOptionPauseOnFocusloss true
+flag GameWindow.isIngameState true
+flag characters.IsoPlayer.hasInstance true
+focusLost
+flag ui.SpeedControls.isReallyVisible true
+focusLost
+flag characters.IsoPlayer.allPlayersDead true
+focusLost
+flag characters.IsoPlayer.allPlayersDead false
+flag core.Core.exiting true
+focusLost
+flag core.Core.exiting false
+flag network.GameClient.client true
+focusLost
+
+# exit: two split-screen players with a gap, the fade, chunks shared between two chunk maps, the databases
+reset
+int characters.IsoPlayer.numPlayers 3
+player 0
+player 2
+clockStep 100
+busy 2
+chunkMaps 2 2
+chunk 0 0 0 1 0
+chunk 0 1 0 2 0,1
+chunk 0 1 1 3 -
+chunk 1 1 0 2 0,1
+chunk 1 0 1 4 0,1
+flag ui.UIManager.useUiFbo true
+flag ui.FPSGraph.instance true
+flag core.znet.SteamUtils.isSteamModeEnabled true
+flag savefile.PlayerDB.isAvailable true
+flag GameWindow.loadedAsClient true
+flag pathfind.nativeCode.PathfindNative.useNativeCode true
+exit
+
+# exit: no player, the world streamer never idle (the 6 s timeout), every caught exception
+reset
+clockStep 3500
+busy 100
+fail ZomboidFileSystem.init
+flag core.Core.soundDisabled true
+exit
+fail scripting.ScriptManager.Load
+busy 0
+exit
+fail ui.TextManager.Init
+flag network.GameServer.server true
+flag core.Core.soundDisabled false
+exit
+
+# exit: an exception outside the try blocks leaves it
+reset
+fail iso.IsoWorld.KillCell
+exit
+
+# update: a single player tick, then the speeds, pause and the dirty grid stack ending at the 60th tick
+reset
+player 0
+float GameTime.getMultiplier 1.6
+float GameTime.getTimeOfDay 8.5
+float GameTime.getLastTimeOfDay 8.25
+update
+flag ui.UIManager.getSpeedControls true
+int ui.SpeedControls.getCurrentGameSpeed 2
+set tickCount 58
+set saveDelay 1800
+update
+int ui.SpeedControls.getCurrentGameSpeed 3
+flag characters.IsoPlayer.allPlayersDead true
+update
+set paused true
+update
+
+# update: two players, the chunk maps following them, one ignored; sleeping, threaded ambient, FPS graph
+reset
+int characters.IsoPlayer.numPlayers 3
+player 0
+player 1
+chunkMaps 3 0
+flag iso.IsoChunkMap.ignore[1] true
+flag iso.IsoWorld.doChunkMapUpdate true
+flag characters.IsoPlayer.allPlayersAsleep true
+float ui.UIManager.getFadeAlpha 1.0
+flag DebugOptions.threadAmbient true
+flag pathfind.nativeCode.PathfindNative.useNativeCode true
+flag ui.FPSGraph.instance true
+set numberTicks 41
+update
+
+# update on a client and on a server (empty and paused, then with players)
+reset
+player 0
+flag network.GameClient.client true
+set paused true
+update
+reset
+flag network.GameServer.server true
+flag network.GameServer.Players.isEmpty true
+flag ServerOptions.pauseEmpty true
+flag popman.ZombiePopulationManager.readyToPause true
+flag network.ServerGUI.isCreated true
+update
+flag network.GameServer.Players.isEmpty false
+update
+
+# update: every exception UpdateStuff catches
+reset
+fail WorldSoundManager.update
+update
+fail iso.objects.IsoFireManager.Update
+update
+fail iso.objects.RainManager.Update
+update
+fail VirtualZombieManager.update
+update
+fail LootRespawn.update
+update
+fail vehicles.VirtualVehicleManager.update
+update
+fail inventory.ItemSoundManager.update
+update
+fail audio.FMODAmbientWalls.update
+update
+fail iso.IsoCamera.update
+player 0
+flag characters.IsoPlayer.allPlayersDead true
+update
+reset
+flag network.GameServer.server true
+fail network.BodyDamageSync.update
+update
+reset
+flag network.GameClient.client true
+fail vehicleNetworkSound.client.Manager.update
+update
+
+# update: the world throws, the save is copied to <name>_crash
+reset
+file save/map.bin 3
+file save/chunks/a.bin 5
+file save/chunks/b.bin 0
+flag gameStates.GameLoadingState.convertingWorld true
+int gameStates.GameLoadingState.convertingFileCount 0
+fail iso.IsoWorld.update
+update
+tree
+reset
+flag network.GameClient.client true
+flag savefile.PlayerDB.isAllow true
+flag savefile.ClientPlayerDB.isAllow true
+string core.Core.gameSaveWorld my_world
+fail meta.Meta.update
+update
+tree
+reset
+flag network.GameServer.server true
+fail meta.Meta.update
+update
+
+# update: Core.exiting
+reset
+flag core.Core.exiting true
+update
+update
+reset
+flag core.Core.exiting true
+flag network.GameClient.client true
+flag savefile.PlayerDB.isAllow true
+flag savefile.ClientPlayerDB.isAllow true
+fail GameWindow.save(true)
+update
+reset
+flag core.Core.exiting true
+fail Lua.LuaEventManager.triggerEvent(OnPostSave)
+update
+
+# update: the server is gone
+reset
+flag GameWindow.serverDisconnected true
+flag GameWindow.isGameThread true
+flag network.GameClient.connection true
+flag network.GameClient.client true
+int network.GameClient.port 16261
+update
+redirect
+update
+
+# update: the debug editors, by field and by key
+reset
+flag core.Core.debug true
+set showGlobalObjectDebugger true
+update
+redirect
+set showChunkDebugger true
+update
+redirect
+set showAnimationViewer true
+update
+redirect
+set showAttachmentEditor true
+update
+redirect
+set showVehicleEditor Base.Van
+update
+redirect
+set showVehicleEditor _
+update
+redirect
+set showSpriteModelEditor true
+update
+redirect
+set showTileGeometryEditor true
+update
+redirect
+set showWorldMapEditor x
+update
+redirect
+set showSeamEditor true
+update
+redirect
+update
+flag input.GameKeyboard.isKeyPressed(60) true
+update
+redirect
+flag input.GameKeyboard.isKeyDown(29) true
+update
+redirect
+flag input.GameKeyboard.isKeyPressed(60) false
+flag input.GameKeyboard.isKeyPressed(65) true
+update
+redirect
+flag input.GameKeyboard.isKeyDown(29) false
+flag input.GameKeyboard.isKeyDown(42) true
+update
+redirect
+flag input.GameKeyboard.isKeyDown(42) false
+update
+redirect
+flag input.GameKeyboard.isKeyPressed(65) false
+flag input.GameKeyboard.isKeyPressed(66) true
+update
+redirect
+flag input.GameKeyboard.isKeyDown(29) true
+update
+redirect
+flag input.GameKeyboard.isKeyDown(29) false
+flag input.GameKeyboard.isKeyDown(42) true
+update
+redirect
+flag input.GameKeyboard.isKeyPressed(66) false
+flag input.GameKeyboard.isKeyPressed(67) true
+update
+redirect
+
+# render: one player, nothing special
+reset
+player 0
+float ui.UIManager.getFadeAlpha(0) 0.5
+render
+
+# render: split screen with a hole at player 0, UI elements, progress bars, markers, debug renders
+reset
+int characters.IsoPlayer.numPlayers 3
+player 1
+player 2
+ui false true true -1
+ui false true true 1
+ui false false true -1
+ui false true false -1
+ui true true true -1
+ui false true true 2
+flag ui.UIManager.getProgressBar(1) true
+flag ui.UIManager.getProgressBar(2) true
+flag ui.ActionProgressBar.isVisible true
+flag core.PerformanceSettings.fboRenderChunk true
+flag DebugOptions.offscreenBuffer.render true
+flag DebugOptions.character.debug.render.fmodRoomType true
+flag DebugOptions.zombieRenderThump true
+float ui.UIManager.getFadeAlpha(1) 1.0
+float ui.UIManager.getFadeAlpha(2) 1.0
+flag players[1].isAsleep true
+float GameTime.getTimeOfDay 3.25
+render
+flag players[1].isDead true
+flag players[2].isAsleep true
+flag network.GameClient.fastForward true
+float GameTime.serverTimeOfDay 4.5
+flag ui.ActionProgressBar.isVisible false
+render
+flag network.GameServer.server true
+render
+
+# render: EndFrame and EndFrameText throwing are swallowed
+reset
+player 0
+fail core.Core.EndFrame(0)
+render
+fail core.Core.EndFrameText(0)
+render
+
+# renderframe: no instance, the toggled animation text
+reset
+player 0
+flag core.Core.debug true
+flag input.GameKeyboard.isKeyPressed(TOGGLE_ANIMATION_TEXT) true
+renderframe 0
+renderframe 0
+renderframetext 0
+
+# renderframeui: the FPS graph's key held and released, the debug draws
+reset
+player 0
+flag input.GameKeyboard.isKeyDown(DISPLAY_FPS) true
+renderframeui
+renderframeui
+flag input.GameKeyboard.isKeyDown(DISPLAY_FPS) false
+renderframeui
+flag ui.FPSGraph.isVisible true
+flag input.GameKeyboard.isKeyDown(DISPLAY_FPS) true
+renderframeui
+flag core.Core.debug true
+flag characters.IsoPlayer.isGhostMode true
+flag DebugOptions.animation.animRenderPicker true
+renderframeui
+noFrameUi
+renderframeui
+
+# debug: the overhead of a 3x2 cell, the square under the mouse
+reset
+int iso.IsoCell.getWidthInTiles 3
+int iso.IsoCell.getHeightInTiles 2
+int iso.IsoChunkMap.getWorldXMinTiles 100
+int iso.IsoChunkMap.getWorldYMinTiles 200
+int input.Mouse.getX 17
+int input.Mouse.getY 10
+square 101 200 0 solid,collideN,collideW 4
+square 100 200 1 solidtrans 0
+square 101 200 1 exterior 4
+square 102 200 1 - 0
+square 100 201 1 exterior,collideN 0
+square 102 201 1 collideW 5
+overhead 1 10 5 8
+int input.Mouse.getX 500
+overhead 0 10 5 8
+
+# debug: the zoomable overhead, zoomed out (buildings) and in (rooms of the floor), meta cells, culling
+int iso.IsoMetaGrid.minX 0
+int iso.IsoMetaGrid.minY 0
+int iso.IsoMetaGrid.maxX 1
+int iso.IsoMetaGrid.maxY 1
+int iso.IsoMetaGrid.getWidth 2
+int iso.IsoMetaGrid.getHeight 2
+noCell 0 1
+building 0 0 false 90 190 110 210
+room 1 90 190 5 6
+room 0 95 195 3 3
+building 0 0 true 120 220 130 232
+room 1 120 220 10 12
+building 1 1 false 400 400 420 430
+overhead2 1 0.8 10 20 100.5 200.25 640 480
+overhead2 1 1.5 10 20 100.5 200.25 640 480
+overhead2 1 0.05 0 0 5000 5000 640 480
+translate 123.25 100.5 1.5 10
+translate -7 3 0.3 -2.5
+
+# debug: the building under a square, streamed in and not
+reset
+overhead2 0 1.0 0 0 100 200 640 480
+streamed 100 200
+square 100 200 0 - 0
+streamed 100 200
+building 0 0 false 90 190 110 210
+square 100 200 0 - 0 true
+overlap 12 25
+overlap 13 25
+overlap 200 200
+streamed 100 200
+flag iso.BuildingDef.isFullyStreamedIn true
+streamed 100 200

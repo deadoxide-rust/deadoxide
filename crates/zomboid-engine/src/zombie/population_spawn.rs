@@ -252,6 +252,7 @@ pub fn spawn_room<R: JavaRandom, T>(
 /// successfully constructed actor before advancing to the next choice. The
 /// live host retains these actors even if a later constructor reports an
 /// unsupported operation; no additional RNG draws are made after that error.
+#[allow(clippy::too_many_arguments)] // the Java signature plus the state passed explicitly instead of singletons
 pub fn spawn_room_into<R: JavaRandom, T>(
     room: &RoomDef,
     count: i32,
@@ -343,7 +344,7 @@ pub struct NativeSpawnRecord {
 impl NativeSpawnRecord {
     pub const SIZE: usize = 33;
     pub fn read_batch(bytes: &[u8]) -> Result<Vec<Self>, String> {
-        if bytes.len() % Self::SIZE != 0 {
+        if !bytes.len().is_multiple_of(Self::SIZE) {
             return Err("truncated native add-zombie record".into());
         }
         let mut b = ByteBuffer::wrap(bytes);
@@ -384,6 +385,7 @@ pub enum NativeAdmission {
 }
 /// Java updateMain/addZombieStanding/addZombieMoving gates, before actual
 /// VirtualZombieManager construction, sitting/crawling/fake-dead handling.
+#[allow(clippy::too_many_arguments)] // the Java signature plus the state passed explicitly instead of singletons
 pub fn admit_native_record(
     record: &mut NativeSpawnRecord,
     new_chunk: bool,

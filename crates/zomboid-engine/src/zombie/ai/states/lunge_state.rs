@@ -33,10 +33,19 @@ impl IsoZombie {
         temp.normalize();
         self.character.set_forward_direction(temp.x, temp.y)?;
         if !self.is_target_location_known() && self.sp.last_target_seen_x != -1 {
-            if !self.path.live_enabled{return Err("LungeState.execute: pathing to the last seen position is not ported".into());}
-            if self.path_to_last_seen_live(rd)?{self.sp.lunge_timer=0.0;}
+            if !self.path.live_enabled {
+                return Err(
+                    "LungeState.execute: pathing to the last seen position is not ported".into(),
+                );
+            }
+            if self.path_to_last_seen_live(rd)? {
+                self.sp.lunge_timer = 0.0;
+            }
         }
         let _ = rd;
+        if self.sp.lunge_tick_count == 2 {
+            self.sp.notes.state = crate::zombie::audio::zombie_sounds::ZombieState::LockTarget;
+        }
         self.sp.lunge_tick_count += 1;
         Ok(())
     }

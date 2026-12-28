@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 use crate::java::JavaIntHashMap;
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTableImpl;
 use crate::se::krka::kahlua::vm::object::{Object, TableRef};
+use crate::zombie::iso::worldgen::world_gen_reader::WorldGenReader;
 use crate::zombie::sandbox_options::SandboxOptions;
 use crate::zombie::zomboid_file_system::ZomboidFileSystem;
-use crate::zombie::iso::worldgen::world_gen_reader::WorldGenReader;
 
 use super::biome_map_entry::BiomeMapEntry;
 use super::biome_raster::BiomeRaster;
@@ -24,7 +24,10 @@ pub enum BiomeMapType {
 
 impl BiomeMapType {
     pub fn id(self) -> i32 {
-        match self { Self::Biome => 0, Self::Zone => 1 }
+        match self {
+            Self::Biome => 0,
+            Self::Zone => 1,
+        }
     }
 }
 
@@ -40,7 +43,9 @@ struct BiomeMapSource {
 
 impl BiomeMapSource {
     fn new(world_map_names: &str, fs: &ZomboidFileSystem) -> Self {
-        let raster_files = fs.active_file_map.iter()
+        let raster_files = fs
+            .active_file_map
+            .iter()
             .filter(|(relative, _)| {
                 relative.starts_with("media/maps/")
                     && relative.contains("/maps/biomemap_")
@@ -49,7 +54,10 @@ impl BiomeMapSource {
             .map(|(relative, absolute)| (relative.to_lowercase(), PathBuf::from(absolute)))
             .collect();
         Self {
-            world_maps: crate::java::split_char(world_map_names, ';').into_iter().map(str::to_owned).collect(),
+            world_maps: crate::java::split_char(world_map_names, ';')
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
             game_root: fs.base().to_path_buf(),
             raster_files,
         }
@@ -60,8 +68,11 @@ impl BiomeMapSource {
     fn find_image(&self, cell_x: i32, cell_y: i32) -> Option<PathBuf> {
         for name in &self.world_maps {
             let relative = format!("media/maps/{name}/maps/biomemap_{cell_x}_{cell_y}.png");
-            let path = self.raster_files.get(&relative.to_lowercase())
-                .cloned().unwrap_or_else(|| self.game_root.join(&relative));
+            let path = self
+                .raster_files
+                .get(&relative.to_lowercase())
+                .cloned()
+                .unwrap_or_else(|| self.game_root.join(&relative));
             if path.exists() {
                 return Some(path);
             }
@@ -72,10 +83,13 @@ impl BiomeMapSource {
 
 /// BiomeMap: Java's 16-entry CacheMap and the WorldGenReader.loadBiomeMapConfig entries.
 /// `new_with_filesystem` additionally enables automatic PNG discovery and on-demand decoding.
+/// Loaded rasters by cell; `None` remembers a cell without one.
+type RasterCache = Mutex<HashMap<(i32, i32), Option<Arc<BiomeRaster>>>>;
+
 #[derive(Debug)]
 pub struct BiomeMap {
     pub zone_map: JavaIntHashMap<BiomeMapEntry>,
-    cache: Mutex<HashMap<(i32, i32), Option<Arc<BiomeRaster>>>>,
+    cache: RasterCache,
     source: Option<BiomeMapSource>,
     pub foraging_zones: Vec<Option<String>>,
 }
@@ -85,7 +99,12 @@ impl BiomeMap {
     /// The source can be configured when the selected map names and file index are available.
     pub fn new(zone_map: JavaIntHashMap<BiomeMapEntry>) -> Self {
         let foraging_zones = zone_map.values().map(|e| e.zone.clone()).collect();
-        Self { zone_map, cache: Mutex::new(HashMap::new()), source: None, foraging_zones }
+        Self {
+            zone_map,
+            cache: Mutex::new(HashMap::new()),
+            source: None,
+            foraging_zones,
+        }
     }
 
     /// BiomeMap.<init>/getRaster: configure the same world map search and mod file overrides
@@ -114,7 +133,8 @@ impl BiomeMap {
             return Err("biome_map_config is not a Lua table".to_owned());
         };
         let reader = WorldGenReader { sandbox };
-        let zones = reader.load_biome_map_config(&config)
+        let zones = reader
+            .load_biome_map_config(&config)
             .map_err(|e| format!("{e:?}"))?;
         Ok(Self::new_with_filesystem(zones, world_map_names, fs))
     }
@@ -123,7 +143,10 @@ impl BiomeMap {
     /// Call this again if ZomboidFileSystem loads additional mods after initialization.
     pub fn configure_world_maps(&mut self, world_map_names: &str, fs: &ZomboidFileSystem) {
         self.source = Some(BiomeMapSource::new(world_map_names, fs));
-        self.cache.get_mut().unwrap_or_else(|p| p.into_inner()).clear();
+        self.cache
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
     }
 
     /// BiomeMap.getRaster/CacheMap.put: manual injection remains available for fixtures and
@@ -147,7 +170,10 @@ impl BiomeMap {
                 // getSamples later throws "Invalid coordinates.". Cache that invalid
                 // raster rather than treating the corrupt file as a missing image.
                 // The first existing world map still wins; do not fall through.
-                eprintln!("BiomeMap: invalid image at ({cell_x}, {cell_y}), {}: {error}", path.display());
+                eprintln!(
+                    "BiomeMap: invalid image at ({cell_x}, {cell_y}), {}: {error}",
+                    path.display()
+                );
                 Some(Arc::new(BiomeRaster::invalid_image()))
             }
         }
@@ -177,13 +203,25 @@ impl BiomeMap {
     }
 
     /// BiomeMap.getCell: return all 256x256 samples from the selected image band.
-    pub fn get_cell(&self, cell_x: i32, cell_y: i32, kind: BiomeMapType) -> Result<Option<Vec<i32>>, String> {
-        self.get_raster(cell_x, cell_y).map(|r| r.get_samples(0, 0, 256, 256, kind.id())).transpose()
+    pub fn get_cell(
+        &self,
+        cell_x: i32,
+        cell_y: i32,
+        kind: BiomeMapType,
+    ) -> Result<Option<Vec<i32>>, String> {
+        self.get_raster(cell_x, cell_y)
+            .map(|r| r.get_samples(0, 0, 256, 256, kind.id()))
+            .transpose()
     }
 
     /// BiomeMap.getZones: Java integer division truncates toward zero, and chunks with negative
     /// local offsets are rejected. Each chunk samples an 8x8 rectangle within a 256x256 image.
-    pub fn get_zones(&self, chunk_x: i32, chunk_y: i32, kind: BiomeMapType) -> Result<Option<Vec<i32>>, String> {
+    pub fn get_zones(
+        &self,
+        chunk_x: i32,
+        chunk_y: i32,
+        kind: BiomeMapType,
+    ) -> Result<Option<Vec<i32>>, String> {
         let cell_x = chunk_x / 32;
         let cell_y = chunk_y / 32;
         let dx = chunk_x - cell_x * 32;
@@ -191,7 +229,9 @@ impl BiomeMap {
         if dx < 0 || dy < 0 {
             return Ok(None);
         }
-        self.get_raster(cell_x, cell_y).map(|r| r.get_samples(dx * 8, dy * 8, 8, 8, kind.id())).transpose()
+        self.get_raster(cell_x, cell_y)
+            .map(|r| r.get_samples(dx * 8, dy * 8, 8, 8, kind.id()))
+            .transpose()
     }
 
     /// BiomeMap.getEntry: resolve a pixel index to configured biome, ore and zone names.
@@ -216,7 +256,10 @@ impl BiomeMap {
 
     /// BiomeMap.Dispose: discard the decoded images and file search context.
     pub fn dispose(&mut self) {
-        self.cache.get_mut().unwrap_or_else(|p| p.into_inner()).clear();
+        self.cache
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
         self.source = None;
     }
 }
@@ -232,7 +275,9 @@ mod tests {
         fn new() -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let path = std::env::temp_dir().join(format!(
-                "deadoxide-biome-map-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)
+                "deadoxide-biome-map-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             std::fs::create_dir_all(&path).expect("create fixture root");
             Self(path)
@@ -246,18 +291,23 @@ mod tests {
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
             let mut writer = encoder.write_header().expect("write PNG header");
-            let mut image = vec![red, green, 0, 255].repeat(256 * 256);
+            let mut image = [red, green, 0, 255].repeat(256 * 256);
             // A pixel at x=8,y=0 is in the next chunk to the east.
-            image[(8 * 4)..(8 * 4 + 2)].copy_from_slice(&[red.wrapping_add(1), green.wrapping_add(1)]);
+            image[(8 * 4)..(8 * 4 + 2)]
+                .copy_from_slice(&[red.wrapping_add(1), green.wrapping_add(1)]);
             writer.write_image_data(&image).expect("write PNG pixels");
             path
         }
     }
     impl Drop for Fixture {
-        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 
-    fn empty_map() -> JavaIntHashMap<BiomeMapEntry> { JavaIntHashMap::default() }
+    fn empty_map() -> JavaIntHashMap<BiomeMapEntry> {
+        JavaIntHashMap::default()
+    }
 
     #[test]
     fn finds_first_existing_world_map_and_extracts_both_bands() {
@@ -266,13 +316,25 @@ mod tests {
         root.raster("Second", 0, 0, 50, 60);
         let fs = ZomboidFileSystem::init(&root.0).expect("index game files");
         let map = BiomeMap::new_with_filesystem(empty_map(), "Missing;First;Second", &fs);
-        let biome = map.get_zones(0, 0, BiomeMapType::Biome).expect("samples").expect("image");
-        let zone = map.get_zones(1, 0, BiomeMapType::Zone).expect("samples").expect("image");
+        let biome = map
+            .get_zones(0, 0, BiomeMapType::Biome)
+            .expect("samples")
+            .expect("image");
+        let zone = map
+            .get_zones(1, 0, BiomeMapType::Zone)
+            .expect("samples")
+            .expect("image");
         assert_eq!(biome, vec![3; 64]);
         assert_eq!(zone[0], 8);
         assert_eq!(zone[1], 7);
-        assert_eq!(map.get_zones(32, 0, BiomeMapType::Biome).expect("missing"), None);
-        assert_eq!(map.get_zones(-1, 0, BiomeMapType::Biome).expect("negative"), None);
+        assert_eq!(
+            map.get_zones(32, 0, BiomeMapType::Biome).expect("missing"),
+            None
+        );
+        assert_eq!(
+            map.get_zones(-1, 0, BiomeMapType::Biome).expect("negative"),
+            None
+        );
     }
 
     #[test]
@@ -280,13 +342,27 @@ mod tests {
         let root = Fixture::new();
         let mut fs = ZomboidFileSystem::init(&root.0).expect("index empty game");
         let mut map = BiomeMap::new_with_filesystem(empty_map(), "Map", &fs);
-        assert!(map.get_cell(0, 0, BiomeMapType::Biome).expect("missing").is_none());
+        assert!(map
+            .get_cell(0, 0, BiomeMapType::Biome)
+            .expect("missing")
+            .is_none());
         let path = root.raster("Map", 0, 0, 10, 20);
         // File map was indexed before the file existed; a fresh index resolves it.
-        assert!(map.get_cell(0, 0, BiomeMapType::Biome).expect("cached miss").is_none());
-        fs.active_file_map.insert("media/maps/map/maps/biomemap_0_0.png".into(), path.to_string_lossy().to_string());
+        assert!(map
+            .get_cell(0, 0, BiomeMapType::Biome)
+            .expect("cached miss")
+            .is_none());
+        std::sync::Arc::make_mut(&mut fs.active_file_map).insert(
+            "media/maps/map/maps/biomemap_0_0.png".into(),
+            path.to_string_lossy().to_string(),
+        );
         map.configure_world_maps("Map", &fs);
-        assert_eq!(map.get_zones(0, 0, BiomeMapType::Zone).expect("zones").expect("image"), vec![20; 64]);
+        assert_eq!(
+            map.get_zones(0, 0, BiomeMapType::Zone)
+                .expect("zones")
+                .expect("image"),
+            vec![20; 64]
+        );
     }
 
     #[test]
@@ -308,9 +384,17 @@ mod tests {
         root.raster("Map", 0, 0, 1, 2);
         let override_file = root.raster("ModMap", 0, 0, 42, 43);
         let mut fs = ZomboidFileSystem::init(&root.0).expect("index files");
-        fs.active_file_map.insert("media/maps/map/maps/biomemap_0_0.png".into(), override_file.to_string_lossy().to_string());
+        std::sync::Arc::make_mut(&mut fs.active_file_map).insert(
+            "media/maps/map/maps/biomemap_0_0.png".into(),
+            override_file.to_string_lossy().to_string(),
+        );
         let map = BiomeMap::new_with_filesystem(empty_map(), "Map", &fs);
-        assert_eq!(map.get_zones(0, 0, BiomeMapType::Biome).expect("biome").expect("image"), vec![42; 64]);
+        assert_eq!(
+            map.get_zones(0, 0, BiomeMapType::Biome)
+                .expect("biome")
+                .expect("image"),
+            vec![42; 64]
+        );
     }
 
     #[test]

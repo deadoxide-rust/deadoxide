@@ -8,7 +8,6 @@ use crate::org::joml::vector2f::Vector2f;
 use crate::org::joml::vector3f::Vector3f;
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::{KahluaTable, LuaValue};
 use crate::zombie::core::immutable_color::ImmutableColor;
-use crate::zombie::scripting::entity::components::crafting::craft_recipe::VANILLA_ID;
 use crate::zombie::scripting::script_parser::{self, Block, BlockElement};
 use crate::zombie::util::hash::pz_hash;
 use crate::zombie::util::string_utils;
@@ -405,6 +404,38 @@ pub struct Skin {
     pub texture_shadow: Option<String>,
 }
 
+impl Skin {
+    /// zombie.scripting.objects.VehicleScript.Skin.copyMissingFrom: each null name but `texture` from `other`.
+    pub fn copy_missing_from(&mut self, other: &Skin) {
+        for (mine, other) in [
+            (&mut self.texture_rust, &other.texture_rust),
+            (&mut self.texture_mask, &other.texture_mask),
+            (&mut self.texture_lights, &other.texture_lights),
+            (
+                &mut self.texture_damage1_overlay,
+                &other.texture_damage1_overlay,
+            ),
+            (
+                &mut self.texture_damage1_shell,
+                &other.texture_damage1_shell,
+            ),
+            (
+                &mut self.texture_damage2_overlay,
+                &other.texture_damage2_overlay,
+            ),
+            (
+                &mut self.texture_damage2_shell,
+                &other.texture_damage2_shell,
+            ),
+            (&mut self.texture_shadow, &other.texture_shadow),
+        ] {
+            if mine.is_none() {
+                mine.clone_from(other);
+            }
+        }
+    }
+}
+
 /// zombie.scripting.objects.VehicleScript.Sounds
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sounds {
@@ -656,13 +687,13 @@ impl VehicleScript {
 
     /// zombie.scripting.objects.VehicleScript.InitLoadPP with BaseScriptObject.InitLoadPP, and the bucket's
     /// `addLoadedScriptBody` that follows it: run for every body found, so `fileName` is the file of the last body.
-    /// Only the game's own files are read, so the mod id is always `pz-vanilla`.
-    pub fn init_load_pp(&mut self, name: &str, file_name: &str, body: &str) {
+    /// `mod_id`: the mod the body's file is from (`pz-vanilla`: the game's own).
+    pub fn init_load_pp(&mut self, name: &str, file_name: &str, body: &str, mod_id: &str) {
         self.script_object_name = Some(name.to_string());
         self.file_name = Some(file_name.to_string());
         self.name = Some(name.to_string());
         self.loaded_script_bodies
-            .push((VANILLA_ID.to_string(), body.to_string()));
+            .push((mod_id.to_string(), body.to_string()));
     }
 
     /// BaseScriptObject.getScriptObjectFullType

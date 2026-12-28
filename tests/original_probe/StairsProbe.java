@@ -43,7 +43,7 @@ public class StairsProbe {
             for (IsoGridSquare sq : all) sq.RecalcProperties();
             for (IsoGridSquare sq : all) sq.RecalcAllWithNeighbours(true);
             StringBuilder sb = new StringBuilder();
-            sb.append("F ").append(zombie.core.PerformanceSettings.fboRenderChunk).append('\n');
+            sb.append("F ").append(true) /* 42.23: PerformanceSettings.fboRenderChunk is gone, always on */.append('\n');
             // Every square with stairs or a sloped surface: getApparentZ at a 5x5 grid of points (float bits), and the
             // collide-matrix bits towards the level above and below (how one leaves a staircase).
             float[] pts = {0.0F, 0.25F, 0.5F, 0.75F, 1.0F};

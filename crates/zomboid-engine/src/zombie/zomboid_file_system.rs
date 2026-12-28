@@ -3,20 +3,51 @@
 //! `mods`, the `42`/`42.x`/`common` version folders), `modIdToDir`/`modDirToMod`, `loadMods` (the load order with the
 //! required mods first) and `loadMod` (a mod's files in the file map, shadowing the game's). One value per game
 //! folder instead of the `instance` singleton; it owns the `ChooseGameInfo.Mod` objects (`modDirToMod`), which the
-//! rest refers to by handle. Paths are '/'-separated; the process working directory is the game folder, as when the
+//! rest refers to by handle. The game folder's paths are '/'-separated, the mod side's use the platform's separator
+//! as java.io.File writes it (see `absolute_native`); the process working directory is the game folder, as when the
 //! game runs. Directory listings are in the file system's own order, like `File.list`/`File.listFiles`.
 //! Not ported: Steam (the `workshop`/`steam` mod folders need Steam mode, off here as in the standalone oracle), the
-//! file watchers, `loadModPackFiles`/`loadModTileDefs`, the client's translation-only mods, `ActiveModsFile.write`.
+//! file watchers, the client's translation-only mods. What `loadMods` leaves is published to the readers that only know
+//! the game folder in `modding::loaded_mods`.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 
 use super::core::translator::Translator;
 use super::file_guid_table::FileGuidTable;
 use super::game_states::choose_game_info::{ChooseGameInfo, Mod};
+use super::map_groups::MapGroups;
 use super::modding::active_mods::{ActiveModsError, ActiveModsState};
+use super::modding::loaded_mods::{self, ModFolderFiles};
 use crate::java;
 
+/// `value`, or the equal one another instance still holds: the port has a ZomboidFileSystem per Lua state and world, all
+/// over the same ~47000 files.
+fn shared<T: PartialEq>(held: &Mutex<Vec<Weak<T>>>, value: T) -> Arc<T> {
+    let mut held = held.lock().unwrap_or_else(|p| p.into_inner());
+    held.retain(|w| w.strong_count() > 0);
+    if let Some(same) = held.iter().filter_map(Weak::upgrade).find(|s| **s == value) {
+        return same;
+    }
+    let value = Arc::new(value);
+    held.push(Arc::downgrade(&value));
+    value
+}
+
+/// What `init` read, by game folder, while an instance holds it (`init_again`).
+type ReadFolder = (
+    String,
+    Weak<HashMap<String, String>>,
+    Weak<HashSet<String>>,
+    Option<Weak<FileGuidTable>>,
+);
+static READ_FOLDERS: Mutex<Vec<ReadFolder>> = Mutex::new(Vec::new());
+static FILE_MAPS: Mutex<Vec<Weak<HashMap<String, String>>>> = Mutex::new(Vec::new());
+static GUID_TABLES: Mutex<Vec<Weak<FileGuidTable>>> = Mutex::new(Vec::new());
+static ABSOLUTE_PATHS: Mutex<Vec<Weak<HashSet<String>>>> = Mutex::new(Vec::new());
+
 /// zombie.ZomboidFileSystem as far as the ported loaders use it.
+#[derive(Clone)]
 pub struct ZomboidFileSystem {
     /// `base.canonicalFile.getPath()`: the canonical game folder, '/'-separated.
     base: String,
@@ -25,11 +56,11 @@ pub struct ZomboidFileSystem {
     /// `activeFileMap`: lower-case path relative to the game folder ("media/fonts/en/fonts.txt") → absolute path with
     /// the file's own letter case (every file under `media`, and the directories under `media/maps/` with a trailing
     /// separator; then the loaded mods' files, relative to their common or version folder).
-    pub active_file_map: HashMap<String, String>,
+    pub active_file_map: Arc<HashMap<String, String>>,
     /// `allAbsolutePaths`: every value put into `activeFileMap`.
-    all_absolute_paths: HashSet<String>,
+    all_absolute_paths: Arc<HashSet<String>>,
     /// `fileGuidTable` (`getFileGuidTable` loads it on first use; here at `init`). `None` where it failed to load.
-    file_guid_table: Option<FileGuidTable>,
+    file_guid_table: Option<Arc<FileGuidTable>>,
     /// `cacheDir` (`setCacheDir`, the `-cachedir=` option). `None` until set: the original then picks
     /// `~/Zomboid`, which the port never does.
     cache_dir: Option<String>,
@@ -45,6 +76,27 @@ pub struct ZomboidFileSystem {
     mod_folders: Option<Vec<String>>,
     /// `modFoldersOrder` (`-modfolders`, default "workshop,steam,mods").
     mod_folders_order: Option<Vec<String>>,
+    /// What each `loadMod` listed, for the readers that ask the mods one by one (they would list the folders again).
+    mod_folder_files: Arc<Vec<ModFolderFiles>>,
+}
+
+/// The parts of a `ZomboidFileSystem` whose mods are loaded that another instance shares (`init_again`): all but the
+/// `ChooseGameInfo.Mod` objects, whose textures stay on their thread and which are read again where asked for.
+pub struct SharedFiles {
+    base: String,
+    base_lower_uri: String,
+    active_file_map: Arc<HashMap<String, String>>,
+    all_absolute_paths: Arc<HashSet<String>>,
+    file_guid_table: Option<Arc<FileGuidTable>>,
+    mod_id_to_dir: HashMap<String, String>,
+    mods: Vec<String>,
+    mod_folder_files: Arc<Vec<ModFolderFiles>>,
+}
+
+impl SharedFiles {
+    pub fn file_guid_table(&self) -> Option<&FileGuidTable> {
+        self.file_guid_table.as_deref()
+    }
 }
 
 /// zombie.core.Core.optionModsEnabled (its default; the options file is not read here).
@@ -61,9 +113,10 @@ pub struct PzFolder {
 impl PzFolder {
     /// zombie.ZomboidFileSystem.PZFolder.setWithCatch: `file.getAbsoluteFile()`, then its `getCanonicalFile()`
     /// (`None`, with the original's logged IOException, when that fails).
+    /// The paths are this platform's (`\` on Windows).
     pub fn set_with_catch(&mut self, fs: &ZomboidFileSystem, file: &str) {
-        let absolute = fs.absolute(&java::file_normalize(file));
-        self.canonical_file = canonical_path(&absolute);
+        let absolute = fs.absolute_native(file);
+        self.canonical_file = canonical_path_native(&absolute);
         self.absolute_file = Some(absolute);
     }
 }
@@ -128,6 +181,17 @@ pub fn canonical_path(abs: &str) -> Option<String> {
     Some(collapse(abs))
 }
 
+/// java.io.File.getCanonicalPath with this platform's separator: [`canonical_path`] (which reads '/'), its result
+/// written with `\` on Windows. Windows' own canonicalize (`WinNTFileSystem.canonicalize`) is taken to agree with
+/// it on paths without links (measured by the `mods` oracle case only).
+pub fn canonical_path_native(abs: &str) -> Option<String> {
+    if cfg!(windows) {
+        canonical_path(&abs.replace('\\', "/")).map(|c| c.replace('/', "\\"))
+    } else {
+        canonical_path(abs)
+    }
+}
+
 /// True for a Windows drive-prefixed path (`C:` / `C:/...`).
 fn is_windows_drive(s: &str) -> bool {
     let b = s.as_bytes();
@@ -160,6 +224,7 @@ fn collapse(path: &str) -> String {
     }
 }
 
+/// A path as a '/'-separated string; on Windows without the `\\?\` prefix `canonicalize` adds.
 fn slashes(p: &Path) -> String {
     let s = p.to_string_lossy().replace('\\', "/");
     if let Some(rest) = s.strip_prefix("//?/UNC/") {
@@ -185,16 +250,74 @@ impl ZomboidFileSystem {
     /// system's order; that order only matters for two names differing in case only (one overwrites the other). The
     /// file guid table (`loadFileGuidTable`, the game's own `media/fileGuidTable.xml`) is loaded here too.
     pub fn init(game_root: &Path) -> Result<ZomboidFileSystem, String> {
+        Self::init_folder(game_root, false)
+    }
+
+    /// `init` for one more instance over a game folder this process already works from. The original has one
+    /// `ZomboidFileSystem.instance`, read once; here every Lua state and model loader has its own, so the listing of the
+    /// ~49000 files is taken from an instance that is still alive, if there is one. With mods loaded
+    /// (`loaded_mods::publish`) it is theirs: their files, ids and guids.
+    pub fn init_again(game_root: &Path) -> Result<ZomboidFileSystem, String> {
+        if let Some(s) = loaded_mods::of(game_root).shared_files() {
+            return Ok(ZomboidFileSystem {
+                base: s.base.clone(),
+                base_lower_uri: s.base_lower_uri.clone(),
+                active_file_map: s.active_file_map.clone(),
+                all_absolute_paths: s.all_absolute_paths.clone(),
+                file_guid_table: s.file_guid_table.clone(),
+                cache_dir: None,
+                mod_id_to_dir: s.mod_id_to_dir.clone(),
+                mod_dir_to_mod: HashMap::new(),
+                mod_infos: Vec::new(),
+                mods: s.mods.clone(),
+                mod_folders: None,
+                mod_folders_order: None,
+                mod_folder_files: s.mod_folder_files.clone(),
+            });
+        }
+        Self::init_folder(game_root, true)
+    }
+
+    fn init_folder(game_root: &Path, again: bool) -> Result<ZomboidFileSystem, String> {
         let canonical = game_root
             .canonicalize()
             .map_err(|e| format!("{}: {e}", game_root.display()))?;
         let base = slashes(&canonical);
+        let read = || READ_FOLDERS.lock().unwrap_or_else(|p| p.into_inner());
+        let live = again.then(|| {
+            read().iter().filter(|r| r.0 == base).find_map(|r| {
+                let guid = match &r.3 {
+                    Some(g) => Some(g.upgrade()?),
+                    None => None,
+                };
+                Some((r.1.upgrade()?, r.2.upgrade()?, guid))
+            })
+        });
+        if let Some((active_file_map, all_absolute_paths, file_guid_table)) = live.flatten() {
+            return Ok(ZomboidFileSystem {
+                base_lower_uri: uri_path(&base.to_lowercase()),
+                base,
+                active_file_map,
+                all_absolute_paths,
+                file_guid_table,
+                cache_dir: None,
+                mod_id_to_dir: HashMap::new(),
+                mod_dir_to_mod: HashMap::new(),
+                mod_infos: Vec::new(),
+                mods: Vec::new(),
+                mod_folders: None,
+                mod_folders_order: None,
+                mod_folder_files: Default::default(),
+            });
+        }
         let mut fs = ZomboidFileSystem {
             base_lower_uri: uri_path(&base.to_lowercase()),
             base,
-            active_file_map: HashMap::new(),
-            all_absolute_paths: HashSet::new(),
-            file_guid_table: FileGuidTable::load_game(&canonical).ok(),
+            active_file_map: Default::default(),
+            all_absolute_paths: Default::default(),
+            file_guid_table: FileGuidTable::load_game(&canonical)
+                .ok()
+                .map(|t| shared(&GUID_TABLES, t)),
             cache_dir: None,
             mod_id_to_dir: HashMap::new(),
             mod_dir_to_mod: HashMap::new(),
@@ -202,26 +325,45 @@ impl ZomboidFileSystem {
             mods: Vec::new(),
             mod_folders: None,
             mod_folders_order: None,
+            mod_folder_files: Default::default(),
         };
         let mut load_list = Vec::new();
-        search_folders(&canonical.join("media"), &mut load_list);
-        for entry in load_list {
-            let rel = fs.get_relative_file(&entry);
-            let file = crate::java::file_normalize(&entry);
-            let mut abs = fs.absolute(&file);
-            if Path::new(&abs).is_dir() {
-                abs.push('/');
+        let media = canonical.join("media");
+        let media_is_dir = media.is_dir();
+        search_folders(&media, media_is_dir, &mut load_list);
+        let mut active_file_map = HashMap::new();
+        let mut all_absolute_paths = HashSet::new();
+        // each entry's isDirectory as the walk read it (the original asks the disk again in getRelativeFile and
+        // here: the same answer, ~3 stats per file fewer over ~49000 files)
+        for (entry, is_dir) in load_list {
+            let rel = fs.get_relative_file_known(&fs.base_lower_uri, &entry, is_dir);
+            // new File(entry).getAbsoluteFile().getAbsolutePath(), + File.separator for a folder
+            let mut abs = fs.absolute_native(&entry);
+            if is_dir {
+                abs.push(java::FILE_SEPARATOR_CHAR);
             }
-            fs.active_file_map.insert(rel.to_lowercase(), abs.clone());
-            fs.all_absolute_paths.insert(abs);
+            active_file_map.insert(rel.to_lowercase(), abs.clone());
+            all_absolute_paths.insert(abs);
         }
+        fs.active_file_map = shared(&FILE_MAPS, active_file_map);
+        fs.all_absolute_paths = shared(&ABSOLUTE_PATHS, all_absolute_paths);
+        let mut read = read();
+        read.retain(|r| r.0 != fs.base && r.1.strong_count() > 0);
+        read.push((
+            fs.base.clone(),
+            Arc::downgrade(&fs.active_file_map),
+            Arc::downgrade(&fs.all_absolute_paths),
+            fs.file_guid_table.as_ref().map(Arc::downgrade),
+        ));
+        drop(read);
         Ok(fs)
     }
 
     /// zombie.ZomboidFileSystem.setCacheDir: `new File(dir).getAbsoluteFile()`, created when missing
     /// (`ensureFolderExists`, whose failure the original ignores).
+    /// The path is this platform's (`\` on Windows: `dir.replace("/", File.separator)` first).
     pub fn set_cache_dir(&mut self, dir: &str) {
-        let abs = self.absolute(&java::file_normalize(dir));
+        let abs = self.absolute_native(&dir.replace('/', java::FILE_SEPARATOR));
         let _ = std::fs::create_dir_all(&abs);
         self.cache_dir = Some(abs);
     }
@@ -231,27 +373,86 @@ impl ZomboidFileSystem {
         self.cache_dir.as_deref()
     }
 
-    /// zombie.ZomboidFileSystem.getCacheDirSub: `<cacheDir>/<sub_path>`.
+    /// zombie.ZomboidFileSystem.getCacheDirSub: `<cacheDir><File.separator><sub_path>`.
     pub fn get_cache_dir_sub(&self, sub_path: &str) -> Option<String> {
-        Some(format!("{}/{sub_path}", self.cache_dir.as_deref()?))
+        Some(format!(
+            "{}{}{sub_path}",
+            self.cache_dir.as_deref()?,
+            java::FILE_SEPARATOR
+        ))
     }
 
     /// zombie.ZomboidFileSystem.Reset: the file map, `allAbsolutePaths`, the mod tables and folders forgotten, and
     /// `ActiveMods.Reset()`. The `Mod` objects go too, so `ChooseGameInfo.Reset()` belongs with it (the game calls
     /// both). `init` must run again before the file map is used.
     pub fn reset(&mut self, active_mods: &mut ActiveModsState) {
-        self.active_file_map.clear();
-        self.all_absolute_paths.clear();
+        self.active_file_map = Default::default();
+        self.all_absolute_paths = Default::default();
         self.mod_id_to_dir.clear();
         self.mod_dir_to_mod.clear();
         self.mod_infos.clear();
         self.mods.clear();
+        self.mod_folder_files = Default::default();
         active_mods.reset();
         self.file_guid_table = None;
         self.reset_mod_folders();
     }
 
     /// `base.canonicalFile` as a path.
+    /// `activeFileMap` itself: instances over the same files share it, so its address tells them apart.
+    pub(crate) fn active_files(&self) -> &Arc<HashMap<String, String>> {
+        &self.active_file_map
+    }
+
+    /// What each `loadMod` listed.
+    pub(crate) fn mod_folder_files(&self) -> &Arc<Vec<ModFolderFiles>> {
+        &self.mod_folder_files
+    }
+
+    /// This instance's files and mods for another one (`init_again`).
+    pub(crate) fn shared_files(&self) -> SharedFiles {
+        SharedFiles {
+            base: self.base.clone(),
+            base_lower_uri: self.base_lower_uri.clone(),
+            active_file_map: self.active_file_map.clone(),
+            all_absolute_paths: self.all_absolute_paths.clone(),
+            file_guid_table: self.file_guid_table.clone(),
+            mod_id_to_dir: self.mod_id_to_dir.clone(),
+            mods: self.mods.clone(),
+            mod_folder_files: self.mod_folder_files.clone(),
+        }
+    }
+
+    /// zombie.ZomboidFileSystem.loadFileGuidTable with the loaded mods: the game's table, then each available mod's
+    /// common and version `media/fileGuidTable.xml` under the mod's id, without the paths that leave the folder. A
+    /// mod's file that is missing or does not parse adds nothing (the original logs the second).
+    pub fn load_mods_guid_table(&mut self, cgi: &mut ChooseGameInfo, tr: &mut Translator) {
+        let mut tables = Vec::new();
+        for id in self.mods.clone() {
+            let Some(m) = cgi.get_available_mod_details(self, tr, &id) else {
+                continue;
+            };
+            let info = self.mod_info(m);
+            for dir in [&info.common_dir, &info.version_dir] {
+                let path = Path::new(dir).join("media/fileGuidTable.xml");
+                if let Some(mut t) = FileGuidTable::load_mod(&path, &id) {
+                    t.drop_entries_with_unsafe_paths();
+                    tables.push(t);
+                }
+            }
+        }
+        let Some(game) = self.file_guid_table.as_ref().filter(|_| !tables.is_empty()) else {
+            return;
+        };
+        let mut all = FileGuidTable::clone(game);
+        for t in tables {
+            all.merge_from(t);
+        }
+        if all.loaded().is_ok() {
+            self.file_guid_table = Some(Arc::new(all));
+        }
+    }
+
     pub fn base(&self) -> &Path {
         Path::new(&self.base)
     }
@@ -264,6 +465,29 @@ impl ZomboidFileSystem {
             self.base.clone()
         } else {
             format!("{}/{normalized}", self.base)
+        }
+    }
+
+    /// java.io.File.getAbsolutePath of `new File(path)` on this platform, the working directory being the game folder
+    /// (`user.dir`): on Windows `WinNTFileSystem` (both separators read, `\` written), elsewhere [`Self::absolute`].
+    pub fn absolute_native(&self, path: &str) -> String {
+        if cfg!(windows) {
+            java::file_absolute_win(
+                &java::file_normalize_win(path),
+                &self.base.replace('/', "\\"),
+            )
+        } else {
+            self.absolute(&java::file_normalize(path))
+        }
+    }
+
+    /// `new File(path).getAbsolutePath()` as the '/'-separated text a URI path is made of (`File.toURI` turns the
+    /// platform separator into '/').
+    fn absolute_uri_text(&self, path: &str) -> String {
+        if cfg!(windows) {
+            self.absolute_native(path).replace('\\', "/")
+        } else {
+            self.absolute(&java::file_normalize(path))
         }
     }
 
@@ -302,8 +526,22 @@ impl ZomboidFileSystem {
     /// the root the way `URI.relativize` does (both paths normalized; the root gets a '/' unless the two are equal,
     /// which gives ""), with a '/' kept from `string`; `string` itself when it is not inside the root.
     pub fn get_relative_file_to(&self, root_uri_path: &str, string: &str) -> String {
-        let absolute_path = self.absolute(&java::file_normalize(string));
-        let cp = normalize_uri_path(&uri_path(&absolute_path.to_lowercase()));
+        let absolute_path = self.absolute_uri_text(string);
+        let is_dir = Path::new(&absolute_path.to_lowercase()).is_dir();
+        self.get_relative_file_known(root_uri_path, string, is_dir)
+    }
+
+    /// `get_relative_file_to` with `new File(string).isDirectory()` already known.
+    fn get_relative_file_known(&self, root_uri_path: &str, string: &str, is_dir: bool) -> String {
+        let absolute_path = self.absolute_uri_text(string);
+        let mut cp = absolute_path.to_lowercase();
+        // toURI asks isDirectory of the LOWER-CASED path: the same answer as the entry's own on Windows, but on a
+        // case-sensitive disk a mixed-case folder's lower-cased name is usually missing (no '/')
+        let is_dir = is_dir && (cfg!(windows) || cp == absolute_path || Path::new(&cp).is_dir());
+        if is_dir && !cp.ends_with('/') {
+            cp.push('/');
+        }
+        let cp = normalize_uri_path(&cp);
         let mut bp = normalize_uri_path(root_uri_path);
         if bp != cp {
             if !bp.ends_with('/') {
@@ -367,7 +605,7 @@ impl ZomboidFileSystem {
 
     /// Where `new FileInputStream(name)` / `new FileReader(name)` open `name`: relative to the game folder.
     pub fn open_path(&self, name: &str) -> PathBuf {
-        PathBuf::from(self.absolute(&crate::java::file_normalize(name)))
+        PathBuf::from(self.absolute_native(name))
     }
 
     /// zombie.ZomboidFileSystem.resolveRelativePath: `relative_path` against the folder of `src_file_path`
@@ -462,6 +700,12 @@ impl ZomboidFileSystem {
         self.absolute(normalized)
     }
 
+    /// java.nio.file.Path.toAbsolutePath().toString() (and java.io.File.getAbsolutePath) on this platform: see
+    /// [`Self::absolute_native`].
+    pub fn to_absolute_path_native(&self, path: &str) -> String {
+        self.absolute_native(path)
+    }
+
     /// zombie.ZomboidFileSystem.resetModFolders: the mod folders are listed again on next use.
     pub fn reset_mod_folders(&mut self) {
         self.mod_folders = None;
@@ -489,16 +733,16 @@ impl ZomboidFileSystem {
         version_dir_name
     }
 
-    /// zombie.ZomboidFileSystem.getGameVersionIntFromName: `name.split("\\.")`; one piece `p0 * 1000`, two or more
-    /// `p0 * 1000 + min(p1, 999)` (int arithmetic), each through `PZMath.tryParseInt(s, 0)`; none 0.
+    /// zombie.ZomboidFileSystem.getGameVersionIntFromName: `name.split("\\.")`; one piece `p0 * 1000000`, two or more
+    /// `p0 * 1000000 + clamp(p1, 0, 999) * 1000` (int arithmetic), each through `PZMath.tryParseInt(s, 0)`; none 0.
     pub fn get_game_version_int_from_name(&self, name: &str) -> i32 {
         use crate::zombie::core::math::pz_math::try_parse_int;
         let parts = java::split_char(name, '.');
         match parts.len() {
-            1 => try_parse_int(Some(parts[0]), 0).wrapping_mul(1000),
+            1 => try_parse_int(Some(parts[0]), 0).wrapping_mul(1_000_000),
             n if n >= 2 => try_parse_int(Some(parts[0]), 0)
-                .wrapping_mul(1000)
-                .wrapping_add(try_parse_int(Some(parts[1]), 0).min(999)),
+                .wrapping_mul(1_000_000)
+                .wrapping_add(try_parse_int(Some(parts[1]), 0).clamp(0, 999) * 1000),
             _ => 0,
         }
     }
@@ -523,12 +767,13 @@ impl ZomboidFileSystem {
                 // DebugType.Mod.println("refusing to list " + name)
                 continue;
             }
-            let path_str = format!("{}/{name}", java::file_normalize(folder));
+            // dir.resolve(name): the platform's separator
+            let path_str = path_resolve_native(&java::file_normalize_native(folder), &name);
             let version_dir_name = self.get_mod_version_dir_name(&path_str);
             if path.join("common").join("mod.info").exists()
                 || path.join(&version_dir_name).join("mod.info").exists()
             {
-                out.push(self.absolute(&path_str));
+                out.push(self.absolute_native(&path_str));
             }
         }
     }
@@ -549,16 +794,39 @@ impl ZomboidFileSystem {
     /// `mods`, created when missing.
     pub fn get_all_mod_folders(&mut self) -> Vec<String> {
         if self.mod_folders.is_none() {
-            let mut result = Vec::new();
             if self.mod_folders_order.is_none() {
                 self.set_mod_folders_order("workshop,steam,mods");
             }
+            self.mod_folders = Some(self.list_mod_folders());
+        }
+        self.mod_folders.clone().unwrap_or_default()
+    }
+
+    /// getAllModFolders' listing as it would be made now, without keeping it (an unset `modFoldersOrder` taken as
+    /// the default): what a caller that cannot update the file system reads before the first listing.
+    pub fn peek_all_mod_folders(&self) -> Vec<String> {
+        match &self.mod_folders {
+            Some(m) => m.clone(),
+            None => self.list_mod_folders(),
+        }
+    }
+
+    /// The listing of getAllModFolders (the mods folder made when missing).
+    fn list_mod_folders(&self) -> Vec<String> {
+        {
+            let mut result = Vec::new();
+            let order = self.mod_folders_order.clone().unwrap_or_else(|| {
+                java::split_char("workshop,steam,mods", ',')
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect()
+            });
             let mut mods_folders: Vec<String> = Vec::new();
-            for s in self.mod_folders_order.clone().unwrap_or_default() {
+            for s in order {
                 // "workshop": getStagedItemModsFolders, "steam": getInstalledItemModsFolders (Steam mode only)
                 if s == "mods" {
                     if let Some(sub) = self.get_cache_dir_sub("mods") {
-                        let file = self.absolute(&java::file_normalize(&sub));
+                        let file = self.absolute_native(&sub);
                         if !Path::new(&file).exists() {
                             let _ = std::fs::create_dir_all(&file);
                         }
@@ -569,9 +837,8 @@ impl ZomboidFileSystem {
             for folder in &mods_folders {
                 self.get_all_mod_folders_aux(folder, &mut result);
             }
-            self.mod_folders = Some(result);
+            result
         }
-        self.mod_folders.clone().unwrap_or_default()
     }
 
     /// `modFolders` as last listed (`None` before).
@@ -649,19 +916,25 @@ impl ZomboidFileSystem {
         ];
         for sub in subdirs {
             // new File(dir.toLowerCase(Locale.ENGLISH)).toURI()
-            let mod_pathbase_uri =
-                uri_path(&self.absolute(&java::file_normalize(&sub.to_lowercase())));
+            let mod_pathbase_uri = uri_path(&self.absolute_uri_text(&sub.to_lowercase()));
             let mut load_list = Vec::new();
-            search_folders(Path::new(&sub), &mut load_list);
-            for entry in load_list {
+            let sub_path = Path::new(&sub);
+            search_folders(sub_path, sub_path.is_dir(), &mut load_list);
+            let mut listed = Vec::with_capacity(load_list.len());
+            for (entry, is_dir) in load_list {
                 let rel = self
-                    .get_relative_file_to(&mod_pathbase_uri, &entry)
+                    .get_relative_file_known(&mod_pathbase_uri, &entry, is_dir)
                     .to_lowercase();
                 // DebugType.Mod.println("mod \"<id>\" overrides <rel>") for a known path other than mod.info/poster.png
-                let abs_path = self.absolute(&java::file_normalize(&entry));
-                self.active_file_map.insert(rel, abs_path.clone());
-                self.all_absolute_paths.insert(abs_path);
+                let abs_path = self.absolute_native(&entry);
+                listed.push((rel.clone(), abs_path.clone()));
+                Arc::make_mut(&mut self.active_file_map).insert(rel, abs_path.clone());
+                Arc::make_mut(&mut self.all_absolute_paths).insert(abs_path);
             }
+            Arc::make_mut(&mut self.mod_folder_files).push(ModFolderFiles {
+                mod_id: mod_id.to_string(),
+                files: listed,
+            });
         }
     }
 
@@ -699,6 +972,48 @@ impl ZomboidFileSystem {
         None
     }
 
+    /// The files zombie.ZomboidFileSystem.loadModTileDefPropertyStrings and loadModTileDefs load, in order (the same
+    /// loop twice): each loaded mod's `tiledef`s with their file number. A number another file has, and a file the
+    /// file map does not know, are errors for the log. (IsoWorld's loaders catch their own exceptions, so a file that
+    /// fails still uses its number.)
+    pub fn mod_tile_defs(
+        &mut self,
+        cgi: &mut ChooseGameInfo,
+        tr: &mut Translator,
+        log: &mut Vec<String>,
+    ) -> Vec<(String, i32)> {
+        let mut used_file_numbers = HashSet::new();
+        let mut files = Vec::new();
+        for mod_id in self.mods.clone() {
+            let Some(info) = cgi.get_available_mod_details(self, tr, &mod_id) else {
+                continue;
+            };
+            for tile_def in self.mod_info(info).get_tile_defs() {
+                if used_file_numbers.contains(&tile_def.file_number) {
+                    log.push(format!(
+                        "tiledef fileNumber {} used by more than one mod",
+                        tile_def.file_number
+                    ));
+                    continue;
+                }
+                let rel = self
+                    .get_relative_file(&format!("media/{}.tiles", tile_def.name))
+                    .to_lowercase();
+                match self.active_file_map.get(&rel) {
+                    None => log.push(format!(
+                        "tiledef file \"{}\" needed by {mod_id} not found",
+                        tile_def.name
+                    )),
+                    Some(name) => {
+                        files.push((name.clone(), tile_def.file_number));
+                        used_file_numbers.insert(tile_def.file_number);
+                    }
+                }
+            }
+        }
+        files
+    }
+
     /// zombie.ZomboidFileSystem.loadModsAux: `loadModAndRequired` for each id until one fails (its id returned).
     pub fn load_mods_aux(
         &mut self,
@@ -731,8 +1046,8 @@ impl ZomboidFileSystem {
 
     /// zombie.ZomboidFileSystem.loadMods(String) outside a client: with mods enabled, the ActiveMods list of that id
     /// becomes the loaded list and is loaded; for "default" (any letter case) the list is first read from the cache
-    /// dir's `mods/default.txt` and its unavailable mods dropped (`checkMissingMods`; `checkMissingMaps` is not
-    /// ported: a list with maps is an `Err`). `Err` is also the exception of an invalid id; the original logs and
+    /// dir's `mods/default.txt` and its unavailable mods dropped (`checkMissingMods`; `checkMissingMaps`
+    /// for the maps no mod has). `Err` is also the exception of an invalid id; the original logs and
     /// skips the default list's other failures.
     pub fn load_mods_by_id(
         &mut self,
@@ -753,20 +1068,111 @@ impl ZomboidFileSystem {
         }
         let list = self.read_default_mods_txt(active_mods)?;
         active_mods.check_missing_mods(list, cgi, self, tr);
-        if !active_mods.get(list).get_map_order().is_empty() {
-            return Err(ActiveModsError::not_ported(
-                "ActiveMods.checkMissingMaps (MapGroups)",
-            ));
-        }
+        let mut checked = active_mods.get(list).clone();
+        self.check_missing_maps(cgi, tr, &mut checked);
+        *active_mods.get_mut(list) = checked;
         active_mods.set_loaded_mods(list);
         let mods = active_mods.get(list).get_mods().to_vec();
         self.load_mods(cgi, tr, &mods);
         Ok(())
     }
 
-    /// zombie.ZomboidFileSystem.readDefaultModsTxt: the "default" list, cleared and read from
-    /// `<cacheDir>/mods/default.txt` (`ActiveModsFile.read`). A `mods/loaded.txt` (an older game's list, merged in and
-    /// saved back) is not ported: `Err`.
+    /// The folders of `list`'s mods that `ChooseGameInfo.getAvailableModDetails` finds, in order, for `MapGroups`.
+    pub fn mod_dirs(
+        &mut self,
+        cgi: &mut ChooseGameInfo,
+        tr: &mut Translator,
+        list: &[String],
+    ) -> Vec<super::map_groups::ModDirs> {
+        let mut out = Vec::new();
+        for id in list {
+            if let Some(m) = cgi.get_available_mod_details(self, tr, id) {
+                let info = self.mod_info(m);
+                out.push(super::map_groups::ModDirs {
+                    common_dir: info.common_dir.clone(),
+                    version_dir: info.version_dir.clone(),
+                });
+            }
+        }
+        out
+    }
+
+    /// zombie.modding.ActiveMods.checkMissingMaps: nothing for an empty map order; the folders no mod has left out when
+    /// the maps conflict, the order forgotten when they do not. A header that cannot be read is the original's
+    /// exception: the order stays.
+    pub fn check_missing_maps(
+        &mut self,
+        cgi: &mut ChooseGameInfo,
+        tr: &mut Translator,
+        list: &mut super::modding::active_mods::ActiveMods,
+    ) {
+        if list.get_map_order().is_empty() {
+            return;
+        }
+        let dirs = self.mod_dirs(cgi, tr, list.get_mods());
+        let mut groups = MapGroups::new();
+        groups.create_groups(self, &dirs, list.get_map_order(), false, false);
+        match groups.check_map_conflicts(tr) {
+            Ok(true) => {
+                let all = groups.get_all_maps_in_order();
+                list.get_map_order_mut().retain(|m| all.contains(m));
+            }
+            Ok(false) => list.get_map_order_mut().clear(),
+            Err(_) => {}
+        }
+    }
+
+    /// zombie.ZomboidFileSystem.resetDefaultModsForNewRelease: the first start of a release (`mods/reset-mods-<version>.txt`
+    /// not there yet) writes that file and empties the "default" list and its file.
+    pub fn reset_default_mods_for_new_release(
+        &mut self,
+        active_mods: &mut ActiveModsState,
+        version: &str,
+    ) -> Result<(), ActiveModsError> {
+        let Some(dir) = self.get_cache_dir_sub("mods") else {
+            return Ok(());
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let sep = java::FILE_SEPARATOR;
+        let path = format!("{dir}{sep}reset-mods-{version}.txt");
+        if Path::new(&path).exists() {
+            return Ok(());
+        }
+        const CONTENTS: &str =
+            "If this file does not exist, default.txt will be reset to empty (no mods active).";
+        if std::fs::write(&path, CONTENTS).is_err() {
+            return Ok(());
+        }
+        let list = active_mods.get_by_id("default")?;
+        active_mods.get_mut(list).clear();
+        super::modding::active_mods_file::write(
+            &format!("{dir}{sep}default.txt"),
+            active_mods.get(list),
+        );
+        Ok(())
+    }
+
+    /// zombie.ZomboidFileSystem.readLoadedDotTxt: an older game's `mods/loaded.txt`, one id per line, deleted once read;
+    /// `None` without the file.
+    fn read_loaded_dot_txt(dir: &str) -> Option<Vec<String>> {
+        let path = format!("{dir}{}loaded.txt", java::FILE_SEPARATOR);
+        if !Path::new(&path).exists() {
+            return None;
+        }
+        let read = std::fs::read(&path).ok().map(|bytes| {
+            java::buffered_reader_lines(&String::from_utf8_lossy(&bytes))
+                .iter()
+                .map(|l| java::trim(l).to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        });
+        let _ = std::fs::remove_file(&path);
+        read
+    }
+
+    /// zombie.ZomboidFileSystem.readDefaultModsTxt: an older game's `mods/loaded.txt` added to the "default" list and
+    /// that list saved (`saveModsFile`), then the list cleared and read from `<cacheDir>/mods/default.txt`
+    /// (`ActiveModsFile.read`).
     fn read_default_mods_txt(
         &mut self,
         active_mods: &mut ActiveModsState,
@@ -777,17 +1183,40 @@ impl ZomboidFileSystem {
                 "the default cache dir (~/Zomboid)",
             ));
         };
-        if Path::new(&format!("{dir}/loaded.txt")).exists() {
-            return Err(ActiveModsError::not_ported(
-                "readLoadedDotTxt/saveModsFile (ActiveModsFile.write)",
-            ));
+        if let Some(ids) = Self::read_loaded_dot_txt(&dir) {
+            active_mods.get_mut(list).get_mods_mut().extend(ids);
+            super::modding::active_mods_file::write(
+                &format!("{dir}{}default.txt", java::FILE_SEPARATOR),
+                active_mods.get(list),
+            );
         }
         active_mods.get_mut(list).clear();
         crate::zombie::modding::active_mods_file::read(
-            &format!("{dir}/default.txt"),
+            &format!("{dir}{}default.txt", java::FILE_SEPARATOR),
             active_mods.get_mut(list),
         );
         Ok(list)
+    }
+}
+
+/// java.nio.file.Path.resolve(String) of a path normalized for this platform: `other` itself when absolute or
+/// `base` is empty, `base` when `other` is empty, else the two joined by the platform's separator (none added
+/// after a root that ends with one).
+pub fn path_resolve_native(base: &str, other: &str) -> String {
+    let sep = java::FILE_SEPARATOR_CHAR;
+    let other_absolute = if cfg!(windows) {
+        other.starts_with('\\') || other.starts_with('/') || other.as_bytes().get(1) == Some(&b':')
+    } else {
+        other.starts_with('/')
+    };
+    if other_absolute || base.is_empty() {
+        other.to_string()
+    } else if other.is_empty() {
+        base.to_string()
+    } else if base.ends_with(sep) {
+        format!("{base}{other}")
+    } else {
+        format!("{base}{sep}{other}")
     }
 }
 
@@ -812,19 +1241,26 @@ fn uri_path(abs: &str) -> String {
 
 /// zombie.ZomboidFileSystem.searchFolders: every file under `fo`, and the folders whose path contains `media/maps/`,
 /// as `getAbsolutePath()` with "./" removed, in `File.list` order.
-fn search_folders(fo: &Path, load_list: &mut Vec<String>) {
+/// Each entry with its `isDirectory()`, `is_dir` being `fo`'s: read from the folder listing (a link is followed, as
+/// File.isDirectory does), not asked of the disk again.
+fn search_folders(fo: &Path, is_dir: bool, load_list: &mut Vec<(String, bool)>) {
     let path = slashes(fo).replace("./", "");
-    if fo.is_dir() {
+    if is_dir {
         if path.contains("media/maps/") {
-            load_list.push(path);
+            load_list.push((path, true));
         }
         if let Ok(rd) = std::fs::read_dir(fo) {
             for e in rd.flatten() {
-                search_folders(&fo.join(e.file_name()), load_list);
+                let child = fo.join(e.file_name());
+                let child_is_dir = match e.file_type() {
+                    Ok(t) if !t.is_symlink() => t.is_dir(),
+                    _ => child.is_dir(),
+                };
+                search_folders(&child, child_is_dir, load_list);
             }
         }
     } else {
-        load_list.push(path);
+        load_list.push((path, false));
     }
 }
 
@@ -857,6 +1293,67 @@ fn normalize_uri_path(path: &str) -> String {
         r.push('/');
     }
     r
+}
+
+/// zombie.ZomboidFileSystem.processStringToValidFileName: trimmed, trailing dots cut, every character but `.`, `_`,
+/// `-`, ASCII letters and digits turned into `_` (per UTF-16 unit, as `charAt`), the second dot of `..` into `_`, cut
+/// to 255 units, trailing dots cut again; null (`None`) whenever a step leaves nothing.
+pub fn process_string_to_valid_file_name(file_name_raw: Option<&str>) -> Option<String> {
+    let raw = file_name_raw.filter(|s| !s.is_empty())?;
+    let trimmed = java::trim(raw);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let units: Vec<u16> = trimmed.encode_utf16().collect();
+    let units = trim_trailing_dots(&units);
+    if units.is_empty() {
+        return None;
+    }
+    // ensureOnlyValidCharacters
+    let valid: Vec<u16> = units
+        .iter()
+        .map(|&c| {
+            if is_valid_file_name_character(c) {
+                c
+            } else {
+                u16::from(b'_')
+            }
+        })
+        .collect();
+    // ensureOnlySingleDots
+    let dot = u16::from(b'.');
+    let mut single = Vec::with_capacity(valid.len());
+    for (i, &c) in valid.iter().enumerate() {
+        if i > 0 && valid[i - 1] == dot && c == dot {
+            single.push(u16::from(b'_'));
+        } else {
+            single.push(c);
+        }
+    }
+    // ensureMaxLength
+    single.truncate(255);
+    let out = trim_trailing_dots(&single);
+    if out.is_empty() {
+        return None;
+    }
+    Some(String::from_utf16_lossy(out))
+}
+
+/// zombie.ZomboidFileSystem.trimTrailingDots
+fn trim_trailing_dots(s: &[u16]) -> &[u16] {
+    let mut len = s.len();
+    while len > 0 && s[len - 1] == u16::from(b'.') {
+        len -= 1;
+    }
+    &s[..len]
+}
+
+/// zombie.ZomboidFileSystem.isValidFileNameCharacter
+fn is_valid_file_name_character(c: u16) -> bool {
+    matches!(c, 0x2E | 0x5F | 0x2D)
+        || (u16::from(b'A')..=u16::from(b'Z')).contains(&c)
+        || (u16::from(b'a')..=u16::from(b'z')).contains(&c)
+        || (u16::from(b'0')..=u16::from(b'9')).contains(&c)
 }
 
 #[cfg(test)]

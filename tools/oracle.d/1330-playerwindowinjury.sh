@@ -1,0 +1,1 @@
+sel playerwindowinjury && server_case playerwindowinjury PlayerWindowInjuryProbe

@@ -8,7 +8,7 @@ import zombie.network.ServerOptions;
 public class ClockPauseProbe {
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-time-probe"); ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init(); LuaManager.init();
+        LuaManager.init();
         GameTime t = new GameTime(); GameTime.setInstance(t);
         try(var in=new DataInputStream(new BufferedInputStream(new FileInputStream(args[0])))){t.load(in);}
         var stamp=GameTime.class.getDeclaredMethod("setMinutesStamp"); stamp.setAccessible(true); stamp.invoke(t);

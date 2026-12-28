@@ -91,6 +91,15 @@ impl SurvivorFactory {
         Ok(())
     }
 
+    /// zombie.characters.SurvivorFactory.getRandomSurname
+    pub fn get_random_surname<R: JavaRandom>(
+        &self,
+        rand: &mut RandAbstract<R>,
+    ) -> Result<String, String> {
+        let i = rand.next(i32::try_from(self.surnames.len()).unwrap_or(i32::MAX));
+        pick(&self.surnames, i, "Surnames")
+    }
+
     /// zombie.characters.SurvivorFactory.getRandomForename
     pub fn get_random_forename<R: JavaRandom>(
         &self,

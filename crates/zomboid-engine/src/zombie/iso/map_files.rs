@@ -7,7 +7,7 @@ use crate::java;
 use crate::zombie::core::utils::boolean_grid::BooleanGrid;
 
 /// zombie.iso.MapFiles: the cell files of one `media/maps/<name>` folder. Lower `priority` wins where folders overlap.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct MapFiles {
     pub map_directory_name: String,
     pub map_directory_absolute_path: PathBuf,

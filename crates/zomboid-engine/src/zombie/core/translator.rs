@@ -14,9 +14,11 @@ use super::languages::Languages;
 use crate::java_formatter::{self, FormatArg, FormatError};
 use crate::org::json::json_object::{JsonObject, JsonValue};
 use crate::org::json::JsonException;
+use crate::zombie::game_states::choose_game_info::{ChooseGameInfo, Map};
+use crate::zombie::zomboid_file_system::ZomboidFileSystem;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// zombie.core.Translator.BY_NAME: the file name of each table, in the original's (LinkedHashMap) order, which is the
 /// order `loadFiles` fills them in.
@@ -147,8 +149,8 @@ pub struct Translator {
     /// DebugOptions.instance.translationPrefix (read only when `core_debug`)
     pub translation_prefix: bool,
     /// Translator.language
-    pub language: Option<Rc<Language>>,
-    available_language: Option<Vec<Rc<Language>>>,
+    pub language: Option<Arc<Language>>,
+    available_language: Option<Vec<Arc<Language>>>,
     /// the tables of BY_NAME, same order
     maps: Vec<HashMap<String, String>>,
     /// Translator.recordedMedia_EN (never cleared)
@@ -169,6 +171,11 @@ impl Default for Translator {
 }
 
 impl Translator {
+    /// System.getProperty("user.language") as the port takes it (PLACEHOLDER "en", not the OS locale).
+    pub fn default_user_language() -> String {
+        "en".into()
+    }
+
     /// The class's initial static state over the game folder `base`: no table loaded, `Languages.instance` with
     /// only English, no language chosen.
     pub fn new(base: &Path) -> Self {
@@ -176,7 +183,7 @@ impl Translator {
             base: base.to_path_buf(),
             languages: Languages::default(),
             option_language_name: String::new(),
-            user_language: "en".into(),
+            user_language: Translator::default_user_language(),
             core_debug: false,
             translation_prefix: false,
             language: None,
@@ -235,9 +242,20 @@ impl Translator {
         // DebugType.Translation.println("translator: language is " + getLanguage())
         self.get_language();
         let root = self.base.to_string_lossy().into_owned();
+        // tryFillMapFromMods: per language the mods' folders in load order, the ones with nothing in that language left
+        // out here (it is asked once per table)
+        let mods = crate::zombie::modding::loaded_mods::of(&self.base);
+        let stack = self.for_language_stack();
+        let of_mods: Vec<Vec<&str>> = stack
+            .iter()
+            .map(|l| mods.translate_roots(&l.name))
+            .collect();
         for (i, name) in BY_NAME.iter().enumerate() {
-            for l in self.for_language_stack() {
-                try_fill_map_from_file(&root, name, &mut self.maps[i], &l)?;
+            for (l, of_mods) in stack.iter().zip(&of_mods) {
+                try_fill_map_from_file(&root, name, &mut self.maps[i], l)?;
+                for dir in of_mods {
+                    try_fill_map_from_file(dir, name, &mut self.maps[i], l)?;
+                }
             }
         }
         let default = self.get_default_language();
@@ -247,23 +265,27 @@ impl Translator {
             &mut self.recorded_media_en,
             &default,
         )?;
+        for dir in mods.translate_roots(&default.name) {
+            let map = &mut self.recorded_media_en;
+            try_fill_map_from_file(dir, "Recorded_Media", map, &default)?;
+        }
         Ok(())
     }
 
     /// zombie.core.Translator.forLanguageStack: the language, its base, the base's base ... (until none or one seen
     /// before), then the default language if missing; returned last first (the order the consumer sees them).
-    pub fn for_language_stack(&mut self) -> Vec<Rc<Language>> {
-        let mut bases: Vec<Rc<Language>> = Vec::new();
+    pub fn for_language_stack(&mut self) -> Vec<Arc<Language>> {
+        let mut bases: Vec<Arc<Language>> = Vec::new();
         let mut language = Some(self.get_language());
         while let Some(l) = language {
-            if bases.iter().any(|b| Rc::ptr_eq(b, &l)) {
+            if bases.iter().any(|b| Arc::ptr_eq(b, &l)) {
                 break;
             }
             bases.push(l.clone());
             language = self.languages.get_by_name(l.base.as_deref());
         }
         let default = self.get_default_language();
-        if !bases.iter().any(|b| Rc::ptr_eq(b, &default)) {
+        if !bases.iter().any(|b| Arc::ptr_eq(b, &default)) {
             bases.push(default);
         }
         bases.reverse();
@@ -356,7 +378,7 @@ impl Translator {
     }
 
     /// zombie.core.Translator.setLanguage(Language): null means the default language.
-    pub fn set_language(&mut self, language: Option<Rc<Language>>) {
+    pub fn set_language(&mut self, language: Option<Arc<Language>>) {
         self.language = Some(language.unwrap_or_else(|| self.get_default_language()));
     }
 
@@ -372,7 +394,7 @@ impl Translator {
 
     /// zombie.core.Translator.getLanguage: once chosen it stays; else Core's language option (when not blank), else
     /// the JVM's `user.language` upper-cased, else the default language; each by `Languages.getByName`.
-    pub fn get_language(&mut self) -> Rc<Language> {
+    pub fn get_language(&mut self) -> Arc<Language> {
         if self.language.is_none() && !is_null_or_whitespace(Some(&self.option_language_name)) {
             self.language = self.languages.get_by_name(Some(&self.option_language_name));
         }
@@ -389,7 +411,7 @@ impl Translator {
     }
 
     /// zombie.core.Translator.getAvailableLanguage: `Languages.instance.getLanguages()` (the list as it is now).
-    pub fn get_available_language(&mut self) -> Vec<Rc<Language>> {
+    pub fn get_available_language(&mut self) -> Vec<Arc<Language>> {
         if self.available_language.is_none() {
             self.available_language = Some(self.languages.languages.clone());
         }
@@ -434,7 +456,7 @@ impl Translator {
         english: &str,
     ) -> Result<(), String> {
         let (l, d) = (self.get_language(), self.get_default_language());
-        if Rc::ptr_eq(&l, &d) {
+        if Arc::ptr_eq(&l, &d) {
             if !full_type.contains('.') {
                 return Err(FULL_TYPE_ERROR.into());
             }
@@ -502,7 +524,7 @@ impl Translator {
     }
 
     /// zombie.core.Translator.getDefaultLanguage.
-    pub fn get_default_language(&self) -> Rc<Language> {
+    pub fn get_default_language(&self) -> Arc<Language> {
         self.languages.get_default_language()
     }
 
@@ -581,9 +603,65 @@ impl Translator {
             .unwrap_or_else(|| s.to_string())
     }
 
-    /// Translator.tempMap (filled by readModTranslation; readMapTranslation is not ported).
+    /// Translator.tempMap (filled by readModTranslation and readMapTranslation).
     pub fn temp_map(&self) -> &HashMap<String, String> {
         &self.temp_map
+    }
+
+    /// zombie.core.Translator.readMapTranslation (with tryFillMapFromMods): `tempMap` cleared, then for each language
+    /// of `forLanguageStack` the game's `<dir>.json`, then each available active mod's (common folder, version
+    /// folder); the map's title and description become the table's "title"/"description" when present. `tempMap` is
+    /// shared with `readModTranslation`, which a mod read for the first time here runs.
+    pub fn read_map_translation(
+        &mut self,
+        cgi: &mut ChooseGameInfo,
+        fs: &mut ZomboidFileSystem,
+        map: &mut Map,
+        dir: &str,
+    ) -> Result<(), TranslatorError> {
+        self.temp_map.clear();
+        for lang in self.for_language_stack() {
+            let base = fs.base().to_string_lossy().into_owned();
+            try_fill_map_from_file(&base, dir, &mut self.temp_map, &lang)?;
+            for id in fs.get_mod_ids().to_vec() {
+                if let Some(m) = cgi.get_available_mod_details(fs, self, &id) {
+                    let common_dir = fs.mod_info(m).common_dir.clone();
+                    let version_dir = fs.mod_info(m).version_dir.clone();
+                    try_fill_map_from_file(&common_dir, dir, &mut self.temp_map, &lang)?;
+                    try_fill_map_from_file(&version_dir, dir, &mut self.temp_map, &lang)?;
+                }
+            }
+        }
+        if let Some(t) = self.temp_map.get("title") {
+            map.title = t.clone();
+        }
+        if let Some(d) = self.temp_map.get("description") {
+            map.desc = Some(d.clone());
+        }
+        Ok(())
+    }
+
+    /// zombie.core.Translator.readMapTranslation with no active mod ids (`fs.get_mod_ids()` empty, so its mods' loop
+    /// reads nothing): `tempMap` cleared, then per language of `forLanguageStack` the game folder's translation of the
+    /// map; its `title` and `description` replace the map's.
+    pub fn read_map_translation_no_mods(
+        &mut self,
+        fs: &ZomboidFileSystem,
+        map: &mut Map,
+        dir: &str,
+    ) -> Result<(), TranslatorError> {
+        self.temp_map.clear();
+        for lang in self.for_language_stack() {
+            let base = fs.base().to_string_lossy().into_owned();
+            try_fill_map_from_file(&base, dir, &mut self.temp_map, &lang)?;
+        }
+        if let Some(t) = self.temp_map.get("title") {
+            map.title = t.clone();
+        }
+        if let Some(d) = self.temp_map.get("description") {
+            map.desc = Some(d.clone());
+        }
+        Ok(())
     }
 
     /// zombie.core.Translator.readModTranslation: `tempMap` cleared, then for each language of `forLanguageStack`

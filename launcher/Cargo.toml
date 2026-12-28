@@ -1,6 +1,6 @@
 [package]
 name = "deadoxide-launcher"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "DeadOxide launcher: find Project Zomboid, start the Rust client or the original, install mods from the registry"
 
@@ -12,6 +12,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 gpui = { package = "gpui-fast", version = "0.1.13" }
 gpui_platform = { package = "gpui-fast-platform", version = "0.1.13", features = ["wayland", "x11"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
 
 [lib]
 name = "deadoxide_launcher"

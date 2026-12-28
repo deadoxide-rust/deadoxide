@@ -44,7 +44,7 @@ public final class PlayerAimProbe {
         for(int n=0;n<12;n++) {
             p.input.aim=n!=0;
             p.setZ(n>=9?1f:0f);
-            Core.tileScale=2;
+            
             IsoCamera.cameras[0].offX=-216960.75f;
             IsoCamera.cameras[0].offY=638304.25f;
             IsoCamera.cameras[0].rightClickX=n==10?12.5f:0f;
@@ -56,7 +56,7 @@ public final class PlayerAimProbe {
             out.println("PROJECT "+n+" "+b(p.input.aim)+" "+f(p.getAimOriginPosX())+" "+f(p.getAimOriginPosY())+" "+f(p.getAimOriginPosZ())+" "+
                 f(IsoCamera.getOffX(0))+" "+f(IsoCamera.getOffY(0))+" "+Core.tileScale+" "+v(p.getAimVector(new Vector2())));
         }
-        Core.tileScale=2;p.setZ(0);p.setX(8280f);p.setY(11670f);
+        p.setZ(0);p.setX(8280f);p.setY(11670f);
         IsoCamera.cameras[0].offX=-216960.75f;IsoCamera.cameras[0].offY=638304.25f;
         IsoCamera.cameras[0].rightClickX=0;IsoCamera.cameras[0].rightClickY=0;
     }

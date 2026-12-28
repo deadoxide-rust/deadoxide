@@ -15,6 +15,7 @@
 pub mod fast_atof;
 pub mod fbx;
 pub mod gltf2;
+pub mod msvc_map;
 pub mod post_process;
 pub mod scene;
 pub mod std_sort;

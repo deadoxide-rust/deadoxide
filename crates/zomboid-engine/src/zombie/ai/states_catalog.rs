@@ -217,322 +217,1213 @@ pub struct AiStateSpec {
 }
 
 pub const AI_CLASSES: &[AiStateSpec] = &[
-    AiStateSpec { class: AiClass::AIBrainPlayerControlVars, fq_name: "zombie.ai.AIBrainPlayerControlVars", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::IStateCharacter, fq_name: "zombie.ai.IStateCharacter", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::IStateFlagsSource, fq_name: "zombie.ai.IStateFlagsSource", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: true, is_moving: true },
-    AiStateSpec { class: AiClass::KnownBlockedEdges, fq_name: "zombie.ai.KnownBlockedEdges", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::MapKnowledge, fq_name: "zombie.ai.MapKnowledge", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AIBrainPlayerControlVars,
+        fq_name: "zombie.ai.AIBrainPlayerControlVars",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::IStateCharacter,
+        fq_name: "zombie.ai.IStateCharacter",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::IStateFlagsSource,
+        fq_name: "zombie.ai.IStateFlagsSource",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: true,
+        is_moving: true,
+    },
+    AiStateSpec {
+        class: AiClass::KnownBlockedEdges,
+        fq_name: "zombie.ai.KnownBlockedEdges",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::MapKnowledge,
+        fq_name: "zombie.ai.MapKnowledge",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.State.enter
     // zombie.ai.State.execute
     // zombie.ai.State.exit
-    AiStateSpec { class: AiClass::State, fq_name: "zombie.ai.State", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::StateMachine, fq_name: "zombie.ai.StateMachine", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::WalkingOnTheSpot, fq_name: "zombie.ai.WalkingOnTheSpot", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::ZombieGroupManager, fq_name: "zombie.ai.ZombieGroupManager", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::AStarPathFinder, fq_name: "zombie.ai.astar.AStarPathFinder", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::AStarPathFinderResult, fq_name: "zombie.ai.astar.AStarPathFinderResult", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::IPathfinder, fq_name: "zombie.ai.astar.IPathfinder", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::Mover, fq_name: "zombie.ai.astar.Mover", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::Path, fq_name: "zombie.ai.astar.Path", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::SleepingEvent, fq_name: "zombie.ai.sadisticAIDirector.SleepingEvent", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::SleepingEventData, fq_name: "zombie.ai.sadisticAIDirector.SleepingEventData", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::State,
+        fq_name: "zombie.ai.State",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::StateMachine,
+        fq_name: "zombie.ai.StateMachine",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::WalkingOnTheSpot,
+        fq_name: "zombie.ai.WalkingOnTheSpot",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::ZombieGroupManager,
+        fq_name: "zombie.ai.ZombieGroupManager",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::AStarPathFinder,
+        fq_name: "zombie.ai.astar.AStarPathFinder",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::AStarPathFinderResult,
+        fq_name: "zombie.ai.astar.AStarPathFinderResult",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::IPathfinder,
+        fq_name: "zombie.ai.astar.IPathfinder",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::Mover,
+        fq_name: "zombie.ai.astar.Mover",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::Path,
+        fq_name: "zombie.ai.astar.Path",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::SleepingEvent,
+        fq_name: "zombie.ai.sadisticAIDirector.SleepingEvent",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::SleepingEventData,
+        fq_name: "zombie.ai.sadisticAIDirector.SleepingEventData",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.AttackNetworkState.enter
     // zombie.ai.states.AttackNetworkState.execute
     // zombie.ai.states.AttackNetworkState.exit
-    AiStateSpec { class: AiClass::AttackNetworkState, fq_name: "zombie.ai.states.AttackNetworkState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: true, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AttackNetworkState,
+        fq_name: "zombie.ai.states.AttackNetworkState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: true,
+        is_moving: false,
+    },
     // zombie.ai.states.AttackState.enter
     // zombie.ai.states.AttackState.execute
     // zombie.ai.states.AttackState.exit
-    AiStateSpec { class: AiClass::AttackState, fq_name: "zombie.ai.states.AttackState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: true, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AttackState,
+        fq_name: "zombie.ai.states.AttackState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: true,
+        is_moving: false,
+    },
     // zombie.ai.states.BumpedState.enter
     // zombie.ai.states.BumpedState.execute
     // zombie.ai.states.BumpedState.exit
-    AiStateSpec { class: AiClass::BumpedState, fq_name: "zombie.ai.states.BumpedState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::BumpedState,
+        fq_name: "zombie.ai.states.BumpedState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.BurntToDeath.enter
     // zombie.ai.states.BurntToDeath.execute
     // zombie.ai.states.BurntToDeath.exit
-    AiStateSpec { class: AiClass::BurntToDeath, fq_name: "zombie.ai.states.BurntToDeath", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::BurntToDeath,
+        fq_name: "zombie.ai.states.BurntToDeath",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ClimbDownSheetRopeState.enter
     // zombie.ai.states.ClimbDownSheetRopeState.execute
     // zombie.ai.states.ClimbDownSheetRopeState.exit
-    AiStateSpec { class: AiClass::ClimbDownSheetRopeState, fq_name: "zombie.ai.states.ClimbDownSheetRopeState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ClimbDownSheetRopeState,
+        fq_name: "zombie.ai.states.ClimbDownSheetRopeState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ClimbOverFenceState.enter
     // zombie.ai.states.ClimbOverFenceState.execute
     // zombie.ai.states.ClimbOverFenceState.exit
-    AiStateSpec { class: AiClass::ClimbOverFenceState, fq_name: "zombie.ai.states.ClimbOverFenceState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ClimbOverFenceState,
+        fq_name: "zombie.ai.states.ClimbOverFenceState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ClimbOverWallState.enter
     // zombie.ai.states.ClimbOverWallState.execute
     // zombie.ai.states.ClimbOverWallState.exit
-    AiStateSpec { class: AiClass::ClimbOverWallState, fq_name: "zombie.ai.states.ClimbOverWallState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ClimbOverWallState,
+        fq_name: "zombie.ai.states.ClimbOverWallState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ClimbSheetRopeState.enter
     // zombie.ai.states.ClimbSheetRopeState.execute
     // zombie.ai.states.ClimbSheetRopeState.exit
-    AiStateSpec { class: AiClass::ClimbSheetRopeState, fq_name: "zombie.ai.states.ClimbSheetRopeState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::ClimbThroughWindowPositioningParams, fq_name: "zombie.ai.states.ClimbThroughWindowPositioningParams", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ClimbSheetRopeState,
+        fq_name: "zombie.ai.states.ClimbSheetRopeState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::ClimbThroughWindowPositioningParams,
+        fq_name: "zombie.ai.states.ClimbThroughWindowPositioningParams",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ClimbThroughWindowState.enter
     // zombie.ai.states.ClimbThroughWindowState.execute
     // zombie.ai.states.ClimbThroughWindowState.exit
-    AiStateSpec { class: AiClass::ClimbThroughWindowState, fq_name: "zombie.ai.states.ClimbThroughWindowState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ClimbThroughWindowState,
+        fq_name: "zombie.ai.states.ClimbThroughWindowState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.CloseWindowState.enter
     // zombie.ai.states.CloseWindowState.execute
     // zombie.ai.states.CloseWindowState.exit
-    AiStateSpec { class: AiClass::CloseWindowState, fq_name: "zombie.ai.states.CloseWindowState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::CloseWindowState,
+        fq_name: "zombie.ai.states.CloseWindowState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.CollideWithWallState.enter
     // zombie.ai.states.CollideWithWallState.execute
     // zombie.ai.states.CollideWithWallState.exit
-    AiStateSpec { class: AiClass::CollideWithWallState, fq_name: "zombie.ai.states.CollideWithWallState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::CollideWithWallState,
+        fq_name: "zombie.ai.states.CollideWithWallState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.CrawlingZombieTurnState.enter
     // zombie.ai.states.CrawlingZombieTurnState.exit
-    AiStateSpec { class: AiClass::CrawlingZombieTurnState, fq_name: "zombie.ai.states.CrawlingZombieTurnState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::CrawlingZombieTurnState,
+        fq_name: "zombie.ai.states.CrawlingZombieTurnState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.FakeDeadAttackState.enter
     // zombie.ai.states.FakeDeadAttackState.exit
-    AiStateSpec { class: AiClass::FakeDeadAttackState, fq_name: "zombie.ai.states.FakeDeadAttackState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::FakeDeadAttackState,
+        fq_name: "zombie.ai.states.FakeDeadAttackState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.FakeDeadZombieState.enter
     // zombie.ai.states.FakeDeadZombieState.execute
     // zombie.ai.states.FakeDeadZombieState.exit
-    AiStateSpec { class: AiClass::FakeDeadZombieState, fq_name: "zombie.ai.states.FakeDeadZombieState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::FakeDeadZombieState,
+        fq_name: "zombie.ai.states.FakeDeadZombieState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.FishingState.enter
     // zombie.ai.states.FishingState.execute
     // zombie.ai.states.FishingState.exit
-    AiStateSpec { class: AiClass::FishingState, fq_name: "zombie.ai.states.FishingState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::FishingState,
+        fq_name: "zombie.ai.states.FishingState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.FitnessState.enter
     // zombie.ai.states.FitnessState.exit
-    AiStateSpec { class: AiClass::FitnessState, fq_name: "zombie.ai.states.FitnessState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::FitnessState,
+        fq_name: "zombie.ai.states.FitnessState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ForecastBeatenPlayerState.enter
     // zombie.ai.states.ForecastBeatenPlayerState.execute
     // zombie.ai.states.ForecastBeatenPlayerState.exit
-    AiStateSpec { class: AiClass::ForecastBeatenPlayerState, fq_name: "zombie.ai.states.ForecastBeatenPlayerState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::GenericDefaultState, fq_name: "zombie.ai.states.GenericDefaultState", is_fsm_state: true, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ForecastBeatenPlayerState,
+        fq_name: "zombie.ai.states.ForecastBeatenPlayerState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::GenericDefaultState,
+        fq_name: "zombie.ai.states.GenericDefaultState",
+        is_fsm_state: true,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.GrappledThrownIntoContainerState.enter
     // zombie.ai.states.GrappledThrownIntoContainerState.execute
     // zombie.ai.states.GrappledThrownIntoContainerState.exit
-    AiStateSpec { class: AiClass::GrappledThrownIntoContainerState, fq_name: "zombie.ai.states.GrappledThrownIntoContainerState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::GrappledThrownIntoContainerState,
+        fq_name: "zombie.ai.states.GrappledThrownIntoContainerState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.GrappledThrownOutWindowState.enter
     // zombie.ai.states.GrappledThrownOutWindowState.execute
     // zombie.ai.states.GrappledThrownOutWindowState.exit
-    AiStateSpec { class: AiClass::GrappledThrownOutWindowState, fq_name: "zombie.ai.states.GrappledThrownOutWindowState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::GrappledThrownOutWindowState,
+        fq_name: "zombie.ai.states.GrappledThrownOutWindowState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.GrappledThrownOverFenceState.enter
     // zombie.ai.states.GrappledThrownOverFenceState.execute
     // zombie.ai.states.GrappledThrownOverFenceState.exit
-    AiStateSpec { class: AiClass::GrappledThrownOverFenceState, fq_name: "zombie.ai.states.GrappledThrownOverFenceState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::GrappledThrownOverFenceState,
+        fq_name: "zombie.ai.states.GrappledThrownOverFenceState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.IdleState.enter
     // zombie.ai.states.IdleState.exit
-    AiStateSpec { class: AiClass::IdleState, fq_name: "zombie.ai.states.IdleState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::IdleState,
+        fq_name: "zombie.ai.states.IdleState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.LungeNetworkState.enter
     // zombie.ai.states.LungeNetworkState.execute
     // zombie.ai.states.LungeNetworkState.exit
-    AiStateSpec { class: AiClass::LungeNetworkState, fq_name: "zombie.ai.states.LungeNetworkState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: true },
+    AiStateSpec {
+        class: AiClass::LungeNetworkState,
+        fq_name: "zombie.ai.states.LungeNetworkState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: true,
+    },
     // zombie.ai.states.LungeState.enter
     // zombie.ai.states.LungeState.execute
     // zombie.ai.states.LungeState.exit
-    AiStateSpec { class: AiClass::LungeState, fq_name: "zombie.ai.states.LungeState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: true },
+    AiStateSpec {
+        class: AiClass::LungeState,
+        fq_name: "zombie.ai.states.LungeState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: true,
+    },
     // zombie.ai.states.OpenWindowState.enter
     // zombie.ai.states.OpenWindowState.execute
     // zombie.ai.states.OpenWindowState.exit
-    AiStateSpec { class: AiClass::OpenWindowState, fq_name: "zombie.ai.states.OpenWindowState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::OpenWindowState,
+        fq_name: "zombie.ai.states.OpenWindowState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PathFindState.enter
     // zombie.ai.states.PathFindState.execute
     // zombie.ai.states.PathFindState.exit
-    AiStateSpec { class: AiClass::PathFindState, fq_name: "zombie.ai.states.PathFindState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PathFindState,
+        fq_name: "zombie.ai.states.PathFindState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerActionsState.enter
     // zombie.ai.states.PlayerActionsState.exit
-    AiStateSpec { class: AiClass::PlayerActionsState, fq_name: "zombie.ai.states.PlayerActionsState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerActionsState,
+        fq_name: "zombie.ai.states.PlayerActionsState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerAimState.enter
     // zombie.ai.states.PlayerAimState.exit
-    AiStateSpec { class: AiClass::PlayerAimState, fq_name: "zombie.ai.states.PlayerAimState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerAimState,
+        fq_name: "zombie.ai.states.PlayerAimState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerDraggingCorpse.enter
     // zombie.ai.states.PlayerDraggingCorpse.execute
     // zombie.ai.states.PlayerDraggingCorpse.exit
-    AiStateSpec { class: AiClass::PlayerDraggingCorpse, fq_name: "zombie.ai.states.PlayerDraggingCorpse", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerDraggingCorpse,
+        fq_name: "zombie.ai.states.PlayerDraggingCorpse",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerEmoteState.enter
     // zombie.ai.states.PlayerEmoteState.execute
     // zombie.ai.states.PlayerEmoteState.exit
-    AiStateSpec { class: AiClass::PlayerEmoteState, fq_name: "zombie.ai.states.PlayerEmoteState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerEmoteState,
+        fq_name: "zombie.ai.states.PlayerEmoteState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerExtState.enter
     // zombie.ai.states.PlayerExtState.exit
-    AiStateSpec { class: AiClass::PlayerExtState, fq_name: "zombie.ai.states.PlayerExtState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerExtState,
+        fq_name: "zombie.ai.states.PlayerExtState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerFallDownState.enter
     // zombie.ai.states.PlayerFallDownState.exit
-    AiStateSpec { class: AiClass::PlayerFallDownState, fq_name: "zombie.ai.states.PlayerFallDownState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerFallDownState,
+        fq_name: "zombie.ai.states.PlayerFallDownState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerFallingState.enter
     // zombie.ai.states.PlayerFallingState.execute
     // zombie.ai.states.PlayerFallingState.exit
-    AiStateSpec { class: AiClass::PlayerFallingState, fq_name: "zombie.ai.states.PlayerFallingState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerFallingState,
+        fq_name: "zombie.ai.states.PlayerFallingState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerGetUpState.enter
     // zombie.ai.states.PlayerGetUpState.execute
     // zombie.ai.states.PlayerGetUpState.exit
-    AiStateSpec { class: AiClass::PlayerGetUpState, fq_name: "zombie.ai.states.PlayerGetUpState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerGetUpState,
+        fq_name: "zombie.ai.states.PlayerGetUpState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerHitReactionPVPState.enter
     // zombie.ai.states.PlayerHitReactionPVPState.exit
-    AiStateSpec { class: AiClass::PlayerHitReactionPVPState, fq_name: "zombie.ai.states.PlayerHitReactionPVPState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerHitReactionPVPState,
+        fq_name: "zombie.ai.states.PlayerHitReactionPVPState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerHitReactionState.enter
     // zombie.ai.states.PlayerHitReactionState.exit
-    AiStateSpec { class: AiClass::PlayerHitReactionState, fq_name: "zombie.ai.states.PlayerHitReactionState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerHitReactionState,
+        fq_name: "zombie.ai.states.PlayerHitReactionState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerKnockedDown.enter
     // zombie.ai.states.PlayerKnockedDown.execute
     // zombie.ai.states.PlayerKnockedDown.exit
-    AiStateSpec { class: AiClass::PlayerKnockedDown, fq_name: "zombie.ai.states.PlayerKnockedDown", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerKnockedDown,
+        fq_name: "zombie.ai.states.PlayerKnockedDown",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerOnBedState.enter
     // zombie.ai.states.PlayerOnBedState.execute
     // zombie.ai.states.PlayerOnBedState.exit
-    AiStateSpec { class: AiClass::PlayerOnBedState, fq_name: "zombie.ai.states.PlayerOnBedState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerOnBedState,
+        fq_name: "zombie.ai.states.PlayerOnBedState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerOnGroundState.enter
     // zombie.ai.states.PlayerOnGroundState.execute
     // zombie.ai.states.PlayerOnGroundState.exit
-    AiStateSpec { class: AiClass::PlayerOnGroundState, fq_name: "zombie.ai.states.PlayerOnGroundState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerOnGroundState,
+        fq_name: "zombie.ai.states.PlayerOnGroundState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerSitOnFurnitureState.enter
     // zombie.ai.states.PlayerSitOnFurnitureState.execute
     // zombie.ai.states.PlayerSitOnFurnitureState.exit
-    AiStateSpec { class: AiClass::PlayerSitOnFurnitureState, fq_name: "zombie.ai.states.PlayerSitOnFurnitureState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerSitOnFurnitureState,
+        fq_name: "zombie.ai.states.PlayerSitOnFurnitureState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerSitOnGroundState.enter
     // zombie.ai.states.PlayerSitOnGroundState.execute
     // zombie.ai.states.PlayerSitOnGroundState.exit
-    AiStateSpec { class: AiClass::PlayerSitOnGroundState, fq_name: "zombie.ai.states.PlayerSitOnGroundState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerSitOnGroundState,
+        fq_name: "zombie.ai.states.PlayerSitOnGroundState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.PlayerStrafeState.enter
     // zombie.ai.states.PlayerStrafeState.exit
-    AiStateSpec { class: AiClass::PlayerStrafeState, fq_name: "zombie.ai.states.PlayerStrafeState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerStrafeState,
+        fq_name: "zombie.ai.states.PlayerStrafeState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.SmashWindowState.enter
     // zombie.ai.states.SmashWindowState.execute
     // zombie.ai.states.SmashWindowState.exit
-    AiStateSpec { class: AiClass::SmashWindowState, fq_name: "zombie.ai.states.SmashWindowState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::SmashWindowState,
+        fq_name: "zombie.ai.states.SmashWindowState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.StaggerBackState.enter
     // zombie.ai.states.StaggerBackState.execute
     // zombie.ai.states.StaggerBackState.exit
-    AiStateSpec { class: AiClass::StaggerBackState, fq_name: "zombie.ai.states.StaggerBackState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
-    AiStateSpec { class: AiClass::StateManager, fq_name: "zombie.ai.states.StateManager", is_fsm_state: false, has_enter: false, has_execute: false, has_exit: false, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::StaggerBackState,
+        fq_name: "zombie.ai.states.StaggerBackState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
+    AiStateSpec {
+        class: AiClass::StateManager,
+        fq_name: "zombie.ai.states.StateManager",
+        is_fsm_state: false,
+        has_enter: false,
+        has_execute: false,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.SwipeStatePlayer.enter
     // zombie.ai.states.SwipeStatePlayer.execute
     // zombie.ai.states.SwipeStatePlayer.exit
-    AiStateSpec { class: AiClass::SwipeStatePlayer, fq_name: "zombie.ai.states.SwipeStatePlayer", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::SwipeStatePlayer,
+        fq_name: "zombie.ai.states.SwipeStatePlayer",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ThumpState.enter
     // zombie.ai.states.ThumpState.execute
     // zombie.ai.states.ThumpState.exit
-    AiStateSpec { class: AiClass::ThumpState, fq_name: "zombie.ai.states.ThumpState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ThumpState,
+        fq_name: "zombie.ai.states.ThumpState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.VehicleCollisionMinorStaggerState.enter
     // zombie.ai.states.VehicleCollisionMinorStaggerState.execute
-    AiStateSpec { class: AiClass::VehicleCollisionMinorStaggerState, fq_name: "zombie.ai.states.VehicleCollisionMinorStaggerState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: false, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::VehicleCollisionMinorStaggerState,
+        fq_name: "zombie.ai.states.VehicleCollisionMinorStaggerState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.VehicleCollisionOnGroundState.enter
     // zombie.ai.states.VehicleCollisionOnGroundState.execute
-    AiStateSpec { class: AiClass::VehicleCollisionOnGroundState, fq_name: "zombie.ai.states.VehicleCollisionOnGroundState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: false, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::VehicleCollisionOnGroundState,
+        fq_name: "zombie.ai.states.VehicleCollisionOnGroundState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.VehicleCollisionState.enter
     // zombie.ai.states.VehicleCollisionState.execute
-    AiStateSpec { class: AiClass::VehicleCollisionState, fq_name: "zombie.ai.states.VehicleCollisionState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: false, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::VehicleCollisionState,
+        fq_name: "zombie.ai.states.VehicleCollisionState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: false,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.WalkTowardNetworkState.enter
     // zombie.ai.states.WalkTowardNetworkState.execute
     // zombie.ai.states.WalkTowardNetworkState.exit
-    AiStateSpec { class: AiClass::WalkTowardNetworkState, fq_name: "zombie.ai.states.WalkTowardNetworkState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::WalkTowardNetworkState,
+        fq_name: "zombie.ai.states.WalkTowardNetworkState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.WalkTowardState.enter
     // zombie.ai.states.WalkTowardState.execute
     // zombie.ai.states.WalkTowardState.exit
-    AiStateSpec { class: AiClass::WalkTowardState, fq_name: "zombie.ai.states.WalkTowardState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: true },
+    AiStateSpec {
+        class: AiClass::WalkTowardState,
+        fq_name: "zombie.ai.states.WalkTowardState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: true,
+    },
     // zombie.ai.states.ZombieEatBodyState.enter
     // zombie.ai.states.ZombieEatBodyState.execute
     // zombie.ai.states.ZombieEatBodyState.exit
-    AiStateSpec { class: AiClass::ZombieEatBodyState, fq_name: "zombie.ai.states.ZombieEatBodyState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieEatBodyState,
+        fq_name: "zombie.ai.states.ZombieEatBodyState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieFaceTargetState.enter
     // zombie.ai.states.ZombieFaceTargetState.execute
     // zombie.ai.states.ZombieFaceTargetState.exit
-    AiStateSpec { class: AiClass::ZombieFaceTargetState, fq_name: "zombie.ai.states.ZombieFaceTargetState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieFaceTargetState,
+        fq_name: "zombie.ai.states.ZombieFaceTargetState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieFallDownState.enter
     // zombie.ai.states.ZombieFallDownState.exit
-    AiStateSpec { class: AiClass::ZombieFallDownState, fq_name: "zombie.ai.states.ZombieFallDownState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieFallDownState,
+        fq_name: "zombie.ai.states.ZombieFallDownState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieFallingState.enter
     // zombie.ai.states.ZombieFallingState.exit
-    AiStateSpec { class: AiClass::ZombieFallingState, fq_name: "zombie.ai.states.ZombieFallingState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieFallingState,
+        fq_name: "zombie.ai.states.ZombieFallingState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieGetDownState.enter
     // zombie.ai.states.ZombieGetDownState.execute
     // zombie.ai.states.ZombieGetDownState.exit
-    AiStateSpec { class: AiClass::ZombieGetDownState, fq_name: "zombie.ai.states.ZombieGetDownState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieGetDownState,
+        fq_name: "zombie.ai.states.ZombieGetDownState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieGetUpFromCrawlState.enter
     // zombie.ai.states.ZombieGetUpFromCrawlState.exit
-    AiStateSpec { class: AiClass::ZombieGetUpFromCrawlState, fq_name: "zombie.ai.states.ZombieGetUpFromCrawlState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieGetUpFromCrawlState,
+        fq_name: "zombie.ai.states.ZombieGetUpFromCrawlState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieGetUpState.enter
     // zombie.ai.states.ZombieGetUpState.exit
-    AiStateSpec { class: AiClass::ZombieGetUpState, fq_name: "zombie.ai.states.ZombieGetUpState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieGetUpState,
+        fq_name: "zombie.ai.states.ZombieGetUpState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieHitReactionState.enter
     // zombie.ai.states.ZombieHitReactionState.execute
     // zombie.ai.states.ZombieHitReactionState.exit
-    AiStateSpec { class: AiClass::ZombieHitReactionState, fq_name: "zombie.ai.states.ZombieHitReactionState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieHitReactionState,
+        fq_name: "zombie.ai.states.ZombieHitReactionState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieIdleState.enter
     // zombie.ai.states.ZombieIdleState.execute
     // zombie.ai.states.ZombieIdleState.exit
-    AiStateSpec { class: AiClass::ZombieIdleState, fq_name: "zombie.ai.states.ZombieIdleState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieIdleState,
+        fq_name: "zombie.ai.states.ZombieIdleState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieOnGroundState.enter
     // zombie.ai.states.ZombieOnGroundState.execute
     // zombie.ai.states.ZombieOnGroundState.exit
-    AiStateSpec { class: AiClass::ZombieOnGroundState, fq_name: "zombie.ai.states.ZombieOnGroundState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieOnGroundState,
+        fq_name: "zombie.ai.states.ZombieOnGroundState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieRagdollOnGroundState.enter
     // zombie.ai.states.ZombieRagdollOnGroundState.execute
     // zombie.ai.states.ZombieRagdollOnGroundState.exit
-    AiStateSpec { class: AiClass::ZombieRagdollOnGroundState, fq_name: "zombie.ai.states.ZombieRagdollOnGroundState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieRagdollOnGroundState,
+        fq_name: "zombie.ai.states.ZombieRagdollOnGroundState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieReanimateState.enter
     // zombie.ai.states.ZombieReanimateState.exit
-    AiStateSpec { class: AiClass::ZombieReanimateState, fq_name: "zombie.ai.states.ZombieReanimateState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieReanimateState,
+        fq_name: "zombie.ai.states.ZombieReanimateState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieSittingState.enter
     // zombie.ai.states.ZombieSittingState.execute
     // zombie.ai.states.ZombieSittingState.exit
-    AiStateSpec { class: AiClass::ZombieSittingState, fq_name: "zombie.ai.states.ZombieSittingState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieSittingState,
+        fq_name: "zombie.ai.states.ZombieSittingState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.ZombieTurnAlerted.enter
     // zombie.ai.states.ZombieTurnAlerted.exit
-    AiStateSpec { class: AiClass::ZombieTurnAlerted, fq_name: "zombie.ai.states.ZombieTurnAlerted", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::ZombieTurnAlerted,
+        fq_name: "zombie.ai.states.ZombieTurnAlerted",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalAlertedState.enter
     // zombie.ai.states.animals.AnimalAlertedState.execute
     // zombie.ai.states.animals.AnimalAlertedState.exit
-    AiStateSpec { class: AiClass::AnimalAlertedState, fq_name: "zombie.ai.states.animals.AnimalAlertedState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalAlertedState,
+        fq_name: "zombie.ai.states.animals.AnimalAlertedState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalAttackState.enter
     // zombie.ai.states.animals.AnimalAttackState.execute
     // zombie.ai.states.animals.AnimalAttackState.exit
-    AiStateSpec { class: AiClass::AnimalAttackState, fq_name: "zombie.ai.states.animals.AnimalAttackState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalAttackState,
+        fq_name: "zombie.ai.states.animals.AnimalAttackState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalClimbOverFenceState.enter
     // zombie.ai.states.animals.AnimalClimbOverFenceState.execute
     // zombie.ai.states.animals.AnimalClimbOverFenceState.exit
-    AiStateSpec { class: AiClass::AnimalClimbOverFenceState, fq_name: "zombie.ai.states.animals.AnimalClimbOverFenceState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalClimbOverFenceState,
+        fq_name: "zombie.ai.states.animals.AnimalClimbOverFenceState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalEatState.enter
     // zombie.ai.states.animals.AnimalEatState.execute
     // zombie.ai.states.animals.AnimalEatState.exit
-    AiStateSpec { class: AiClass::AnimalEatState, fq_name: "zombie.ai.states.animals.AnimalEatState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalEatState,
+        fq_name: "zombie.ai.states.animals.AnimalEatState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalFalldownState.enter
     // zombie.ai.states.animals.AnimalFalldownState.exit
-    AiStateSpec { class: AiClass::AnimalFalldownState, fq_name: "zombie.ai.states.animals.AnimalFalldownState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalFalldownState,
+        fq_name: "zombie.ai.states.animals.AnimalFalldownState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalFollowWallState.enter
     // zombie.ai.states.animals.AnimalFollowWallState.execute
     // zombie.ai.states.animals.AnimalFollowWallState.exit
-    AiStateSpec { class: AiClass::AnimalFollowWallState, fq_name: "zombie.ai.states.animals.AnimalFollowWallState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: true },
+    AiStateSpec {
+        class: AiClass::AnimalFollowWallState,
+        fq_name: "zombie.ai.states.animals.AnimalFollowWallState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: true,
+    },
     // zombie.ai.states.animals.AnimalHitReactionState.enter
     // zombie.ai.states.animals.AnimalHitReactionState.exit
-    AiStateSpec { class: AiClass::AnimalHitReactionState, fq_name: "zombie.ai.states.animals.AnimalHitReactionState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalHitReactionState,
+        fq_name: "zombie.ai.states.animals.AnimalHitReactionState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalIdleState.enter
     // zombie.ai.states.animals.AnimalIdleState.execute
     // zombie.ai.states.animals.AnimalIdleState.exit
-    AiStateSpec { class: AiClass::AnimalIdleState, fq_name: "zombie.ai.states.animals.AnimalIdleState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalIdleState,
+        fq_name: "zombie.ai.states.animals.AnimalIdleState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalOnGroundState.enter
     // zombie.ai.states.animals.AnimalOnGroundState.execute
     // zombie.ai.states.animals.AnimalOnGroundState.exit
-    AiStateSpec { class: AiClass::AnimalOnGroundState, fq_name: "zombie.ai.states.animals.AnimalOnGroundState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalOnGroundState,
+        fq_name: "zombie.ai.states.animals.AnimalOnGroundState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalPathFindState.enter
     // zombie.ai.states.animals.AnimalPathFindState.execute
     // zombie.ai.states.animals.AnimalPathFindState.exit
-    AiStateSpec { class: AiClass::AnimalPathFindState, fq_name: "zombie.ai.states.animals.AnimalPathFindState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalPathFindState,
+        fq_name: "zombie.ai.states.animals.AnimalPathFindState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.animals.AnimalWalkState.enter
     // zombie.ai.states.animals.AnimalWalkState.execute
     // zombie.ai.states.animals.AnimalWalkState.exit
-    AiStateSpec { class: AiClass::AnimalWalkState, fq_name: "zombie.ai.states.animals.AnimalWalkState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: true },
+    AiStateSpec {
+        class: AiClass::AnimalWalkState,
+        fq_name: "zombie.ai.states.animals.AnimalWalkState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: true,
+    },
     // zombie.ai.states.animals.AnimalZoneState.enter
     // zombie.ai.states.animals.AnimalZoneState.execute
     // zombie.ai.states.animals.AnimalZoneState.exit
-    AiStateSpec { class: AiClass::AnimalZoneState, fq_name: "zombie.ai.states.animals.AnimalZoneState", is_fsm_state: true, has_enter: true, has_execute: true, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::AnimalZoneState,
+        fq_name: "zombie.ai.states.animals.AnimalZoneState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: true,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.player.PlayerMilkAnimalState.enter
     // zombie.ai.states.player.PlayerMilkAnimalState.exit
-    AiStateSpec { class: AiClass::PlayerMilkAnimalState, fq_name: "zombie.ai.states.player.PlayerMilkAnimalState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerMilkAnimalState,
+        fq_name: "zombie.ai.states.player.PlayerMilkAnimalState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.player.PlayerMovementState.enter
     // zombie.ai.states.player.PlayerMovementState.exit
-    AiStateSpec { class: AiClass::PlayerMovementState, fq_name: "zombie.ai.states.player.PlayerMovementState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerMovementState,
+        fq_name: "zombie.ai.states.player.PlayerMovementState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.player.PlayerPetAnimalState.enter
     // zombie.ai.states.player.PlayerPetAnimalState.exit
-    AiStateSpec { class: AiClass::PlayerPetAnimalState, fq_name: "zombie.ai.states.player.PlayerPetAnimalState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerPetAnimalState,
+        fq_name: "zombie.ai.states.player.PlayerPetAnimalState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
     // zombie.ai.states.player.PlayerShearAnimalState.enter
     // zombie.ai.states.player.PlayerShearAnimalState.exit
-    AiStateSpec { class: AiClass::PlayerShearAnimalState, fq_name: "zombie.ai.states.player.PlayerShearAnimalState", is_fsm_state: true, has_enter: true, has_execute: false, has_exit: true, is_attacking: false, is_moving: false },
+    AiStateSpec {
+        class: AiClass::PlayerShearAnimalState,
+        fq_name: "zombie.ai.states.player.PlayerShearAnimalState",
+        is_fsm_state: true,
+        has_enter: true,
+        has_execute: false,
+        has_exit: true,
+        is_attacking: false,
+        is_moving: false,
+    },
 ];
 
 #[cfg(test)]

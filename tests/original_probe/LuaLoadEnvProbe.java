@@ -68,7 +68,8 @@ public class LuaLoadEnvProbe {
         }
         if (o instanceof LuaClosure c) {
             int line = c.prototype.lines != null && c.prototype.lines.length > 0 ? c.prototype.lines[0] : -1;
-            String f = c.prototype.filename;
+            String f = c.prototype.origin.filename();
+            if (f != null) f = f.replace('\\', '/');
             int i = f == null ? -1 : f.indexOf("/media/lua/");
             return "closure " + (i < 0 ? f : f.substring(i + 1)) + ":" + line;
         }
@@ -342,7 +343,7 @@ public class LuaLoadEnvProbe {
     static void load(String[] a) throws Exception {
         ZomboidFileSystem.instance.setCacheDir(a[0]);
         ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         luaInit();
         loadDirs(a);
     }

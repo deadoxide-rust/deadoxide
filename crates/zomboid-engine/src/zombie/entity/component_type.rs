@@ -61,6 +61,11 @@ const VALUES: [(ComponentType, &str, i16); 24] = [
 ];
 
 impl ComponentType {
+    /// The constants, `values()`
+    pub fn all() -> impl Iterator<Item = ComponentType> {
+        VALUES.iter().map(|v| v.0)
+    }
+
     /// java.lang.Enum.name
     pub fn name(self) -> &'static str {
         VALUES[self as usize].1

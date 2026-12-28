@@ -1,5 +1,7 @@
 //! zombie.core.skinnedmodel.animation.AnimationClip: construction and the per-bone keyframe tables.
 use super::keyframe::Keyframe;
+use super::pose::BonePose;
+use crate::org::lwjgl::util::vector::vector3f::Vector3f;
 
 /// AnimationClip.keyFramesByBoneIndex has this many slots (`new KeyframeByBoneIndexElement[60]`).
 pub const BONE_INDEX_SLOTS: usize = 60;
@@ -43,7 +45,7 @@ impl AnimationClip {
     }
 
     /// AnimationPlayer.getOrCreateRagdollAnimationClip: `new AnimationClip(1.0F, keyframeList, "RagdollAnimationClip",
-    /// true, true)` (the animator only reads its name, duration and flags; the keyframe list is not ported).
+    /// true, true)`; its keyframes, which change every frame, are the player's `RagdollClip`.
     pub fn ragdoll() -> Self {
         Self::new_ragdoll(1.0, &[], "RagdollAnimationClip", true, true)
     }
@@ -96,5 +98,35 @@ impl AnimationClip {
             table.push(bkf);
         }
         self.key_frames_by_bone_index = table;
+    }
+}
+
+/// The part of AnimationPlayer.ragdollAnimationClip that changes: its two keyframes per bone (times 0 and 1) and
+/// `isRagdollSimulationActive`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RagdollClip {
+    /// `getBoneFramesAt(bone)` [0] and [1], per bone
+    pub keyframes: Vec<[BonePose; 2]>,
+    pub simulation_active: bool,
+}
+
+impl RagdollClip {
+    /// AnimationPlayer.getOrCreateRagdollAnimationClip: zero positions and scales, identity rotations.
+    pub fn new(num_bones: usize) -> Self {
+        let zero = BonePose {
+            scale: Vector3f::of(0.0, 0.0, 0.0),
+            ..BonePose::default()
+        };
+        RagdollClip {
+            keyframes: vec![[zero; 2]; num_bones],
+            simulation_active: false,
+        }
+    }
+
+    /// RagdollController.setBoneKeyframePRS: the last pose moves to the first keyframe.
+    pub fn push(&mut self, bone: usize, pose: BonePose) {
+        if let Some(k) = self.keyframes.get_mut(bone) {
+            *k = [k[1], pose];
+        }
     }
 }

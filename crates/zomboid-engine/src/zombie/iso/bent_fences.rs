@@ -8,7 +8,7 @@ use super::iso_directions::{IsoDirections, VALUES};
 use super::iso_grid_square::{GetSquare, IsoGridSquare};
 use super::iso_object::{IsoObject, ObjectKind};
 use super::sprite::iso_sprite_manager::IsoSpriteManager;
-use super::sprite_details::iso_flag_type::IsoFlagType;
+use super::sprite_details::iso_flag_type::IsoFlagType as F;
 use super::tile_overlays::npe;
 use crate::se::krka::kahlua::j2se::kahlua_table_impl::KahluaTableImpl;
 use crate::se::krka::kahlua::vm::object::{cast_table, TableRef, Throwable, R};
@@ -194,6 +194,46 @@ impl BentFences {
 }
 
 impl Entry {
+    /// The signs of the collapsed rectangle for a direction
+    pub fn rev(&self, dir: IsoDirections) -> (i32, i32) {
+        (
+            if dir == IsoDirections::W { -1 } else { 1 },
+            if dir == IsoDirections::N { -1 } else { 1 },
+        )
+    }
+
+    /// `offsetX`, `offsetY` of checkCanCollapse, collapse and removeCollapsedTiles
+    pub fn collapse_corner(
+        &self,
+        (x, y): (i32, i32),
+        dir: IsoDirections,
+        index: i32,
+    ) -> (i32, i32) {
+        let off = self.collapsed_offset;
+        if self.is_north() {
+            (
+                x + off - index,
+                y + if dir == IsoDirections::N { -1 } else { 0 },
+            )
+        } else {
+            (
+                x + if dir == IsoDirections::W { -1 } else { 0 },
+                y + off - index,
+            )
+        }
+    }
+
+    /// zombie.iso.BentFences.isWallBlockingObjectOnTile
+    fn wall_blocks(&self, dir: IsoDirections, x: i32, y: i32, north: bool, west: bool) -> bool {
+        match dir {
+            IsoDirections::E => x != 0,
+            IsoDirections::S => y != 0,
+            IsoDirections::W if x + 1 == self.collapsed_size_x => !west,
+            IsoDirections::N if y + 1 == self.collapsed_size_y => !north,
+            _ => true,
+        }
+    }
+
     /// zombie.iso.BentFences.Entry.isNorth
     pub fn is_north(&self) -> bool {
         self.dir == IsoDirections::N || self.dir == IsoDirections::S
@@ -239,37 +279,8 @@ fn do_square_update_tasks(
     recalc_all_with_neighbours(squares, (x, y, z), sm, alias);
 }
 
-/// zombie.iso.BentFences.isWallBlockingObjectOnTile
-fn is_wall_blocking_object_on_tile(
-    dir: IsoDirections,
-    entry: &Entry,
-    x: i32,
-    y: i32,
-    obj: &IsoObject,
-    sm: &IsoSpriteManager,
-) -> bool {
-    match dir {
-        IsoDirections::E => x != 0,
-        IsoDirections::S => y != 0,
-        IsoDirections::W => {
-            if x + 1 == entry.collapsed_size_x {
-                !obj.is_wall_w(sm)
-            } else {
-                true
-            }
-        }
-        IsoDirections::N => {
-            if y + 1 == entry.collapsed_size_y {
-                !obj.is_wall_n(sm)
-            } else {
-                true
-            }
-        }
-        _ => true,
-    }
-}
-
 /// zombie.iso.BentFences.splitCorner
+#[allow(clippy::too_many_arguments)]
 fn split_corner(
     squares: &mut dyn SquaresMut,
     x: i32,
@@ -365,8 +376,9 @@ impl BentFences {
         true
     }
 
-    /// zombie.iso.BentFences.getTileIndex(tiles, obj, entry, forceFirst)
-    fn tile_index_opts<G: GetSquare + ?Sized>(
+    /// zombie.iso.BentFences.getTileIndex(tiles, obj, entry, forceFirst).
+    #[allow(clippy::too_many_arguments)]
+    pub fn tile_index<G: GetSquare + ?Sized>(
         sm: &IsoSpriteManager,
         g: &G,
         sq: &IsoGridSquare,
@@ -402,136 +414,103 @@ impl BentFences {
         sm: &IsoSpriteManager,
         g: &G,
         sq: &IsoGridSquare,
-        obj: &IsoObject,
+        name: &str,
         entry: &Entry,
     ) -> bool {
-        let Some(name) = sprite_name(sm, obj) else {
-            return false;
-        };
         let stage = entry.bend_stage(name);
-        if stage == -1 {
-            return false;
-        }
-        let Some(tiles) = entry.stages.get(&stage) else {
-            return false;
-        };
-        Self::tile_index_opts(sm, g, sq, name, tiles, entry, false) != -1
+        stage != -1
+            && entry
+                .stages
+                .get(&stage)
+                .is_some_and(|t| Self::tile_index(sm, g, sq, name, t, entry, false) != -1)
     }
 
-    /// zombie.iso.BentFences.checkCanCollapse
-    pub fn check_can_collapse<G: GetSquare + ?Sized>(
-        &self,
-        sm: &IsoSpriteManager,
-        alias: &TilePropertyAliasMap,
-        g: &G,
-        sq: &IsoGridSquare,
-        obj: &IsoObject,
-        dir: IsoDirections,
-        entry: &Entry,
-    ) -> bool {
-        if entry.collapsed.is_empty() {
-            return false;
-        }
-        let Some(name) = sprite_name(sm, obj) else {
-            return false;
-        };
-        let bend_stage = entry.bend_stage(name);
-        let Some(tiles) = entry.stages.get(&bend_stage) else {
-            return false;
-        };
-        let index = Self::tile_index_opts(sm, g, sq, name, tiles, entry, false);
-        let north = entry.is_north();
-        let rev_x = if dir == IsoDirections::W { -1 } else { 1 };
-        let rev_y = if dir == IsoDirections::N { -1 } else { 1 };
-        let off_xy = entry.collapsed_offset;
-        let offset_x = sq.x
-            + if north {
-                off_xy - index
-            } else if dir == IsoDirections::W {
-                -1
-            } else {
-                0
-            };
-        let offset_y = sq.y
-            + if north {
-                if dir == IsoDirections::N {
-                    -1
-                } else {
-                    0
-                }
-            } else {
-                off_xy - index
-            };
-        for x in 0..entry.collapsed_size_x {
-            for y in 0..entry.collapsed_size_y {
-                let Some(square) = g.get_grid_square(offset_x + x * rev_x, offset_y + y * rev_y, sq.z)
-                else {
-                    return false;
-                };
-                if !square.treat_as_solid_floor(alias) {
-                    return false;
-                }
-                for i in (1..square.objects.len()).rev() {
-                    let object = &square.objects[i];
-                    if object.is_stairs_object(sm) {
-                        return false;
-                    }
-                    if object.is_wall(sm)
-                        && is_wall_blocking_object_on_tile(dir, entry, x, y, object, sm)
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-        true
-    }
-
-    /// zombie.iso.BentFences.getEntryForObject(obj, dir)
-    fn entry_for_object_dir<G: GetSquare + ?Sized>(
-        &self,
-        sm: &IsoSpriteManager,
-        alias: Option<&TilePropertyAliasMap>,
-        g: &G,
-        sq: &IsoGridSquare,
-        obj: &IsoObject,
-        dir: Option<IsoDirections>,
-    ) -> Option<Rc<Entry>> {
-        let name = sprite_name(sm, obj)?;
-        let mut matched: Option<Rc<Entry>> = None;
-        for entry in self.fence_map.get(name)? {
-            if dir.is_some() && dir != Some(entry.dir) {
-                continue;
-            }
-            if !Self::is_valid_object(sm, g, sq, obj, entry) {
-                continue;
-            }
-            if let Some(d) = dir {
-                let stage = entry.bend_stage(name);
-                let ok_collapse = stage < entry.stages.len() as i32
-                    || entry.collapsed.is_empty()
-                    || alias.is_some_and(|a| self.check_can_collapse(sm, a, g, sq, obj, d, entry));
-                if !ok_collapse {
-                    continue;
-                }
-            }
-            if matched.as_ref().is_none_or(|m| m.length < entry.length) {
-                matched = Some(entry.clone());
-            }
-        }
-        matched
-    }
-
-    /// zombie.iso.BentFences.getEntryForObject(obj): of the entries listing the sprite, the valid one with the
-    /// longest span (the first of equals).
+    /// zombie.iso.BentFences.getEntryForObject(obj, dir): of the entries listing the sprite, the valid one with the
+    /// longest span (the first of equals). `alias` is only read for a direction (checkCanCollapse).
     pub fn entry_for_object<G: GetSquare + ?Sized>(
         &self,
         sm: &IsoSpriteManager,
         g: &G,
         sq: &IsoGridSquare,
         obj: &IsoObject,
+        dir: Option<(IsoDirections, &TilePropertyAliasMap)>,
     ) -> Option<Rc<Entry>> {
-        self.entry_for_object_dir(sm, None, g, sq, obj, None)
+        let name = sprite_name(sm, obj)?;
+        let mut matched: Option<Rc<Entry>> = None;
+        for entry in self.fence_map.get(name)? {
+            let longer = |m: &Option<Rc<Entry>>| m.as_ref().is_none_or(|m| m.length < entry.length);
+            let ok = match dir {
+                None => Self::is_valid_object(sm, g, sq, name, entry),
+                Some((d, alias)) => {
+                    entry.dir == d
+                        && Self::is_valid_object(sm, g, sq, name, entry)
+                        && (entry.bend_stage(name) < entry.stages.len() as i32
+                            || entry.collapsed.is_empty()
+                            || Self::check_can_collapse(sm, alias, g, sq, name, d, entry))
+                }
+            };
+            if ok && longer(&matched) {
+                matched = Some(entry.clone());
+            }
+        }
+        matched
+    }
+
+    /// zombie.iso.BentFences.checkCanCollapse
+    pub fn check_can_collapse<G: GetSquare + ?Sized>(
+        sm: &IsoSpriteManager,
+        alias: &TilePropertyAliasMap,
+        g: &G,
+        sq: &IsoGridSquare,
+        name: &str,
+        dir: IsoDirections,
+        entry: &Entry,
+    ) -> bool {
+        if entry.collapsed.is_empty() {
+            return false;
+        }
+        let Some(tiles) = entry.stages.get(&entry.bend_stage(name)) else {
+            return false;
+        };
+        let index = Self::tile_index(sm, g, sq, name, tiles, entry, false);
+        let (rev_x, rev_y) = entry.rev(dir);
+        let (offset_x, offset_y) = entry.collapse_corner((sq.x, sq.y), dir, index);
+        for x in 0..entry.collapsed_size_x {
+            for y in 0..entry.collapsed_size_y {
+                let Some(square) =
+                    g.get_grid_square(offset_x + x * rev_x, offset_y + y * rev_y, sq.z)
+                else {
+                    return false;
+                };
+                if !square.treat_as_solid_floor(alias) {
+                    return false;
+                }
+                for object in square.objects.iter().skip(1).rev() {
+                    let Some(s) = object.sprite.map(|r| sm.sprite(r)) else {
+                        continue;
+                    };
+                    use super::sprite_details::iso_object_type::IsoObjectType as T;
+                    if matches!(
+                        s.tile_type,
+                        T::stairsTN
+                            | T::stairsTW
+                            | T::stairsMN
+                            | T::stairsMW
+                            | T::stairsBN
+                            | T::stairsBW
+                    ) {
+                        return false;
+                    }
+                    let has = |f| s.properties.has(f);
+                    let north = has(F::WallN) || has(F::WallNTrans);
+                    let west = has(F::WallW) || has(F::WallWTrans);
+                    if (north || west) && entry.wall_blocks(dir, x, y, north, west) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// zombie.iso.BentFences.isBentObject
@@ -542,7 +521,7 @@ impl BentFences {
         sq: &IsoGridSquare,
         obj: &IsoObject,
     ) -> bool {
-        let Some(entry) = self.entry_for_object(sm, g, sq, obj) else {
+        let Some(entry) = self.entry_for_object(sm, g, sq, obj, None) else {
             return false;
         };
         let Some(name) = sprite_name(sm, obj) else {
@@ -559,7 +538,7 @@ impl BentFences {
         sq: &IsoGridSquare,
         obj: &IsoObject,
     ) -> bool {
-        let Some(entry) = self.entry_for_object(sm, g, sq, obj) else {
+        let Some(entry) = self.entry_for_object(sm, g, sq, obj, None) else {
             return false;
         };
         let Some(name) = sprite_name(sm, obj) else {
@@ -577,7 +556,7 @@ impl BentFences {
         obj: &IsoObject,
         north_south: bool,
     ) -> bool {
-        let Some(entry) = self.entry_for_object(sm, g, sq, obj) else {
+        let Some(entry) = self.entry_for_object(sm, g, sq, obj, None) else {
             return false;
         };
         if entry.facing_north_south() != north_south {
@@ -602,9 +581,9 @@ impl BentFences {
 
     /// zombie.iso.BentFences.getCollapsedFence
     pub fn get_collapsed_fence(&self, sm: &IsoSpriteManager, sq: &IsoGridSquare) -> Option<usize> {
-        sq.objects.iter().position(|obj| {
-            sprite_name(sm, obj).is_some_and(|n| self.collapsed_tiles.contains(n))
-        })
+        sq.objects
+            .iter()
+            .position(|obj| sprite_name(sm, obj).is_some_and(|n| self.collapsed_tiles.contains(n)))
     }
 
     /// zombie.iso.BentFences.getThumpData(obj)
@@ -621,7 +600,7 @@ impl BentFences {
         G: GetSquare + ?Sized,
         F: Fn(i32, i32, i32) -> i32,
     {
-        let Some(entry) = self.entry_for_object(sm, g, sq, obj) else {
+        let Some(entry) = self.entry_for_object(sm, g, sq, obj, None) else {
             return ThumpData::default();
         };
         self.get_thump_data_for_entry(sm, g, sq, obj, &entry, config, zombie_count)
@@ -668,7 +647,7 @@ impl BentFences {
         let Some(tiles) = entry.stages.get(&bend_stage) else {
             return thump_data;
         };
-        let index = Self::tile_index_opts(sm, g, sq, name, tiles, entry, false);
+        let index = Self::tile_index(sm, g, sq, name, tiles, entry, false);
         let (mut n, mut s, mut e, mut w) = (0i32, 0i32, 0i32, 0i32);
         for i in 0..tiles.len() as i32 {
             let x = sq.x + if entry.is_north() { i - index } else { 0 };
@@ -774,7 +753,8 @@ impl BentFences {
         debris.tile = Some(sprite_name);
         let same_sq = tx == x && ty == y && tz == z;
         let insert_idx = if same_sq { obj_idx as i32 } else { -1 };
-        let placed_at = add_tile_object_at(squares, tx, ty, tz, debris, insert_idx, ctx.sm, ctx.alias);
+        let placed_at =
+            add_tile_object_at(squares, tx, ty, tz, debris, insert_idx, ctx.sm, ctx.alias);
         let new_obj_idx = if same_sq && placed_at <= obj_idx {
             obj_idx + 1
         } else {
@@ -842,8 +822,7 @@ impl BentFences {
                         } else if !object.is_wall(ctx.sm)
                             && !object.is_floor(ctx.sm)
                             && sprite_name(ctx.sm, object).is_some_and(|n| {
-                                !self.fence_map.contains_key(n)
-                                    && !self.collapsed_tiles.contains(n)
+                                !self.fence_map.contains_key(n) && !self.collapsed_tiles.contains(n)
                             })
                         {
                             2u8
@@ -973,7 +952,7 @@ impl BentFences {
             let Some(obj) = sq.objects.get(obj_idx) else {
                 return;
             };
-            let Some(entry) = self.entry_for_object(sm, &g, sq, obj) else {
+            let Some(entry) = self.entry_for_object(sm, &g, sq, obj, None) else {
                 return;
             };
             let Some(name) = sprite_name(sm, obj) else {
@@ -991,15 +970,26 @@ impl BentFences {
             if tiles.len() != base_tiles.len() {
                 return;
             }
-            let index = Self::tile_index_opts(sm, &g, sq, name, tiles, &entry, false);
+            let index = Self::tile_index(sm, &g, sq, name, tiles, &entry, false);
             (entry, bend_stage, index)
         };
         let (entry, bend_stage, index) = info;
         let tiles = &entry.stages[&bend_stage];
         let base_tiles = &entry.stages[&0];
+        #[allow(clippy::needless_range_loop)]
         for i in 0..tiles.len() {
-            let x = ox + if entry.is_north() { i as i32 - index } else { 0 };
-            let y = oy + if entry.is_north() { 0 } else { i as i32 - index };
+            let x = ox
+                + if entry.is_north() {
+                    i as i32 - index
+                } else {
+                    0
+                };
+            let y = oy
+                + if entry.is_north() {
+                    0
+                } else {
+                    i as i32 - index
+                };
             let fence_idx = squares
                 .get_grid_square(x, y, oz)
                 .and_then(|sq| Self::get_object_for_entry(sm, sq, tiles, i));
@@ -1067,7 +1057,7 @@ impl BentFences {
             let Some(obj) = sq.objects.get(obj_idx) else {
                 return Ok(());
             };
-            let Some(entry) = self.entry_for_object(ctx.sm, &g, sq, obj) else {
+            let Some(entry) = self.entry_for_object(ctx.sm, &g, sq, obj, None) else {
                 return Ok(());
             };
             let Some(tiles) = entry.stages.get(&0) else {
@@ -1080,7 +1070,7 @@ impl BentFences {
             let use_index = if index != -1 {
                 index
             } else {
-                Self::tile_index_opts(ctx.sm, &g, sq, name, tiles, &entry, true)
+                Self::tile_index(ctx.sm, &g, sq, name, tiles, &entry, true)
             };
             (entry, bend_stage, use_index)
         };
@@ -1090,8 +1080,18 @@ impl BentFences {
         }
         let tiles = &entry.stages[&0];
         for i in 1..tiles.len().saturating_sub(1) {
-            let x = ox + if entry.is_north() { i as i32 - use_index } else { 0 };
-            let y = oy + if entry.is_north() { 0 } else { i as i32 - use_index };
+            let x = ox
+                + if entry.is_north() {
+                    i as i32 - use_index
+                } else {
+                    0
+                };
+            let y = oy
+                + if entry.is_north() {
+                    0
+                } else {
+                    i as i32 - use_index
+                };
             let fence_idx = squares.get_grid_square(x, y, oz).and_then(|sq| {
                 Self::get_object_for_entry(ctx.sm, sq, tiles, i)
                     .or_else(|| broken.get_breakable_object(sq, entry.is_north(), ctx.sm))
@@ -1153,18 +1153,19 @@ impl BentFences {
             let Some(obj) = sq.objects.get(obj_idx) else {
                 return Ok(obj_idx);
             };
-            let entry = match self.entry_for_object_dir(ctx.sm, Some(ctx.alias), &g, sq, obj, dir) {
-                Some(e) => e,
-                None => {
-                    if !bending {
-                        return Ok(obj_idx);
+            let entry =
+                match self.entry_for_object(ctx.sm, &g, sq, obj, dir.map(|d| (d, ctx.alias))) {
+                    Some(e) => e,
+                    None => {
+                        if !bending {
+                            return Ok(obj_idx);
+                        }
+                        match self.entry_for_object(ctx.sm, &g, sq, obj, None) {
+                            Some(e) => e,
+                            None => return Ok(obj_idx),
+                        }
                     }
-                    match self.entry_for_object(ctx.sm, &g, sq, obj) {
-                        Some(e) => e,
-                        None => return Ok(obj_idx),
-                    }
-                }
-            };
+                };
             if let Some(d) = dir {
                 if entry.is_north() && !matches!(d, IsoDirections::N | IsoDirections::S) {
                     return Ok(obj_idx);
@@ -1189,11 +1190,10 @@ impl BentFences {
                 !do_smash && bending && bend_stage + 1 >= entry.stages.len() as i32 - 1;
             let do_smash_collapse = do_collapse
                 && dir.is_some_and(|d| {
-                    !self.check_can_collapse(ctx.sm, ctx.alias, &g, sq, obj, d, &entry)
+                    !Self::check_can_collapse(ctx.sm, ctx.alias, &g, sq, name, d, &entry)
                 })
                 && entry.do_smash;
-            let do_remove_collapsed_tiles =
-                !bending && bend_stage + 1 == entry.stages.len() as i32;
+            let do_remove_collapsed_tiles = !bending && bend_stage + 1 == entry.stages.len() as i32;
             let do_debris = do_collapse && !entry.debris.is_empty();
             if bend_stage == entry.stages.len() as i32 && bending {
                 return Ok(obj_idx);
@@ -1209,7 +1209,7 @@ impl BentFences {
             if tiles.len() != swap_tiles.len() {
                 return Ok(obj_idx);
             }
-            let index = Self::tile_index_opts(ctx.sm, &g, sq, name, tiles, &entry, false);
+            let index = Self::tile_index(ctx.sm, &g, sq, name, tiles, &entry, false);
             (
                 entry,
                 bend_stage,
@@ -1239,8 +1239,18 @@ impl BentFences {
         let mut tracked_idx = obj_idx;
         let mut squares_to_update: Vec<(i32, i32, i32)> = Vec::new();
         for i in 0..tiles.len() {
-            let x = ox + if entry.is_north() { i as i32 - index } else { 0 };
-            let y = oy + if entry.is_north() { 0 } else { i as i32 - index };
+            let x = ox
+                + if entry.is_north() {
+                    i as i32 - index
+                } else {
+                    0
+                };
+            let y = oy
+                + if entry.is_north() {
+                    0
+                } else {
+                    i as i32 - index
+                };
             let fence_idx = squares
                 .get_grid_square(x, y, oz)
                 .and_then(|sq| Self::get_object_for_entry(ctx.sm, sq, tiles, i));
@@ -1263,10 +1273,10 @@ impl BentFences {
                         .get_grid_square(x, y, oz)
                         .and_then(|sq| sq.objects.get(j))
                         .is_some_and(|o| {
-                            o.has_property(ctx.sm, IsoFlagType::attachedN)
-                                || o.has_property(ctx.sm, IsoFlagType::attachedW)
-                                || o.has_property(ctx.sm, IsoFlagType::attachedS)
-                                || o.has_property(ctx.sm, IsoFlagType::attachedE)
+                            o.has_property(ctx.sm, F::attachedN)
+                                || o.has_property(ctx.sm, F::attachedW)
+                                || o.has_property(ctx.sm, F::attachedS)
+                                || o.has_property(ctx.sm, F::attachedE)
                         });
                     if is_sign {
                         let removed = squares.get_grid_square_mut(x, y, oz).map(|sq| {
@@ -1302,9 +1312,8 @@ impl BentFences {
             }
             if do_debris {
                 if let Some(d) = dir {
-                    let new_fidx = self.add_debris_object(
-                        squares, x, y, oz, fidx, d, &entry, broken, ctx,
-                    )?;
+                    let new_fidx =
+                        self.add_debris_object(squares, x, y, oz, fidx, d, &entry, broken, ctx)?;
                     if x == ox && y == oy && new_fidx != fidx {
                         tracked_idx += new_fidx - fidx;
                     }
@@ -1372,10 +1381,11 @@ impl BentFences {
             let Some(obj) = sq.objects.get(obj_idx) else {
                 return Ok(());
             };
-            let mut entry = self.entry_for_object_dir(ctx.sm, Some(ctx.alias), &g, sq, obj, dir);
+            let mut entry = self.entry_for_object(ctx.sm, &g, sq, obj, dir.map(|d| (d, ctx.alias)));
             let valid = entry
                 .as_ref()
-                .is_some_and(|e| Self::is_valid_object(ctx.sm, &g, sq, obj, e));
+                .zip(sprite_name(ctx.sm, obj))
+                .is_some_and(|(e, name)| Self::is_valid_object(ctx.sm, &g, sq, name, e));
             if !valid {
                 let alt = match dir {
                     Some(IsoDirections::N) => Some(IsoDirections::W),
@@ -1385,8 +1395,7 @@ impl BentFences {
                     _ => None,
                 };
                 if let Some(a) = alt {
-                    entry =
-                        self.entry_for_object_dir(ctx.sm, Some(ctx.alias), &g, sq, obj, Some(a));
+                    entry = self.entry_for_object(ctx.sm, &g, sq, obj, Some((a, ctx.alias)));
                     dir = Some(a);
                 }
             }
@@ -1402,15 +1411,14 @@ impl BentFences {
             (entry, bend_stage_old, thump_sound)
         };
         let (entry, bend_stage_old, thump_sound) = pre;
-        let tracked_idx = self.swap_tiles(
-            squares, ox, oy, oz, obj_idx, dir, true, -1, broken, ctx,
-        )?;
+        let tracked_idx =
+            self.swap_tiles(squares, ox, oy, oz, obj_idx, dir, true, -1, broken, ctx)?;
         let bend_stage_new = {
             let g = crate::zombie::characters::iso_zombie_sp::Sq(&*squares);
             g.get_grid_square(ox, oy, oz)
                 .and_then(|sq| {
                     let obj = sq.objects.get(tracked_idx)?;
-                    let e2 = self.entry_for_object(ctx.sm, &g, sq, obj)?;
+                    let e2 = self.entry_for_object(ctx.sm, &g, sq, obj, None)?;
                     let name = sprite_name(ctx.sm, obj)?;
                     Some(e2.bend_stage(name))
                 })

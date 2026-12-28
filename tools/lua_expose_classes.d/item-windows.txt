@@ -1,0 +1,14 @@
+# the garment window and the weapon part menu
+zombie.scripting.logic.ItemCodeOnTest
+zombie.inventory.types.Clothing$ClothingPatch
+# the repair menu
+zombie.scripting.objects.Fixing
+zombie.scripting.objects.ScriptModule
+zombie.inventory.FixingManager
+# the dishes
+zombie.scripting.objects.EvolvedRecipe
+zombie.scripting.objects.ItemRecipe
+zombie.inventory.RecipeManager
+zombie.entity.components.contextmenuconfig.ContextMenuConfig
+zombie.scripting.entity.components.contextmenuconfig.ContextMenuConfigScript$EntryScript
+zombie.characterTextures.BloodClothingType

@@ -1,0 +1,3 @@
+# The weather channel of the radio (ISWeatherChannel.lua)
+zombie.iso.weather.ClimateForecaster
+zombie.iso.weather.Temperature

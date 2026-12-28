@@ -13,14 +13,22 @@ use super::characters::skills::perk_factory::PerkFactory;
 use super::characters::traits::character_trait_definition::CharacterTraitDefinitions;
 use super::core::core::get_option_font_size_real;
 use super::core::random::rand_abstract::RandAbstract;
+use super::core::skinnedmodel::population::beard_styles::BeardStyles;
+use super::core::skinnedmodel::population::hair_styles::HairStyles;
+use super::core::skinnedmodel::population::voice_styles::VoiceStyles;
 use super::core::textures::texture::Textures;
 use super::core::translator::Translator;
+use super::game_states::choose_game_info::ChooseGameInfo;
 use super::lua::exposed_methods::CORE_HEIGHT;
+use super::modding::active_mods::ActiveModsState;
+use super::modding::loaded_mods;
 use super::scripting::objects::resource_location::ResourceLocation;
 use super::scripting::script_manager::{BucketIndex, ScriptManager};
 use super::ui::text_manager::TextManager;
 use super::zomboid_file_system::ZomboidFileSystem;
+use crate::org::lwjglx::input::keyboard::Keyboard;
 use crate::org::uncommons::maths::random::cellular_automaton_rng::CellularAutomatonRng;
+use crate::zombie::core::random::pz_seed_generator::seed_bytes;
 
 /// What the startup steps leave that the Lua state reads.
 pub struct ClientStartup {
@@ -34,19 +42,44 @@ pub struct ClientStartup {
     pub text_manager: RefCell<Option<TextManager>>,
     /// Texture's and GameWindow's texture statics (the packs' index, the shared table): empty until initShared.
     pub textures: RefCell<Textures>,
+    /// The scripts another startup of this process already loaded, for initShared to take instead of loading them again
+    /// (unset: it loads them).
+    pub loaded_scripts: OnceCell<std::sync::Arc<ScriptManager>>,
     /// What initShared leaves (unset before it runs).
     pub shared: OnceCell<Shared>,
     /// Rand (RandStandard.INSTANCE) and RandLua.INSTANCE, seeded again by initShared.
     pub rand_standard: RefCell<RandAbstract<CellularAutomatonRng>>,
     pub rand_lua: RefCell<RandAbstract<CellularAutomatonRng>>,
+    /// org.lwjglx.input.Keyboard's statics after `Keyboard.create` (Display.create, in InitDisplay).
+    pub keyboard: RefCell<Keyboard>,
+    /// zombie.modding.ActiveMods' statics after the mods' load (taken by the Lua state; None: no mod was looked for)
+    pub active_mods: RefCell<Option<ActiveModsState>>,
+    /// The mods' folders and `mod.info`s the Lua asks about, made at its first question.
+    pub mods: RefCell<Option<super::lua::exposed_mods::ModLookup>>,
+    /// What the mods' load logged
+    pub mods_log: Vec<String>,
+}
+
+/// What a client session loads its mods from.
+#[derive(Clone, Debug)]
+pub struct StartupMods {
+    /// ZomboidFileSystem.getCacheDir
+    pub cache_dir: String,
+    /// The ActiveMods list to load ("default" at the start; Core.ResetLua's)
+    pub list: String,
+    /// ActiveMods' statics as the session before left them
+    pub active: ActiveModsState,
+    /// GameWindow.init: the first session of the process (`resetDefaultModsForNewRelease` runs)
+    pub first: bool,
 }
 
 /// The statics GameWindow.initShared fills (after LuaManager.init, before LoadDirBase).
 pub struct Shared {
     /// PerkFactory.init's perks.
     pub perks: PerkFactory,
-    /// ScriptManager.instance after `Load()` (the ported part).
-    pub scripts: ScriptManager,
+    /// ScriptManager.instance after `Load()` (the ported part). One instance: the world scene and the World Streamer
+    /// hold this one too.
+    pub scripts: std::sync::Arc<ScriptManager>,
     /// The item collection's lookup data (`scripts.item_index()`).
     pub item_index: BucketIndex,
     /// The index in `scripts.items` of each item's full type.
@@ -57,6 +90,11 @@ pub struct Shared {
     pub traits: CharacterTraitDefinitions,
     /// CharacterProfessionDefinition.characterProfessionDefinitions (its profession scripts).
     pub professions: CharacterProfessionDefinitions,
+    /// BeardStyles.instance and HairStyles.instance after `init()` (`None`: null).
+    pub beard_styles: Option<BeardStyles>,
+    pub hair_styles: Option<HairStyles>,
+    /// VoiceStyles.instance after `init()`.
+    pub voice_styles: Option<VoiceStyles>,
 }
 
 /// The registry lookups ScriptManager.Load's definition scripts use: whether `Registries.CHARACTER_TRAIT` and
@@ -67,7 +105,8 @@ pub struct Registries<'a> {
 }
 
 /// The seeds of RandStandard and RandLua: the original's come from SecureRandom (PZSeedGenerator); LuaGameProbe
-/// gives both generators these fixed seeds after initShared's `init()`, and so does the port.
+/// gives both generators these fixed seeds after initShared's `init()`, and so does the port unless the client gave
+/// `pz_seed_generator` entropy.
 pub const RAND_STANDARD_SEED: [u8; 4] = [0, 0, 0, 1];
 pub const RAND_LUA_SEED: [u8; 4] = [0, 0, 0, 2];
 
@@ -75,39 +114,111 @@ pub const RAND_LUA_SEED: [u8; 4] = [0, 0, 0, 2];
 const OPTION_FONT_SIZE: i32 = 6;
 const OPTION_ENABLE_DYSLEXIC_FONT: bool = false;
 
+/// What the startup reads of Core after GameWindow.InitDisplay: `getOptionFontSize()`, `Core.height` (through
+/// `getOptionFontSizeReal`), `getOptionEnableDyslexicFont()` and the language option (`Translator.getLanguage`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartupOptions {
+    pub font_size: i32,
+    pub screen_height: i32,
+    pub dyslexic_font: bool,
+    /// `getOptionLanguageName()`; None: InitDisplay with no options.ini, `user.language` upper-cased
+    pub language_name: Option<String>,
+}
+
+impl Default for StartupOptions {
+    /// No options.ini and no display yet: the defaults at Core's 1280 x 720.
+    fn default() -> Self {
+        StartupOptions {
+            font_size: OPTION_FONT_SIZE,
+            screen_height: CORE_HEIGHT,
+            dyslexic_font: OPTION_ENABLE_DYSLEXIC_FONT,
+            language_name: None,
+        }
+    }
+}
+
 /// GameWindow.initFonts: `TextManager.instance.Init()` in the language Translator.getLanguage() picks (the original
 /// then waits for the fonts' textures, which load on the render thread; not here).
 fn init_fonts(
     fs: &ZomboidFileSystem,
     tm: &mut TextManager,
     translator: &mut Translator,
+    options: &StartupOptions,
 ) -> Result<(), String> {
     let lang = translator.get_language().name.clone();
     tm.init(
         fs,
         &lang,
-        OPTION_ENABLE_DYSLEXIC_FONT,
-        get_option_font_size_real(OPTION_FONT_SIZE, CORE_HEIGHT),
+        options.dyslexic_font,
+        get_option_font_size_real(options.font_size, options.screen_height),
     )
 }
 
 impl ClientStartup {
     /// The startup in the original's order up to LuaManager.init, the steps the Lua state sees:
-    /// InitDisplay with no options.ini: `Core.setOptionLanguageName(user.language.toUpperCase())`;
+    /// InitDisplay with no options.ini: `Core.setOptionLanguageName(user.language.toUpperCase())`, then Display.create's
+    /// `Keyboard.create()`;
     /// mainThreadInit: `ZomboidFileSystem.instance.init()`;
-    /// init: `initFonts()`, the mods (none: `getModIDs` stays empty), `Languages.instance.init()`,
+    /// init: `initFonts()`, the mods (`init_with_mods`), `Languages.instance.init()`,
     /// `Translator.language = null`, `initFonts()`, `Translator.loadFiles()`.
     /// The caller makes the Lua state (LuaManager.init), then runs `init_shared`.
     pub fn init(root: &Path) -> Result<ClientStartup, String> {
+        ClientStartup::init_with(root, &StartupOptions::default())
+    }
+
+    /// `init` after an InitDisplay that read options.ini (or made the first run's display): its font size, screen
+    /// height, dyslexic font and language option.
+    pub fn init_with(root: &Path, options: &StartupOptions) -> Result<ClientStartup, String> {
+        ClientStartup::init_with_mods(root, options, None)
+    }
+
+    /// `init_with` and the mods: `resetModFolders()`, `resetDefaultModsForNewRelease("42_00")`, `loadMods(list)` and
+    /// `loadModPackFiles()`, whose outcome every reader of the game's files then sees (`loaded_mods`). With `mods` None
+    /// the mods already loaded in this process stay (the world scene's own startups follow the session's).
+    pub fn init_with_mods(
+        root: &Path,
+        options: &StartupOptions,
+        mods: Option<StartupMods>,
+    ) -> Result<ClientStartup, String> {
         let mut translator = Translator::new(root);
-        // InitDisplay: no options.ini, so the language option is the JVM's user.language upper-cased
-        translator.option_language_name = crate::java::to_upper_case(&translator.user_language);
-        let fs = ZomboidFileSystem::init(root)?;
+        // InitDisplay: the language option (with no options.ini, the JVM's user.language upper-cased)
+        translator.option_language_name = match &options.language_name {
+            Some(name) => name.clone(),
+            None => crate::java::to_upper_case(&translator.user_language),
+        };
+        // InitDisplay's Display.create: Keyboard.create = initKeyNames
+        let mut keyboard = Keyboard::new();
+        keyboard.create();
+        let mut fs = if mods.is_none() && !loaded_mods::of(root).is_empty() {
+            ZomboidFileSystem::init_again(root)?
+        } else {
+            ZomboidFileSystem::init(root)?
+        };
         let mut tm = TextManager::new();
-        init_fonts(&fs, &mut tm, &mut translator)?;
+        init_fonts(&fs, &mut tm, &mut translator, options)?;
+        let mut mods_log = Vec::new();
+        let active_mods = mods.map(|m| {
+            let mut active = m.active;
+            let mut cgi = ChooseGameInfo::new();
+            fs.set_cache_dir(&m.cache_dir);
+            fs.reset_mod_folders();
+            let mut log = |r: Result<(), super::modding::active_mods::ActiveModsError>| {
+                if let Err(e) = r {
+                    mods_log.push(format!("mods: {}: {}", e.class, e.message));
+                }
+            };
+            if m.first {
+                log(fs.reset_default_mods_for_new_release(&mut active, "42_00"));
+            }
+            log(fs.load_mods_by_id(&mut cgi, &mut translator, &mut active, &m.list));
+            fs.load_mods_guid_table(&mut cgi, &mut translator);
+            let loaded = loaded_mods::publish(&mut fs, &mut cgi, &mut translator);
+            mods_log.extend(loaded.log.iter().map(|l| format!("mods: {l}")));
+            active
+        });
         translator.languages.init(root);
         translator.language = None;
-        init_fonts(&fs, &mut tm, &mut translator)?;
+        init_fonts(&fs, &mut tm, &mut translator, options)?;
         translator.load_files().map_err(|e| e.to_string())?;
         Ok(ClientStartup {
             root: root.to_path_buf(),
@@ -115,12 +226,19 @@ impl ClientStartup {
             translator: RefCell::new(translator),
             text_manager: RefCell::new(Some(tm)),
             textures: RefCell::new(Textures::new(root)),
+            loaded_scripts: OnceCell::new(),
             shared: OnceCell::new(),
             // MainScreenState.main's init; drawn from only after initShared seeds them again
-            rand_standard: RefCell::new(RandAbstract::new(CellularAutomatonRng::new(
+            rand_standard: RefCell::new(RandAbstract::new(CellularAutomatonRng::new(seed_bytes(
                 RAND_STANDARD_SEED,
-            ))),
-            rand_lua: RefCell::new(RandAbstract::new(CellularAutomatonRng::new(RAND_LUA_SEED))),
+            )))),
+            rand_lua: RefCell::new(RandAbstract::new(CellularAutomatonRng::new(seed_bytes(
+                RAND_LUA_SEED,
+            )))),
+            keyboard: RefCell::new(keyboard),
+            active_mods: RefCell::new(active_mods),
+            mods: RefCell::new(None),
+            mods_log,
         })
     }
 
@@ -141,6 +259,10 @@ impl ClientStartup {
     pub fn init_shared(&self, registries: &Registries) -> Result<(), String> {
         {
             let mut textures = self.textures.borrow_mut();
+            // GameWindow.init's loadModPackFiles, before any pack of the game: theirs win a name
+            for (name, file) in &loaded_mods::of(&self.root).packs {
+                textures.load_texture_pack_file(name, file);
+            }
             for p in Self::UI_PACKS {
                 textures.load_texture_pack(&self.fs, p);
             }
@@ -148,7 +270,10 @@ impl ClientStartup {
         }
         let mut translator = self.translator.borrow_mut();
         let perks = PerkFactory::init(&mut translator)?;
-        let scripts = ScriptManager::load(&self.root)?;
+        let scripts = match self.loaded_scripts.get() {
+            Some(s) => s.clone(),
+            None => std::sync::Arc::new(ScriptManager::load(&self.root)?),
+        };
         let traits = CharacterTraitDefinitions::load(
             &scripts.bucket_scripts("character_trait_definition"),
             registries.character_trait,
@@ -165,9 +290,15 @@ impl ClientStartup {
         let item_by_full_type = (scripts.items.iter().enumerate())
             .map(|(i, item)| (item.full_name(), i))
             .collect();
+        // SpriteModelManager.init, ClothingDecals.init (not kept here), then these two
+        let beard_styles = BeardStyles::init(&self.root);
+        let hair_styles = HairStyles::init(&self.root);
+        // OutfitManager.init, then
+        let voice_styles = VoiceStyles::init(&self.root);
         *self.rand_standard.borrow_mut() =
-            RandAbstract::new(CellularAutomatonRng::new(RAND_STANDARD_SEED));
-        *self.rand_lua.borrow_mut() = RandAbstract::new(CellularAutomatonRng::new(RAND_LUA_SEED));
+            RandAbstract::new(CellularAutomatonRng::new(seed_bytes(RAND_STANDARD_SEED)));
+        *self.rand_lua.borrow_mut() =
+            RandAbstract::new(CellularAutomatonRng::new(seed_bytes(RAND_LUA_SEED)));
         let shared = Shared {
             perks,
             scripts,
@@ -176,6 +307,9 @@ impl ClientStartup {
             all_items,
             traits,
             professions,
+            beard_styles,
+            hair_styles,
+            voice_styles,
         };
         self.shared
             .set(shared)

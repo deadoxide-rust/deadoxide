@@ -74,7 +74,7 @@ public final class PlayerClimbProbe {
                 for(int mode=0;mode<4;mode++) {
                     boolean easy=(mode&2)!=0, tutorial=(mode&1)!=0;
                     SandboxOptions.instance.easyClimbing.setValue(easy);
-                    Core.gameMode=tutorial?"Tutorial":"Apocalypse";
+                    Core.getInstance().setGameMode(tutorial?"Tutorial":"Apocalypse");
                     IsoDirections dir=DIRECTIONS[(n+mode)%4];
                     long seed=(n*4L+mode)*2654435761L;
                     PlayerDrinkProbe.seed(seed);

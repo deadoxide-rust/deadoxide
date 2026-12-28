@@ -3,4 +3,5 @@
 // the jar's own package is `fmod.fmod` (FMODManager, FMOD_GUID, ...), mirrored as is
 #[allow(clippy::module_inception)]
 pub mod fmod;
+pub mod javafmod;
 pub mod types;

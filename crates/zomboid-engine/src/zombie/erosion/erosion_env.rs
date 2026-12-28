@@ -1,7 +1,11 @@
 //! What the erosion classes reach through singletons in the original, made explicit: `IsoWorld.instance.currentCell`
 //! (here the server's loaded chunks), `IsoSpriteManager.instance`, the tile property aliases, the season of
 //! `ErosionMain.getInstance().getSeasons()` and the `ErosionData.Square.rands` table.
+use std::cell::RefCell;
+
 use super::season::erosion_season::ErosionSeason;
+use crate::java;
+use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::core::tile_property_alias_map::TilePropertyAliasMap;
 use crate::zombie::iso::iso_grid_square::IsoGridSquare;
 use crate::zombie::iso::server_map::ServerMap;
@@ -10,13 +14,23 @@ use crate::zombie::iso::sprite::iso_sprite_manager::IsoSpriteManager;
 /// The coordinates of a square: x, y, z.
 pub type Pos = (i32, i32, i32);
 
+/// What `ErosionData.Square.rand` draws from.
+pub enum Rands<'a> {
+    /// On a server (or client): `ErosionData.Square.rands`, the table of percentages.
+    Table(&'a [i32]),
+    /// In single player: the square's own `RandLocation`, made with its data. A square read from a save has none and
+    /// would draw from the global `Rand`, but every draw follows the making of the data (`initGridSquare`, then
+    /// `validateSpawn`), so that never happens.
+    Location(RefCell<RandAbstract<java::Random>>),
+}
+
 /// The state the category, object and world code runs against.
 pub struct Env<'a> {
     pub map: &'a mut ServerMap,
     pub sm: &'a mut IsoSpriteManager,
     pub alias: &'a TilePropertyAliasMap,
     pub season: &'a ErosionSeason,
-    pub rands: &'a [i32],
+    pub rands: &'a Rands<'a>,
 }
 
 /// `ArrayIndexOutOfBoundsException` of a Java array read, as the message the JVM gives.

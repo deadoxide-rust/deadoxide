@@ -1,7 +1,6 @@
 //! se.krka.kahlua.j2se.KahluaTableImpl: the live table of the VM and the save form of a Lua table (object and
 //! square `modData`).
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::java_nio::{
@@ -11,8 +10,8 @@ use crate::java_nio::{
 use crate::se::krka::kahlua::vm::coroutine::FrameRef;
 use crate::se::krka::kahlua::vm::kahlua_thread::KahluaThread;
 use crate::se::krka::kahlua::vm::object::{
-    cast_string, classes, identity_hash_code, rstr, JavaClass, JavaFunction, Key, Object, TableRef,
-    Throwable, R,
+    cast_string, classes, identity_hash_code, rstr, JavaClass, JavaFunction, KeyHasher, Object,
+    TableRef, Throwable, R,
 };
 
 /// A Lua value as a saved table can hold it.
@@ -44,6 +43,23 @@ fn same_key(a: &LuaValue, b: &LuaValue) -> bool {
 }
 
 impl KahluaTable {
+    /// The live table this saved one is (KahluaTableImpl.load fills a live table directly; here the saved form
+    /// is read first and becomes live when the Lua first reaches it): every entry rawset in the saved order, a
+    /// nested table as its own live table.
+    pub fn to_live(&self) -> TableRef {
+        let t = KahluaTableImpl::new_ref();
+        let obj = |v: &LuaValue| match v {
+            LuaValue::String(s) => Object::str(s),
+            LuaValue::Number(d) => Object::Number(*d),
+            LuaValue::Boolean(b) => Object::Boolean(*b),
+            LuaValue::Table(t) => Object::Table(t.to_live()),
+        };
+        for (k, v) in &self.entries {
+            KahluaTableImpl::rawset(&t, obj(k), obj(v));
+        }
+        t
+    }
+
     /// se.krka.kahlua.j2se.KahluaTableImpl.rawset for a non-nil value.
     pub fn rawset(&mut self, key: LuaValue, value: LuaValue) {
         match self.entries.iter_mut().find(|(k, _)| same_key(k, &key)) {
@@ -242,12 +258,19 @@ impl KahluaTable {
 #[derive(Default)]
 pub struct KahluaTableImpl {
     entries: Vec<Option<(Object, Object)>>,
-    index: HashMap<Key, usize>,
+    /// Open addressing over `entries`: 0 for a free slot, else a slot of `entries` plus 1. Empty while the table has
+    /// at most `SCANNED_ENTRIES`: the scripts make hundreds of thousands of small tables.
+    index: Box<[u32]>,
+    /// How many of `entries` are set.
+    len: u32,
     pub metatable: Option<TableRef>,
 }
 
 /// Metatable hops before `rawget` gives up with the StackOverflowError a cycle of metatables throws in the original.
 const RAWGET_CHAIN_LIMIT: usize = 10_000;
+
+/// Tables up to this many entries are searched without an index.
+const SCANNED_ENTRIES: usize = 8;
 
 impl KahluaTableImpl {
     /// se.krka.kahlua.j2se.J2SEPlatform.newTable
@@ -255,56 +278,126 @@ impl KahluaTableImpl {
         Rc::new(RefCell::new(KahluaTableImpl::default()))
     }
 
+    /// The slot of `key` in `entries`.
+    fn find(&self, key: &Object) -> Option<usize> {
+        self.find_hashed(key, &mut None)
+    }
+
+    /// `find` with the key's hash, which the first table that needs it computes.
+    fn find_hashed(&self, key: &Object, hash: &mut Option<usize>) -> Option<usize> {
+        if self.index.is_empty() {
+            return self
+                .entries
+                .iter()
+                .position(|e| e.as_ref().is_some_and(|(k, _)| k.key_eq(key)));
+        }
+        let mask = self.index.len() - 1;
+        let mut at = *hash.get_or_insert_with(|| Self::hash(key)) & mask;
+        while self.index[at] != 0 {
+            let i = self.index[at] as usize - 1;
+            if self.entries[i].as_ref().is_some_and(|(k, _)| k.key_eq(key)) {
+                return Some(i);
+            }
+            at = (at + 1) & mask;
+        }
+        None
+    }
+
+    fn hash(key: &Object) -> usize {
+        let mut h = KeyHasher::default();
+        key.key_hash(&mut h);
+        std::hash::Hasher::finish(&h) as usize
+    }
+
+    /// Writes `index` again over `entries`, or drops it for a table a scan serves.
+    fn rebuild_index(&mut self) {
+        if self.entries.len() <= SCANNED_ENTRIES {
+            self.index = Box::default();
+            return;
+        }
+        self.index = vec![0; (self.entries.len() * 2).next_power_of_two()].into();
+        for i in 0..self.entries.len() {
+            self.index_entry(i);
+        }
+    }
+
+    fn index_entry(&mut self, i: usize) {
+        if let Some((k, _)) = &self.entries[i] {
+            let mask = self.index.len() - 1;
+            let mut at = Self::hash(k) & mask;
+            while self.index[at] != 0 {
+                at = (at + 1) & mask;
+            }
+            self.index[at] = i as u32 + 1;
+        }
+    }
+
     fn delegate_get(&self, key: &Object) -> Option<&Object> {
-        self.index
-            .get(&Key(key.clone()))
-            .and_then(|&i| self.entries[i].as_ref())
-            .map(|(_, v)| v)
+        self.entries[self.find(key)?].as_ref().map(|(_, v)| v)
     }
 
     fn delegate_put(&mut self, key: Object, value: Object) {
-        match self.index.get(&Key(key.clone())) {
-            Some(&i) => {
+        match self.find(&key) {
+            Some(i) => {
                 if let Some(e) = self.entries[i].as_mut() {
                     e.1 = value;
                 }
             }
             None => {
-                self.index.insert(Key(key.clone()), self.entries.len());
+                // `Vec` alone would take room for 4 entries at once and then double: most tables hold 1 to 3
+                if self.entries.len() == self.entries.capacity() {
+                    self.entries.reserve_exact((self.entries.len() / 2).max(2));
+                }
                 self.entries.push(Some((key, value)));
+                self.len += 1;
+                // removed entries keep their index slot until the next rebuild, so `entries` bounds the slots in use
+                let n = self.entries.len();
+                if n > SCANNED_ENTRIES && n * 4 > self.index.len() * 3 {
+                    self.rebuild_index();
+                } else if !self.index.is_empty() {
+                    self.index_entry(n - 1);
+                }
             }
         }
     }
 
     fn delegate_remove(&mut self, key: &Object) {
-        if let Some(i) = self.index.remove(&Key(key.clone())) {
+        if let Some(i) = self.find(key) {
             self.entries[i] = None;
-            if self.entries.len() > 32 && self.index.len() * 2 < self.entries.len() {
+            self.len -= 1;
+            if self.entries.len() > 32 && self.len as usize * 2 < self.entries.len() {
                 self.entries.retain(Option::is_some);
-                self.index.clear();
-                for (i, e) in self.entries.iter().enumerate() {
-                    if let Some((k, _)) = e {
-                        self.index.insert(Key(k.clone()), i);
-                    }
-                }
+                self.rebuild_index();
             }
         }
     }
 
     /// se.krka.kahlua.j2se.KahluaTableImpl.size
     pub fn size(&self) -> i32 {
-        self.index.len() as i32
+        self.len as i32
     }
 
     /// se.krka.kahlua.j2se.KahluaTableImpl.isEmpty
     pub fn is_empty(&self) -> bool {
-        self.index.is_empty()
+        self.len == 0
     }
 
     /// se.krka.kahlua.j2se.KahluaTableImpl.wipe
     pub fn wipe(&mut self) {
         self.entries.clear();
-        self.index.clear();
+        self.index = Box::default();
+        self.len = 0;
+    }
+
+    /// Not in the original: moves the table's keys, values and metatable to `out` and leaves it empty
+    /// (`vm::release`).
+    pub(crate) fn take_references(&mut self, out: &mut Vec<Object>) {
+        self.index = Box::default();
+        self.len = 0;
+        for (k, v) in std::mem::take(&mut self.entries).into_iter().flatten() {
+            out.extend([k, v]);
+        }
+        out.extend(self.metatable.take().map(Object::Table));
     }
 
     /// `delegate.keySet().toArray()`: the keys in iteration order.
@@ -327,10 +420,14 @@ impl KahluaTableImpl {
             return Ok(Object::Nil);
         }
         let mut cur = t.clone();
+        let mut hash = None;
         for _ in 0..RAWGET_CHAIN_LIMIT {
             let next = {
                 let b = cur.borrow();
-                if let Some(v) = b.delegate_get(key) {
+                if let Some((_, v)) = b
+                    .find_hashed(key, &mut hash)
+                    .and_then(|i| b.entries[i].as_ref())
+                {
                     return Ok(v.clone());
                 }
                 match &b.metatable {
@@ -482,5 +579,58 @@ impl JavaFunction for TableIterator {
     }
     fn class(&self) -> &'static JavaClass {
         &classes::TABLE_ITERATOR
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+
+    /// Against a plain list, through the sizes where the index appears, grows and is made again.
+    #[test]
+    fn puts_and_removals_keep_the_insertion_order_and_find_every_key() {
+        let mut t = KahluaTableImpl::default();
+        let mut list: Vec<(u32, u32)> = Vec::new();
+        let key = |k: u32| match k % 2 {
+            0 => Object::Number(f64::from(k)),
+            _ => Object::str(&format!("k{k}")),
+        };
+        let mut random = 12345u32;
+        for step in 0..20_000u32 {
+            random = random.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            // grows for a while, then shrinks to nothing, over and over
+            let (k, remove) = (random >> 16 & 255, (random >> 28) < 2 + step / 500 % 2 * 12);
+            let at = list.iter().position(|e| e.0 == k);
+            match (remove, at) {
+                (true, Some(i)) => drop(list.remove(i)),
+                (true, None) => {}
+                (false, Some(i)) => list[i].1 = step,
+                (false, None) => list.push((k, step)),
+            }
+            if remove {
+                t.delegate_remove(&key(k));
+            } else {
+                t.delegate_put(key(k), Object::Number(f64::from(step)));
+            }
+            let number = |o: &Object| match o {
+                Object::Number(n) => Some(*n as u32),
+                _ => None,
+            };
+            assert_eq!(
+                t.delegate_get(&key(k)).and_then(number),
+                (!remove).then_some(step)
+            );
+            assert_eq!(t.size() as usize, list.len());
+            if step % 97 == 0 {
+                let entries = t.entries.iter().flatten();
+                assert!(entries
+                    .map(|(k, v)| (k, number(v)))
+                    .zip(&list)
+                    .all(|((k, v), e)| k.key_eq(&key(e.0)) && v == Some(e.1)));
+                for e in &list {
+                    assert_eq!(t.delegate_get(&key(e.0)).and_then(number), Some(e.1));
+                }
+            }
+        }
     }
 }

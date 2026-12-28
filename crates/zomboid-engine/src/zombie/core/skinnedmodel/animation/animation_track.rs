@@ -2,12 +2,14 @@
 //! animator plays (current/previous time, speed, looping, the finish events, the blend weight the layers set). The
 //! Visual bone sampling and resolved sublayer masks are exposed separately. The deferred (root) movement of the
 //! deferred bone's keyframes is also ported (`updateDeferredValues`).
+use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::animation_clip::AnimationClip;
+use super::animation_clip::{AnimationClip, RagdollClip};
 use super::bone_axis::BoneAxis;
 use crate::org::lwjgl::util::vector::quaternion::Quaternion;
 use crate::org::lwjgl::util::vector::vector3f::Vector3f;
+use crate::zombie::core::math::i_interpolator::IInterpolator;
 use crate::zombie::core::math::pz_math;
 use crate::zombie::core::skinnedmodel::advancedanimation::i_animation_variable_source::IAnimationVariableSource;
 use crate::zombie::core::skinnedmodel::helper_functions;
@@ -34,8 +36,7 @@ pub enum TrackEvent {
     NonLoopedAnimFinished,
 }
 
-/// zombie.core.skinnedmodel.animation.AnimationTrack. `blend_curve_set` is `blendCurve != null` (a node's blend curve:
-/// not ported, the animator refuses to start such a track).
+/// zombie.core.skinnedmodel.animation.AnimationTrack.
 #[derive(Clone, Debug)]
 pub struct AnimationTrack {
     pub id: u32,
@@ -55,7 +56,10 @@ pub struct AnimationTrack {
     speed_delta: f32,
     blend_weight: f32,
     blend_field_weight: f32,
-    pub blend_curve_set: bool,
+    pub blend_curve: Option<IInterpolator>,
+    /// The keyframes of a ragdoll track (`currentClip` is the player's `ragdollAnimationClip`)
+    pub ragdoll_clip: Option<Rc<RefCell<RagdollClip>>>,
+    is_ragdoll_first_frame: bool,
     pub name: String,
     pub matching_grappled_anim_node: Option<String>,
     is_grappler: bool,
@@ -78,6 +82,8 @@ pub struct AnimationTrack {
     pub bone_weights: Option<Vec<f32>>,
     /// AnimationTrack.poseAdjustments, local to this track and cleared by reset.
     pose_adjustments: Vec<(usize, super::pose::BonePose)>,
+    /// `initialAdjustment`, None until `isInitialAdjustmentCalculated`
+    pub(super) initial_adjustment: std::cell::Cell<Option<Vector3f>>,
     deferred_motion: DeferredMotionData,
     deferred_pose_span: KeyframeSpan,
 }
@@ -147,7 +153,9 @@ impl AnimationTrack {
             speed_delta: 1.0,
             blend_weight: 0.0,
             blend_field_weight: 1.0,
-            blend_curve_set: false,
+            blend_curve: None,
+            ragdoll_clip: None,
+            is_ragdoll_first_frame: false,
             name: "!Empty!".to_string(),
             matching_grappled_anim_node: None,
             is_grappler: false,
@@ -165,6 +173,7 @@ impl AnimationTrack {
             layer_depth: 0,
             bone_weights: None,
             pose_adjustments: Vec::new(),
+            initial_adjustment: std::cell::Cell::new(None),
             deferred_motion: DeferredMotionData::default(),
             deferred_pose_span: KeyframeSpan::new(),
         }
@@ -179,6 +188,45 @@ impl AnimationTrack {
         self.looping = looped;
         self.current_clip = Some(clip);
         self.ragdoll_max_time = ragdoll_max_time;
+        self.is_ragdoll_first_frame = self.is_ragdoll();
+    }
+
+    /// AnimationTrack.isRagdollFirstFrame
+    pub fn is_ragdoll_first_frame(&self) -> bool {
+        self.is_ragdoll_first_frame
+    }
+
+    /// AnimationTrack.initRagdollTransforms: both keyframes of every bone are the bone's current transform.
+    pub fn init_ragdoll_transforms(&mut self, bones: &[super::pose::BonePose]) {
+        if let Some(clip) = &self.ragdoll_clip {
+            for (k, b) in clip.borrow_mut().keyframes.iter_mut().zip(bones) {
+                *k = [*b; 2];
+            }
+        }
+        self.is_ragdoll_first_frame = false;
+    }
+
+    /// The keyframe of a ragdoll track's bone at an animation time of 0 to 1: Keyframe.lerp of the bone's two.
+    fn sample_ragdoll(
+        &self,
+        bone: usize,
+        time: f32,
+        interpolate: bool,
+    ) -> Option<super::pose::BonePose> {
+        let clip = self.ragdoll_clip.as_ref()?.borrow();
+        let [a, b] = *clip.keyframes.get(bone)?;
+        if !interpolate {
+            return Some(b);
+        }
+        let lerp = |a: Vector3f, b: Vector3f| {
+            let (x, y, z) = helper_functions::lerp3((a.x, a.y, a.z), (b.x, b.y, b.z), time);
+            Vector3f::of(x, y, z)
+        };
+        Some(super::pose::BonePose {
+            position: lerp(a.position, b.position),
+            rotation: helper_functions::slerp(&a.rotation, &b.rotation, time),
+            scale: lerp(a.scale, b.scale),
+        })
     }
 
     /// AnimationTrack.isRagdoll
@@ -240,7 +288,10 @@ impl AnimationTrack {
 
     /// AnimationTrack.getBlendWeight: `blendWeight * curveWeight * blendFieldWeight` (no curve: 1).
     pub fn get_blend_weight(&self) -> f32 {
-        self.blend_weight * 1.0 * self.blend_field_weight
+        let curve_weight = self.blend_curve.as_ref().map_or(1.0, |c| {
+            c.lerp(self.get_current_track_time() / self.get_duration())
+        });
+        self.blend_weight * curve_weight * self.blend_field_weight
     }
 
     /// AnimationTrack.setBlendWeight
@@ -472,7 +523,11 @@ impl AnimationTrack {
     }
 
     /// AnimationTrack.setBonePoseAdjustment: replace the adjustment for this bone.
-    pub fn set_bone_pose_adjustment(&mut self, bone: usize, adjustment: super::pose::BonePose) -> Result<(), String> {
+    pub fn set_bone_pose_adjustment(
+        &mut self,
+        bone: usize,
+        adjustment: super::pose::BonePose,
+    ) -> Result<(), String> {
         if bone >= super::animation_clip::BONE_INDEX_SLOTS {
             return Err("AnimationTrack.setBonePoseAdjustment: bone outside pose array".into());
         }
@@ -495,7 +550,10 @@ impl AnimationTrack {
         let mut pose = self.sample_bone_unadjusted(bone, interpolate)?;
         if let Some((_, adjustment)) = self.pose_adjustments.iter().find(|(i, _)| *i == bone) {
             let mut adjustment = *adjustment;
-            let matrix = crate::org::lwjgl::util::vector::matrix4f::Matrix4f::mul(&adjustment.matrix(), &pose.matrix());
+            let matrix = crate::org::lwjgl::util::vector::matrix4f::Matrix4f::mul(
+                &adjustment.matrix(),
+                &pose.matrix(),
+            );
             pose = super::animation_player::pose_adjustments::prs(&matrix);
         }
         Ok(pose)
@@ -511,7 +569,10 @@ impl AnimationTrack {
     ) -> Result<super::pose::BonePose, String> {
         use super::pose::BonePose;
         if self.is_ragdoll() {
-            return Err("UNPORTED pose: ragdoll track".into());
+            // a bone without keyframes: KeyframeSpan.lerp's identity
+            let time = self.get_current_animation_time();
+            let pose = self.sample_ragdoll(bone, time, interpolate);
+            return Ok(pose.unwrap_or_default());
         }
         if bone >= super::animation_clip::BONE_INDEX_SLOTS {
             return Err("AnimationTrack.get: bone outside pose array".into());
@@ -677,6 +738,13 @@ impl AnimationTrack {
             .ok()
             .filter(|b| *b < super::animation_clip::BONE_INDEX_SLOTS)
             .ok_or("java.lang.ArrayIndexOutOfBoundsException: the deferred bone is outside the clip's bone table")?;
+        if self.is_ragdoll() {
+            let pose = self.sample_ragdoll(bone, time, true).unwrap_or_default();
+            return Ok(PosRot {
+                position: pose.position,
+                rotation: pose.rotation,
+            });
+        }
         let span = self.get_keyframe_span(&clip, bone, time);
         span_lerp(&clip, bone, span, time)
     }
@@ -821,8 +889,11 @@ impl AnimationTrack {
     /// AnimationTrack.isFinished
     pub fn is_finished(&self) -> bool {
         if self.is_ragdoll() {
-            // !isRagdollSimulationActive(): no ragdoll controller is ported
-            true
+            // !isRagdollSimulationActive()
+            !self
+                .ragdoll_clip
+                .as_ref()
+                .is_some_and(|c| c.borrow().simulation_active)
         } else {
             !self.looping
                 && self.get_duration() > 0.0

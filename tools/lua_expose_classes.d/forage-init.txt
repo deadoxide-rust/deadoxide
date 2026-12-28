@@ -1,0 +1,4 @@
+# forageSystem.init (OnLoadedMapZones): the sandbox option's CSV set, the world's bounds and the puddles
+java.util.HashSet
+zombie.iso.IsoMetaGrid
+zombie.iso.IsoPuddles

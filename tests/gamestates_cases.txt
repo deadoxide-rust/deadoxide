@@ -1,0 +1,140 @@
+# tools/oracle.sh gamestates: GameStateMachine over scripted states, and TermsOfServiceState inside it.
+# reset                       new machine, new TermsOfServiceState (id TOS), states A-F with empty scripts
+# add <id>...                 states.add
+# loop <bool> / loopto <n> / index <n>
+# act <id> <action>...        what the state's next update() calls give (then Continue)
+# redirect <id> <id|->        what its redirectState gives
+# on <id> <callback> <id|->   during that callback it calls forceNextState
+# force <id|->                forceNextState from outside
+# update [n] / render
+# lua <func>...               what OnGameStateEnter's Lua calls on TOS.fromLua0 (none: nothing)
+# fromlua <func|<null>|<empty>>
+# ui <bool>                   what Core.StartFrameUI answers
+
+# empty machine, then a state forced into it
+reset
+update
+render
+force A
+update
+render
+update
+
+# the list in order, then loop back to loopto
+reset
+add A B C
+loopto 1
+act A Remain Remain
+act B Remain
+update 10
+render
+
+# no loop: stays at null
+reset
+add A B
+loop false
+update 5
+render
+
+# redirect, and a redirect that is not in the list (stateIndex does not move)
+reset
+add A B C
+redirect A D
+act D Remain
+update 5
+
+# forceNext from outside: exit, no update, no redirect
+reset
+add A B C
+act A Remain Remain Remain
+redirect A C
+update
+force D
+update 3
+
+# forceNext set during callbacks
+reset
+add A B C
+on A exit E
+force D
+update 4
+reset
+add A B C
+on A update E
+update 4
+reset
+add A B C
+on A enter E
+update 4
+reset
+add A B C
+on B enter F
+update 5
+reset
+add A B C
+on A redirect F
+update 4
+
+# yield, reenter, nested yields
+reset
+add A B C
+act A Yield Remain
+redirect A D
+act D Yield Remain
+redirect D E
+act E Remain
+update 8
+
+# yield without a redirect goes on down the list
+reset
+add A B C
+act A Yield
+act B Yield
+act C Remain
+update 8
+
+# first update with an index outside the list
+reset
+add A
+index 3
+update
+
+# loopto outside the list
+reset
+add A
+loopto 7
+update 3
+
+# TermsOfServiceState: no window made by its Lua
+reset
+add TOS A
+act A Remain
+update 3
+
+# its Lua makes a window and says exit later
+reset
+add TOS A
+act A Remain
+lua created
+update 3
+render
+ui false
+render
+fromlua exit
+update 2
+
+# its Lua exits during enter
+reset
+add TOS A
+act A Remain
+lua created exit
+update 2
+
+# fromLua0's names
+reset
+fromlua created
+fromlua other
+fromlua Created
+fromlua <empty>
+fromlua <null>
+fromlua exit

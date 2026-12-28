@@ -48,6 +48,29 @@ impl OverlayMapper {
         self.input_script = Some(input_script);
     }
 
+    /// zombie.entity.components.crafting.recipe.OverlayMapper.getStyle: `applied`, the items the recipe's input line
+    /// used (None without a recipe data for it). The end of a style's name after `_` is the progress it shows.
+    pub fn get_style(&self, available: &[String], applied: Option<&[String]>) -> Option<&str> {
+        let is_there = |style: &str| {
+            let mut names = available.iter().filter_map(|a| a.split('_').next());
+            names.any(|n| n == style)
+        };
+        if self.input_script.is_some() {
+            for item in applied.unwrap_or_default() {
+                if let Some((_, style)) = self.style_map.iter().find(|(i, _)| i == item) {
+                    if is_there(style) {
+                        return Some(style);
+                    }
+                }
+            }
+        }
+        // getFirstAvailableDefaultStyle
+        self.default_styles
+            .iter()
+            .map(String::as_str)
+            .find(|s| is_there(s))
+    }
+
     /// zombie.entity.components.crafting.recipe.OverlayMapper.isEmpty
     pub fn is_empty(&self) -> bool {
         self.default_styles.is_empty() && self.style_map.is_empty()

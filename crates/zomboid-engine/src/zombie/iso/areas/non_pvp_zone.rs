@@ -1,5 +1,5 @@
 //! zombie.iso.areas.NonPvpZone: a rectangle where players cannot hurt each other.
-use crate::java_nio::{read_string, ByteBuffer};
+use crate::java_nio::{read_string, write_string, ByteBuffer, ByteBufferWriter};
 
 /// zombie.iso.areas.NonPvpZone, the saved fields.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -23,5 +23,15 @@ impl NonPvpZone {
             size: b.get_int()?,
             title: read_string(b)?,
         })
+    }
+
+    /// zombie.iso.areas.NonPvpZone.save
+    pub fn save(&self, output: &mut ByteBufferWriter) {
+        output.put_int(self.x);
+        output.put_int(self.y);
+        output.put_int(self.x2);
+        output.put_int(self.y2);
+        output.put_int(self.size);
+        write_string(output, Some(&self.title));
     }
 }

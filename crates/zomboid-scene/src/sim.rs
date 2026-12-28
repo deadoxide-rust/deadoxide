@@ -19,7 +19,7 @@ pub const WINDOW_N: u16 = 128;
 pub const WINDOW_W: u16 = 256;
 pub const HOPPABLE: u16 = 512;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Collision {
     flags: HashMap<(i32, i32, i32), u16>,
     /// zombie.iso.IsoGridSquare.collideMatrix of every loaded square, computed by the ported engine
@@ -38,18 +38,24 @@ impl Collision {
     /// IsoChunkMap.updateInternal updates the affected squares; it never clears
     /// collision state for the entire resident window on every load.
     pub fn erase_chunks(&mut self, chunks: &std::collections::HashSet<(i32, i32)>) {
-        let retained = |&(x, y, _): &(i32, i32, i32)| {
-            !chunks.contains(&(x.div_euclid(8), y.div_euclid(8)))
-        };
+        let retained =
+            |&(x, y, _): &(i32, i32, i32)| !chunks.contains(&(x.div_euclid(8), y.div_euclid(8)));
         self.flags.retain(|key, _| retained(key));
         self.collide_matrix.retain(|key, _| retained(key));
         self.special.retain(|key, _| retained(key));
     }
 
     pub fn extend_from(&mut self, other: &Collision) {
-        self.flags.extend(other.flags.iter().map(|(key, value)| (*key, *value)));
-        self.collide_matrix.extend(other.collide_matrix.iter().map(|(key, value)| (*key, *value)));
-        self.special.extend(other.special.iter().map(|(key, value)| (*key, *value)));
+        self.flags
+            .extend(other.flags.iter().map(|(key, value)| (*key, *value)));
+        self.collide_matrix.extend(
+            other
+                .collide_matrix
+                .iter()
+                .map(|(key, value)| (*key, *value)),
+        );
+        self.special
+            .extend(other.special.iter().map(|(key, value)| (*key, *value)));
     }
     /// Store the original-equivalent collide matrix of a square (bit `x + y*3 + z*9`, offsets + 1, set = blocked).
     pub fn set_collide_matrix(&mut self, x: i32, y: i32, z: i32, matrix: i32) {
@@ -404,6 +410,16 @@ pub struct GameClock {
 }
 
 impl GameClock {
+    /// The date and time of the menu session's GameTime, the game's one.
+    pub fn follow(&mut self, t: &zomboid_engine::zombie::game_time::GameTime) {
+        self.time = t.time_of_day;
+        self.year = t.year;
+        self.month = t.month as u8;
+        self.day = t.day as u8;
+        self.minutes_per_day = t.minutes_per_day;
+        self.nights_survived = t.nights_survived;
+    }
+
     /// zombie.GameTime.getCalender / FishSchoolManager.getCurrentGameTimeInMinutes.
     /// Ambiguous local times choose the later instant, like Java's standard-time preference;
     /// nonexistent local times are rejected rather than guessed.
@@ -543,7 +559,7 @@ pub struct Zombie {
     pub heading: f32,
     /// Desired next movement for the current fixed update. Character
     /// separation modifies this before either actor resolves static collision.
-    pub pending_move: Option<[f32;2]>,
+    pub pending_move: Option<[f32; 2]>,
     /// Original ordinary StaggerBackState timer. The placeholder actor can
     /// suspend its chase but does not yet own a zombie animation player.
     pub stagger_delay: f32,
@@ -551,16 +567,16 @@ pub struct Zombie {
     /// health reduction or knockback displacement is applied to the marker.
     pub last_shove: Option<ShoveContact>,
     /// Native hit state projected from the desktop combat runtime.
-    pub combat_health:Option<f32>,
-    pub combat_prone:bool,
-    pub combat_dead:bool,
-    pub combat_reacting:bool,
+    pub combat_health: Option<f32>,
+    pub combat_prone: bool,
+    pub combat_dead: bool,
+    pub combat_reacting: bool,
     /// The desktop IsoZombie owns this actor; the diagnostic harness must not move it.
-    pub native_owned:bool,
-    pub native_pushable:bool,
+    pub native_owned: bool,
+    pub native_pushable: bool,
     /// An evicted native population slot is not a dead body or a live actor.
     /// Keep its index stable until outstanding combat/path references expire.
-    pub population_inactive:bool,
+    pub population_inactive: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -572,8 +588,23 @@ pub struct ShoveContact {
 }
 
 impl Zombie {
-    pub fn new(x:f32,y:f32,z:i32,heading:f32)->Self {
-        Self {x,y,z,heading,pending_move:None,stagger_delay:0.0,last_shove:None,combat_health:None,combat_prone:false,combat_dead:false,combat_reacting:false,native_owned:false,native_pushable:true,population_inactive:false}
+    pub fn new(x: f32, y: f32, z: i32, heading: f32) -> Self {
+        Self {
+            x,
+            y,
+            z,
+            heading,
+            pending_move: None,
+            stagger_delay: 0.0,
+            last_shove: None,
+            combat_health: None,
+            combat_prone: false,
+            combat_dead: false,
+            combat_reacting: false,
+            native_owned: false,
+            native_pushable: true,
+            population_inactive: false,
+        }
     }
 
     /// zombie.ai.states.StaggerBackState.getMaxStaggerTime / enter. Only the
@@ -581,30 +612,41 @@ impl Zombie {
     pub fn receive_shove(&mut self, contact: ShoveContact) {
         self.last_shove = Some(contact);
         if !contact.knocked_down {
-            self.stagger_delay = (35.0 * contact.hit_force * contact.stagger_time_mod).clamp(20.0,30.0);
-            self.pending_move = Some([0.0,0.0]);
+            self.stagger_delay =
+                (35.0 * contact.hit_force * contact.stagger_time_mod).clamp(20.0, 30.0);
+            self.pending_move = Some([0.0, 0.0]);
         }
     }
 
     /// Existing harness chase/wander, deliberately not the original zombie AI.
-    fn prepare_move(&mut self,p:Player,rng:&mut Rng) {
-        if self.native_owned||self.combat_dead||self.combat_prone||self.combat_reacting {self.pending_move=Some([0.0,0.0]);return;}
-        if self.pending_move.is_some(){return;}
-        if self.stagger_delay > 0.0 {
-            self.pending_move = Some([0.0,0.0]);
+    fn prepare_move(&mut self, p: Player, rng: &mut Rng) {
+        if self.native_owned || self.combat_dead || self.combat_prone || self.combat_reacting {
+            self.pending_move = Some([0.0, 0.0]);
             return;
         }
-        let (dx,dy)=(p.x-self.x,p.y-self.y);
-        let dist=(dx*dx+dy*dy).sqrt();
-        let speed=if p.z==self.z && dist<12.0 {
-            self.heading=dy.atan2(dx);
+        if self.pending_move.is_some() {
+            return;
+        }
+        if self.stagger_delay > 0.0 {
+            self.pending_move = Some([0.0, 0.0]);
+            return;
+        }
+        let (dx, dy) = (p.x - self.x, p.y - self.y);
+        let dist = (dx * dx + dy * dy).sqrt();
+        let speed = if p.z == self.z && dist < 12.0 {
+            self.heading = dy.atan2(dx);
             1.2
         } else {
-            if rng.unit()<0.02 {self.heading+=(rng.unit()-0.5)*2.0;}
+            if rng.unit() < 0.02 {
+                self.heading += (rng.unit() - 0.5) * 2.0;
+            }
             0.5
         };
-        let dt=1.0/TICK_HZ;
-        self.pending_move=Some([self.heading.cos()*speed*dt,self.heading.sin()*speed*dt]);
+        let dt = 1.0 / TICK_HZ;
+        self.pending_move = Some([
+            self.heading.cos() * speed * dt,
+            self.heading.sin() * speed * dt,
+        ]);
     }
 }
 
@@ -616,6 +658,8 @@ pub struct World {
     pub clock: Option<GameClock>,
     /// Signals emitted in the most recent step; client dispatches Lua immediately, weather is not connected.
     pub clock_events: Vec<ClockEvent>,
+    /// The host sets the clock (`GameClock::follow`): `step` leaves it alone
+    pub clock_followed: bool,
 }
 
 impl World {
@@ -629,7 +673,12 @@ impl World {
             let x = player.x as i32 + (rng.unit() * (2 * radius) as f32) as i32 - radius;
             let y = player.y as i32 + (rng.unit() * (2 * radius) as f32) as i32 - radius;
             if !c.blocked(x, y, player.z) {
-                zombies.push(Zombie::new(x as f32+0.5,y as f32+0.5,player.z,rng.unit()*std::f32::consts::TAU));
+                zombies.push(Zombie::new(
+                    x as f32 + 0.5,
+                    y as f32 + 0.5,
+                    player.z,
+                    rng.unit() * std::f32::consts::TAU,
+                ));
             }
         }
         World {
@@ -639,6 +688,7 @@ impl World {
             zombies,
             clock: None,
             clock_events: Vec::new(),
+            clock_followed: false,
         }
     }
 
@@ -646,7 +696,9 @@ impl World {
     /// player's character separation. step() consumes them without another
     /// AI/RNG update. The old simulation path does not need to call this.
     pub fn prepare_zombie_steps(&mut self) {
-        for z in &mut self.zombies {z.prepare_move(self.player,&mut self.rng);}
+        for z in &mut self.zombies {
+            z.prepare_move(self.player, &mut self.rng);
+        }
     }
 
     /// One fixed step. `input` = desired player move direction in world axes (will be normalised), speed in tiles/s.
@@ -659,9 +711,12 @@ impl World {
         }
         let p = self.player;
         for z in &mut self.zombies {
-            if z.native_owned||z.combat_dead||z.combat_reacting||z.combat_prone {z.pending_move=None;continue;}
-            z.prepare_move(p,&mut self.rng);
-            let [sx,sy]=z.pending_move.take().expect("prepared harness movement");
+            if z.native_owned || z.combat_dead || z.combat_reacting || z.combat_prone {
+                z.pending_move = None;
+                continue;
+            }
+            z.prepare_move(p, &mut self.rng);
+            let [sx, sy] = z.pending_move.take().expect("prepared harness movement");
             let mut zp = Player {
                 x: z.x,
                 y: z.y,
@@ -679,6 +734,7 @@ impl World {
         self.clock_events = self
             .clock
             .as_mut()
+            .filter(|_| !self.clock_followed)
             .map_or_else(Vec::new, |clock| clock.advance(false));
         self.tick += 1;
     }
@@ -740,23 +796,40 @@ mod world_tests {
     }
     #[test]
     fn standing_shove_pauses_harness_chase_without_fake_displacement() {
-        let c=Collision::default();
-        let mut w=World::new(1,Player{x:0.5,y:0.5,z:0},&c,0,0);
-        let mut z=Zombie::new(2.0,0.5,0,3.0);
-        z.pending_move=Some([-0.04,0.0]);
-        let contact=ShoveContact{hit_force:0.4,hit_direction:[0.5,0.0],
-            stagger_time_mod:0.5,knocked_down:false};
+        let c = Collision::default();
+        let mut w = World::new(
+            1,
+            Player {
+                x: 0.5,
+                y: 0.5,
+                z: 0,
+            },
+            &c,
+            0,
+            0,
+        );
+        let mut z = Zombie::new(2.0, 0.5, 0, 3.0);
+        z.pending_move = Some([-0.04, 0.0]);
+        let contact = ShoveContact {
+            hit_force: 0.4,
+            hit_direction: [0.5, 0.0],
+            stagger_time_mod: 0.5,
+            knocked_down: false,
+        };
         z.receive_shove(contact);
-        assert_eq!(z.last_shove,Some(contact));
-        assert_eq!(z.stagger_delay,20.0);
+        assert_eq!(z.last_shove, Some(contact));
+        assert_eq!(z.stagger_delay, 20.0);
         w.zombies.push(z);
         for _ in 0..20 {
-            w.step(&c,(0.0,0.0));
-            assert_eq!((w.zombies[0].x,w.zombies[0].y,w.zombies[0].heading),(2.0,0.5,3.0));
+            w.step(&c, (0.0, 0.0));
+            assert_eq!(
+                (w.zombies[0].x, w.zombies[0].y, w.zombies[0].heading),
+                (2.0, 0.5, 3.0)
+            );
         }
-        assert_eq!(w.zombies[0].stagger_delay,0.0);
-        w.step(&c,(0.0,0.0));
-        assert!(w.zombies[0].x<2.0);
+        assert_eq!(w.zombies[0].stagger_delay, 0.0);
+        w.step(&c, (0.0, 0.0));
+        assert!(w.zombies[0].x < 2.0);
     }
 
     #[test]
@@ -1063,20 +1136,30 @@ mod world_tests {
     }
     #[test]
     fn prepared_zombie_motion_is_consumed_once_and_keeps_its_level() {
-        let c=Collision::default();
-        let mut w=World::new(7,Player{x:1.5,y:1.5,z:0},&c,0,0);
-        w.zombies.push(Zombie::new(2.5,1.5,0,0.0));
+        let c = Collision::default();
+        let mut w = World::new(
+            7,
+            Player {
+                x: 1.5,
+                y: 1.5,
+                z: 0,
+            },
+            &c,
+            0,
+            0,
+        );
+        w.zombies.push(Zombie::new(2.5, 1.5, 0, 0.0));
         w.prepare_zombie_steps();
-        let pending=w.zombies[0].pending_move;
+        let pending = w.zombies[0].pending_move;
         w.prepare_zombie_steps();
-        assert_eq!(w.zombies[0].pending_move,pending);
+        assert_eq!(w.zombies[0].pending_move, pending);
         // Simulate the contact solver's correction.
-        w.zombies[0].pending_move=Some([0.025,0.0]);
-        w.player.z=1;
-        w.step(&c,(0.0,0.0));
-        assert_eq!(w.zombies[0].x,2.5+0.025);
-        assert_eq!(w.zombies[0].z,0);
-        assert_eq!(w.zombies[0].pending_move,None);
+        w.zombies[0].pending_move = Some([0.025, 0.0]);
+        w.player.z = 1;
+        w.step(&c, (0.0, 0.0));
+        assert_eq!(w.zombies[0].x, 2.5 + 0.025);
+        assert_eq!(w.zombies[0].z, 0);
+        assert_eq!(w.zombies[0].pending_move, None);
     }
     #[test]
     fn zombies_stay_inside_walls_and_approach() {

@@ -234,7 +234,7 @@ impl CharacterTraitDefinitions {
     }
 
     /// CharacterTraitDefinition.isMutuallyExclusive(other) of definition `a`.
-    fn is_mutually_exclusive(&self, a: usize, other: usize) -> bool {
+    pub fn is_mutually_exclusive(&self, a: usize, other: usize) -> bool {
         let other_type = Some(self.definitions[other].character_trait_type.clone());
         let d = &self.definitions[a];
         if d.mutually_exclusive_traits.contains(&other_type) {

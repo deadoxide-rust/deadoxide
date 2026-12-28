@@ -1,0 +1,79 @@
+# Cases of tools/oracle.sh msmain (MainScreenStateMainProbe and pz-dump msmain): zombie.gameStates.MainScreenState.main's
+# two argument passes. Fields are separated by TABs.
+#   args<TAB><props><TAB>arg1<TAB>arg2...   one argument vector; <props> is "-" or ";"-separated k=v of the two system
+#                                           properties main reads (kb = zomboid.ConsoleDotTxtSizeKB, debug = debug);
+#                                           an argument <null> is a Java null, an empty field the empty string
+#   prop<TAB>key<TAB>value                  one entry of main's "-- listing properties --" loop
+args	-
+args	-	-cachedir=C:/pz cache/x 	-cachedir= foo-cachedir=bar\u0020
+args	-	-cachedir=safemode
+args	-	-console_dot_txt_size_kb=100
+args	-	-console_dot_txt_size_kb= 200000\u0020
+args	-	-console_dot_txt_size_kb=abc
+args	-	-console_dot_txt_size_kb=0
+args	-	-console_dot_txt_size_kb=-5
+args	-	-console_dot_txt_size_kb=+600
+args	-	-console_dot_txt_size_kb=1024	-console_dot_txt_size_kb=safemode
+args	kb=2048
+args	kb=2048	-console_dot_txt_size_kb=4096
+args	kb= 9999 	-console_dot_txt_size_kb=x
+args	kb=nope
+args	-	-useTimeStampedLogFileNames=false
+args	-	-useTimeStampedLogFileNames=FALSE	-useTimeStampedLogFileNames=TRUE
+args	-	-useTimeStampedLogFileNames=1.0
+args	-	-useTimeStampedLogFileNames= 1\u0020
+args	-	-useTimeStampedLogFileNames=yes
+args	-	-useTimeStampedLogFileNames=
+args	-	-debugLogFile=my log..
+args	-	-debugLogFile=\u0020\u0020
+args	-	-debugLogFile=
+args	-	-debugLogFile=a..b...c...
+args	-	-debugLogFile=...
+args	-	-debugLogFile=caf\u00e9-n\u00e3o:x/y
+args	-	-debugLogFile=safemode
+args	-	-debug
+args	-	-imgui
+args	-	-imguidebugviewports
+args	-	-nosound	-aitest	-novoip	-anti-cheats	-debugtranslation
+args	-	xx-debugtranslationyy
+args	-	SAFEMODE
+args	-	-safemode
+args	-	nosafemodeplease
+args	-	-debug	-debug	-nosound	-nosound	-imgui	-imgui
+args	-	-debuglog=Lua,-General,+Sound,-Mod,Bogus,,Default,lua
+args	-	-debuglog=
+args	-	-debuglog=,,,
+args	-	-debuglog=General,-General,+,-,+General
+args	-	-debuglog=Lua	-debuglog=-Lua
+args	-	-debuglog=AnimationRecorder,UnitTest,+Zone-debuglog=Saving
+args	-	+connect	1.2.3.4:16261	+password	secret
+args	-	+connect
+args	-	+connect	-debug
+args	-	+password	<null>
+args	-	+connect	<null>	-debug
+args	-	-modfolders	mods,steam
+args	-	-modfolders
+args	-	-modfolders	a,,b,,
+args	-	-modfolders	,
+args	-	-modfolders	<null>
+args	-	-nosteam
+args	-	-debugcfg=foo.cfg
+args	-	-debugcfg= with spaces\u0020
+args	-	-debugcfg=x	-debugcfg=y	-debug
+args	-	-Debug	-DEBUG	foo		<null>	-nosteam=1
+args	debug=	-debugcfg=d.cfg
+args	debug=1;kb=600
+args	-	-cachedir=/tmp	-debugLogFile=run	-useTimeStampedLogFileNames=false	-console_dot_txt_size_kb=8000	-safemode	+connect	host	-modfolders	steam	-debuglog=Network,-Lua	-debugcfg=c	-novoip	unknown
+prop	java.version	25.0.1
+prop	user.home	C:\Users\someone
+prop	java.class.path	projectzomboid.jar
+prop	sun.boot.library.path	C:\Program Files (x86)\Steam\steamapps\common\ProjectZomboid\jre64\bin
+prop	java.io.tmpdir	C:\Temp
+prop	java.vm.name	OpenJDK 64-Bit Server VM
+prop	exactly.forty	0123456789012345678901234567890123456789
+prop	forty.one	01234567890123456789012345678901234567890
+prop	accents	\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9
+prop	accents41	\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9
+prop	USER.NAME	x
+prop	empty
+prop	slf4j.provider	zombie.core.logger.Slf4jBridge

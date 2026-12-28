@@ -1,0 +1,5 @@
+# the states of the player's StateMachine that the scripts compare with (exercises, fishing, sitting)
+zombie.ai.states.IdleState
+zombie.ai.states.FitnessState
+zombie.ai.states.FishingState
+zombie.iso.IsoChunk

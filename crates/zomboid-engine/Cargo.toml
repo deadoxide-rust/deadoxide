@@ -14,6 +14,8 @@ path = "src/bin/pz-dump.rs"
 roxmltree = "0.21"
 # zombie.iso.worldgen.maps.BiomeRaster: decode per-cell biome PNGs without native image libraries.
 png = "0.17"
+# zombie.world.scripts.VersionHash: Guava's sha256 of a script's version string.
+sha2 = "0.10"
 
 # zombie.vehicles.VehiclesDB2.SQLStore and the other SQLite stores of a save; not in the browser build.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -21,5 +23,3 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # zombie.erosion.ErosionData.Square.rands: the 8100-entry table is read from the player's own jar at run time.
 zip = { version = "2.6.1", default-features = false, features = ["deflate"] }
 
-[dev-dependencies]
-sha2 = "0.10"

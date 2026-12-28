@@ -1,0 +1,194 @@
+# MenuScreensProbe / pz-dump menuscreens: x y left key dump (UI pixels of the probe's 1280 x 720 screen; key = LWJGL
+# code held, 1 = Escape; dump 1 = print every TextureDraw of that frame). The main menu's labels (MainScreen.lua,
+# no save, no Steam): TUTORIAL (y 381 in menuinput), SOLO, multiplayer, coop, separator, OPTIONS, MODS, CREDITS (655), EXIT;
+# one label is 52 pixels, the separator 16. 42.23 (measured with PZ_MENU_SCREENS_DEBUG=1): labels 42 pixels, y 367
+# TUTORIAL, 409 SOLO, 451 MULTIPLAYER, 493 HOST, 551 OPTIONS, 593 MODS, 635 CREDITS, 693 EXIT; the clicks below still hit. OPTIONS (y 553) opens MainOptions (getPerformance(), PerformanceSettings);
+# its seven tabs' labels centre at y 115 (x 298 462 574 667 787 904 1016, from the Rust dump of the opened screen);
+# on the key bindings tab the first binding's button is at x 463-539, y 158-180. The new game screen's six mode panels
+# are 211 wide from x 10 (y 438-677), BACK at x 11-92 and NEXT at x 1188-1269 (y 687-709). NEXT on a mode other than
+# Challenges opens MapSpawnSelect, whose world map (UIWorldMapV3 data and renderer) is not ported: left out. A
+# challenge (not Last Stand) whose map has one spawn region goes straight to the profession screen: lists at x 11-423
+# (professions), 433-845 (good traits y 117-349, ADD at 778-846 y 359-381; bad traits y 412-645, ADD y 655-677), RESET
+# at x 946-1068 and NEXT at 1188-1269 (y 687-709). NEXT there (the avatar screen) is not ported: left out.
+0 0 0 0 0
+609 506 0 0 0     # over the terms' ACCEPT
+609 506 1 0 0
+609 506 0 0 0
+609 506 0 0 1     # the main menu
+182 655 0 0 0     # CREDITS
+182 655 1 0 0
+182 655 0 0 0
+182 655 0 0 1     # the credits screen
+182 655 0 1 0     # Escape
+182 655 0 0 0
+182 655 0 0 1     # back at the menu
+170 433 0 0 0     # SOLO
+170 433 1 0 0
+170 433 0 0 0
+170 433 0 0 1     # the new game screen
+321 520 0 0 0     # mode panel: Outbreak
+321 520 1 0 0
+321 520 0 0 0
+321 520 0 0 1
+533 520 0 0 0     # mode panel: Rising
+533 520 1 0 0
+533 520 0 0 0
+533 520 0 0 1
+745 520 0 0 0     # mode panel: Extinction
+745 520 1 0 0
+745 520 0 0 0
+745 520 0 0 1
+956 520 0 0 0     # mode panel: Sandbox
+956 520 1 0 0
+956 520 0 0 0
+956 520 0 0 1
+1168 520 0 0 0     # mode panel: Challenges
+1168 520 1 0 0
+1168 520 0 0 0
+1168 520 0 0 1
+1228 698 0 0 0    # NEXT with Challenges: the challenge list (clickChallenges)
+1228 698 1 0 0
+1228 698 0 0 0
+1228 698 0 0 1
+321 520 0 0 0     # the first challenge
+321 520 1 0 0
+321 520 0 0 0
+321 520 0 0 1
+1228 698 0 0 0     # NEXT: doChallenge, useDefaultSpawnRegion, the profession screen (CharacterCreationProfession)
+1228 698 1 0 0
+1228 698 0 0 0
+1228 698 0 0 1
+200 230 0 0 0     # a profession
+200 230 1 0 0
+200 230 0 0 0
+200 230 0 0 1
+600 135 0 0 0     # a good trait
+600 135 1 0 0
+600 135 0 0 0
+600 135 0 0 1
+812 370 0 0 0     # its ADD
+812 370 1 0 0
+812 370 0 0 0
+812 370 0 0 1
+600 430 0 0 0     # a bad trait
+600 430 1 0 0
+600 430 0 0 0
+600 430 0 0 1
+812 666 0 0 0     # its ADD
+812 666 1 0 0
+812 666 0 0 0
+812 666 0 0 1
+1007 698 0 0 0     # RESET (resetTraits)
+1007 698 1 0 0
+1007 698 0 0 0
+1007 698 0 0 1
+51 698 0 0 0     # BACK: the challenge list
+51 698 1 0 0
+51 698 0 0 0
+51 698 0 0 1
+51 698 0 0 0      # BACK: the modes again
+51 698 1 0 0
+51 698 0 0 0
+51 698 0 0 1
+51 698 0 0 0      # BACK: the main menu
+51 698 1 0 0
+51 698 0 0 0
+51 698 0 0 1
+170 605 0 0 0     # MODS
+170 605 1 0 0
+170 605 0 0 0
+170 605 0 0 1     # the mods screen (ISModsNagPanel over it)
+640 538 0 0 0     # the nag panel's OK
+640 538 1 0 0
+640 538 0 0 0
+640 538 0 0 1
+1167 58 0 0 0     # HELP (ISModsHelpPanel)
+1167 58 1 0 0
+1167 58 0 0 0
+1167 58 0 0 1
+640 662 0 0 0     # the help panel's close
+640 662 1 0 0
+640 662 0 0 0
+640 662 0 0 1
+1042 662 0 0 0     # MODSORDER (ModLoadOrderPanel)
+1042 662 1 0 0
+1042 662 0 0 0
+1042 662 0 0 1
+687 630 0 0 0     # its AUTO
+687 630 1 0 0
+687 630 0 0 0
+687 630 0 0 1
+475 630 0 0 0     # its BACK
+475 630 1 0 0
+475 630 0 0 0
+475 630 0 0 1
+916 662 0 0 0     # MAPSORDER (disabled without map mods)
+916 662 1 0 0
+916 662 0 0 0
+916 662 0 0 1
+236 105 0 0 0     # the filter combo
+236 105 1 0 0
+236 105 0 0 0
+236 105 0 0 1
+236 173 0 0 0     # its third option
+236 173 1 0 0
+236 173 0 0 0
+236 173 0 0 1
+95 137 0 0 0     # the enabled-mods tickbox
+95 137 1 0 0
+95 137 0 0 0
+95 137 0 0 1
+575 137 0 0 0     # the favourites button
+575 137 1 0 0
+575 137 0 0 0
+575 137 0 0 1
+115 662 0 0 0     # BACK (acceptChanges, saveModsFile): the main menu
+115 662 1 0 0
+115 662 0 0 0
+115 662 0 0 1
+170 553 0 0 0     # OPTIONS
+170 553 1 0 0
+170 553 0 0 0
+170 553 0 0 1     # the options screen
+462 115 0 0 0     # options tab: UI
+462 115 1 0 0
+462 115 0 0 0
+462 115 0 0 1
+574 115 0 0 0     # options tab: sound
+574 115 1 0 0
+574 115 0 0 0
+574 115 0 0 1
+667 115 0 0 0     # options tab: key bindings
+667 115 1 0 0
+667 115 0 0 0
+667 115 0 0 1
+787 115 0 0 0     # options tab: accessibility
+787 115 1 0 0
+787 115 0 0 0
+787 115 0 0 1
+904 115 0 0 0     # options tab: controller
+904 115 1 0 0
+904 115 0 0 0
+904 115 0 0 1
+1016 115 0 0 0     # options tab: multiplayer
+1016 115 1 0 0
+1016 115 0 0 0
+1016 115 0 0 1
+298 115 0 0 0     # options tab: display (back to the first)
+298 115 1 0 0
+298 115 0 0 0
+298 115 0 0 1
+667 115 0 0 0     # key bindings tab again
+667 115 1 0 0
+667 115 0 0 0
+667 115 0 0 1
+500 169 0 0 0     # the first key binding's button (ISSetKeybindDialog)
+500 169 1 0 0
+500 169 0 0 0
+500 169 0 0 1     # the dialog
+500 169 0 44 0    # Z (LWJGL 44) held, then released: the new binding
+500 169 0 0 0
+500 169 0 0 1
+500 169 0 1 0     # Escape
+170 553 0 0 0
+170 553 0 0 1

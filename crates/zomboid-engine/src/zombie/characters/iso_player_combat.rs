@@ -63,6 +63,8 @@ pub struct PlayerCombat {
     /// lets them run down is not ported: the stand-in is never updated)
     pub slow_factor: f32,
     pub slow_timer: f32,
+    /// The types of the blood spilled under the player, for the owner of the chunks to take
+    pub floor_blood: Vec<i32>,
 }
 
 impl PlayerCombat {
@@ -77,6 +79,7 @@ impl PlayerCombat {
             blood: [0; BLOOD_PARTS],
             slow_factor: 0.0,
             slow_timer: 0.0,
+            floor_blood: Vec::new(),
         }
     }
 
@@ -177,7 +180,8 @@ impl PlayerCombat {
     /// zombie.characters.IsoGameCharacter.splatBloodFloorBig: a floor splat of `Rand.Next(20)` under the player.
     fn splat_blood_floor_big(&mut self) {
         if self.body.ch.current_square.is_some() {
-            self.body.world.rand.next(20);
+            let kind = self.body.world.rand.next(20);
+            self.floor_blood.push(kind);
         }
     }
 
@@ -590,8 +594,19 @@ impl PlayerCombat {
 }
 
 impl IsoZombie {
+    /// zombie.characters.IsoZombie.getVoiceSoundName (`part` "Voice") and getBiteSoundName ("Bite")
+    pub fn voice_name<R: JavaRandom>(&mut self, rand: &mut RandAbstract<R>, part: &str) -> String {
+        let choice = self.voice_choice(rand);
+        let prefix = self
+            .character
+            .descriptor
+            .as_ref()
+            .map_or("", |d| d.voice_prefix.as_str());
+        crate::zombie::audio::zombie_sounds::voice_name(prefix, self.speed_type, choice, part)
+    }
+
     /// zombie.characters.IsoZombie.getVoiceChoice: drawn once, a sprinter never the third voice.
-    pub(crate) fn voice_choice(&mut self, rand: &mut RandAbstract<Box<dyn JavaRandom>>) -> i32 {
+    pub fn voice_choice<R: JavaRandom>(&mut self, rand: &mut RandAbstract<R>) -> i32 {
         if self.speed_type == -1 {
             return 1;
         }

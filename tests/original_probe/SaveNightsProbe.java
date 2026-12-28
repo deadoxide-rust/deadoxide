@@ -6,7 +6,7 @@ import zombie.GameTime;
 import zombie.core.random.RandStandard;
 public class SaveNightsProbe {
     public static void main(String[] args) throws Exception {
-        RandStandard.INSTANCE.init(); byte[] base=Files.readAllBytes(Path.of(args[0]));
+        byte[] base=Files.readAllBytes(Path.of(args[0]));
         for(int value : new int[]{0,1,3,100}) {
             byte[] bytes=base.clone(); ByteBuffer.wrap(bytes).putInt(12,value);
             var t=new GameTime();

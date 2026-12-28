@@ -1,0 +1,7 @@
+# the timed actions (ISBaseTimedAction:create, setActionAnim, adjustMaxTime) and the sounds they play
+zombie.characters.CharacterTimedActions.LuaTimedActionNew
+zombie.characters.CharacterActionAnims
+zombie.characters.DummyCharacterSoundEmitter
+zombie.scripting.objects.MoodleType
+# what a finished food calls (OnEat)
+zombie.scripting.logic.RecipeCodeOnEat

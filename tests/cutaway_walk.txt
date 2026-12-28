@@ -1,0 +1,26 @@
+# The player's walk past the two-storey house at 8034,11554 - 8041,11565 (levels 0..1) of the save's Continue window.
+# name x y z forwardX forwardY t_ms   (t_ms: the clock of the frame, ms after the probe's fixed start)
+# Every position keeps at most one building in front of the player: the original gathers them in a THashSet of
+# IsoBuilding (identity hash), so with two the order of buildingsToCollapse (and its "changed" answer) varies per run.
+# the street north-west of the house: the house stands between the camera and the player
+nw_behind      8032.5 11551.5 0  0  1    0
+# the same frame again 100 ms later: nothing changed, nothing is recomputed
+nw_behind_2    8032.5 11551.5 0  0  1    100
+# the street south of the house, then east of it (the other house, 8046,11549 - 8060,11569)
+south_street   8037.5 11567.5 0  0 -1    200
+east_street    8044.5 11560.5 0 -1  0    300
+# inside, ground floor: the south-west room (the save's player), facing north then east
+in_sw_room     8036.5 11561.5 0  0 -1    400
+in_sw_room_e   8036.5 11561.5 0  1  0    500
+# the big room east of it, near the south and east walls, then 100 ms later a step west
+in_e_room      8039.5 11562.5 0  1  1    1500
+in_e_room_w    8038.5 11562.5 0 -1 -1    1600
+# the north-west room
+in_nw_room     8035.5 11555.5 0  0 -1    3000
+# back to the south-west room's south wall, and the big room's south-east corner
+in_sw_south    8035.5 11563.5 0  1  0    4000
+in_e_corner    8039.5 11563.5 0  1  0    4100
+# the roof level
+roof           8038.5 11558.5 1  0  1    5000
+# and out again
+nw_behind_3    8032.5 11551.5 0  0  1    6000

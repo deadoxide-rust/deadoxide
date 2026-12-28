@@ -1,0 +1,5 @@
+# A night of a single-player character (BodyProbe scenarios, see tests/player_day_cases.txt)
+# -- asleep on the bed's kinds: the fatigue, the needs and the temperature of a night, before and after `delay`
+25:72000:nutrition+update:9000:stats+nut+moodles+thermo+parts+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,lastsq=1,room=1,roomsize=20,inroom=1,roof=1,building=1,temp=20,tod=22,asleep=1,bed=averageBed,delay=22.4,stat.Fatigue=0.8
+26:72000:nutrition+update:9000:stats+nut+moodles+thermo+parts+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,lastsq=1,room=1,roomsize=20,inroom=1,roof=1,building=1,temp=20,tod=22,asleep=1,bed=goodBedPillow,delay=22.1,stat.Fatigue=0.8,trait=needslesssleep
+27:72000:nutrition+update:9000:stats+nut+moodles+thermo+parts+bodyst+effects+draws:mult=1,mpd=60,sp=1,clock=1,sqfield=1,temp=4,wind=0.3,tod=22,asleep=1,bed=floor,delay=23.5,stat.Fatigue=0.8,stat.Endurance=0.3,trait=needsmoresleep+insomniac

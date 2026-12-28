@@ -1,5 +1,21 @@
 //! JDK behaviours the game's code relies on, reproduced where Rust's std differs.
 
+use crate::org::uncommons::maths::random::cellular_automaton_rng::CellularAutomatonRng;
+
+/// The `line.separator` system property, fixed for the process when it is first read (as the JVM fixes it at start).
+static LINE_SEPARATOR: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// java.lang.System.lineSeparator(): the platform's ("\r\n" on Windows, "\n" elsewhere) unless
+/// [`set_line_separator`] ran first.
+pub fn line_separator() -> &'static str {
+    LINE_SEPARATOR.get_or_init(|| if cfg!(windows) { "\r\n" } else { "\n" })
+}
+
+/// `java -Dline.separator=<sep>`: sets [`line_separator`] for the process; false (and no change) once it is fixed.
+pub fn set_line_separator(sep: &'static str) -> bool {
+    LINE_SEPARATOR.set(sep).is_ok()
+}
+
 /// java.lang.String.trim: strips code units `<= U+0020` from both ends (not Unicode whitespace).
 pub fn trim(s: &str) -> &str {
     s.trim_matches(|c: char| c <= ' ')
@@ -40,6 +56,9 @@ pub fn string_compare_to(a: &str, b: &str) -> std::cmp::Ordering {
 /// The key under which `String.CASE_INSENSITIVE_ORDER` sees two strings as equal: each char upper-cased, then
 /// lower-cased (two strings compare as 0 exactly when these keys are equal).
 pub fn case_insensitive_key(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     s.chars().map(|c| lower(upper(c))).collect()
 }
 
@@ -103,6 +122,8 @@ pub fn math_max_f32(a: f32, b: f32) -> f32 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Random {
     seed: i64,
+    /// A subclass's own `next(int)`: the game's `Rand` (CellularAutomatonRNG extends java.util.Random).
+    source: Option<CellularAutomatonRng>,
 }
 const MULTIPLIER: i64 = 0x5DEECE66D;
 const MASK: i64 = (1 << 48) - 1;
@@ -111,7 +132,19 @@ impl Random {
     pub fn new(seed: i64) -> Self {
         Random {
             seed: (seed ^ MULTIPLIER) & MASK,
+            source: None,
         }
+    }
+    /// The same methods over the generator of the game's `Rand`.
+    pub fn over(source: CellularAutomatonRng) -> Self {
+        Random {
+            seed: 0,
+            source: Some(source),
+        }
+    }
+    /// The generator `over` took, after its draws.
+    pub fn into_source(self) -> Option<CellularAutomatonRng> {
+        self.source
     }
     /// java.util.Random.setSeed(long): the same scrambling as the constructor.
     pub fn set_seed(&mut self, seed: i64) {
@@ -119,6 +152,9 @@ impl Random {
     }
     /// java.util.Random.next(int bits).
     pub fn next(&mut self, bits: u32) -> i32 {
+        if let Some(source) = &mut self.source {
+            return source.next(bits);
+        }
         self.seed = (self.seed.wrapping_mul(MULTIPLIER).wrapping_add(0xB)) & MASK;
         (self.seed >> (48 - bits)) as i32
     }
@@ -220,7 +256,10 @@ pub fn int_hash_map_order(keys_in_insertion_order: &[i32]) -> Vec<usize> {
 }
 
 /// `int_hash_map_order` for a table that started at `initial_capacity` buckets (a power of two).
-pub fn int_hash_map_order_from(keys_in_insertion_order: &[i32], initial_capacity: usize) -> Vec<usize> {
+pub fn int_hash_map_order_from(
+    keys_in_insertion_order: &[i32],
+    initial_capacity: usize,
+) -> Vec<usize> {
     let mut seen = std::collections::HashSet::new();
     let unique: Vec<usize> = (0..keys_in_insertion_order.len())
         .filter(|i| seen.insert(keys_in_insertion_order[*i]))
@@ -303,7 +342,7 @@ impl<V> JavaIntHashMap<V> {
 
     /// java.util.HashMap.containsKey
     pub fn contains_key(&self, key: i32) -> bool {
-        self.keys.iter().any(|k| *k == key)
+        self.keys.contains(&key)
     }
 
     /// java.util.HashMap.getOrDefault
@@ -323,7 +362,7 @@ impl<V> JavaIntHashMap<V> {
 
 /// java.util.HashMap<String, V> filled by `put` only (no removals): `get`, `len`, and iteration in Java's order (see
 /// `hash_map_order`; a `put` over an existing key keeps its position).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct JavaHashMap<V> {
     keys: Vec<String>,
     values: Vec<V>,
@@ -385,6 +424,12 @@ impl<V> JavaHashMap<V> {
             .iter()
             .position(|k| k == key)
             .map(|i| &self.values[i])
+    }
+
+    /// java.util.HashMap.get, for a value that is changed in place
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut V> {
+        let i = self.keys.iter().position(|k| k == key)?;
+        self.values.get_mut(i)
     }
 
     /// java.util.HashMap.size
@@ -1245,6 +1290,183 @@ pub fn file_normalize(s: &str) -> String {
         out.pop();
     }
     out
+}
+
+/// java.io.File.separatorChar: '\' on Windows, '/' elsewhere.
+pub const FILE_SEPARATOR_CHAR: char = if cfg!(windows) { '\\' } else { '/' };
+
+/// java.io.File.separator
+pub const FILE_SEPARATOR: &str = if cfg!(windows) { "\\" } else { "/" };
+
+/// WinNTFileSystem.isLetter: an ASCII letter.
+fn win_is_letter(c: char) -> bool {
+    c.is_ascii_alphabetic()
+}
+
+/// WinNTFileSystem.isSlash: '\' or '/'.
+fn win_is_slash(c: char) -> bool {
+    c == '\\' || c == '/'
+}
+
+/// The path text of `new java.io.File(s)` on Windows (`WinNTFileSystem.normalize`): every '/' becomes '\', repeated
+/// separators collapse (a UNC path keeps its two leading ones), leading separators before a drive letter go, and a
+/// trailing separator goes unless it is the root (`c:\`, `\`, `\\`). The scan that decides whether to normalize at
+/// all is the JDK's (`normalize(String)`), so a path already in that form is returned unchanged.
+pub fn file_normalize_win(path: &str) -> String {
+    let p: Vec<char> = path.chars().collect();
+    let n = p.len();
+    let mut prev = '\0';
+    for i in 0..n {
+        let c = p[i];
+        if c == '/' {
+            return win_normalize_from(&p, if prev == '\\' { i - 1 } else { i });
+        }
+        if c == '\\' && prev == '\\' && i > 1 {
+            return win_normalize_from(&p, i - 1);
+        }
+        if c == ':' && i > 1 {
+            return win_normalize_from(&p, 0);
+        }
+        prev = c;
+    }
+    if prev == '\\' {
+        return win_normalize_from(&p, n - 1);
+    }
+    path.to_string()
+}
+
+/// WinNTFileSystem.normalize(String, int, int)
+fn win_normalize_from(p: &[char], off: usize) -> String {
+    let len = p.len();
+    if len == 0 {
+        return String::new();
+    }
+    let off = if off < 3 { 0 } else { off };
+    let mut sb = String::with_capacity(len);
+    let mut src = if off == 0 {
+        // normalizePrefix
+        let mut src = 0;
+        while src < len && win_is_slash(p[src]) {
+            src += 1;
+        }
+        if len - src >= 2 && win_is_letter(p[src]) && p[src + 1] == ':' {
+            sb.push(p[src]);
+            sb.push(':');
+            src + 2
+        } else if len >= 2 && win_is_slash(p[0]) && win_is_slash(p[1]) {
+            sb.push('\\');
+            1
+        } else {
+            0
+        }
+    } else {
+        sb.extend(&p[..off]);
+        off
+    };
+    while src < len {
+        let c = p[src];
+        src += 1;
+        if win_is_slash(c) {
+            while src < len && win_is_slash(p[src]) {
+                src += 1;
+            }
+            if src == len {
+                let sn: Vec<char> = sb.chars().collect();
+                if (sn.len() == 2 && sn[1] == ':')
+                    || sn.is_empty()
+                    || (sn.len() == 1 && win_is_slash(sn[0]))
+                {
+                    sb.push('\\');
+                }
+                break;
+            }
+            sb.push('\\');
+        } else {
+            sb.push(c);
+        }
+    }
+    sb
+}
+
+/// WinNTFileSystem.prefixLength of a normalized path: 2 for UNC (`\\`), 1 for drive-relative (`\x`), 3 for an
+/// absolute local path (`c:\`), 2 for directory-relative (`c:x`), else 0.
+fn win_prefix_length(path: &str) -> usize {
+    let b: Vec<char> = path.chars().take(3).collect();
+    let (c0, c1) = (b.first().copied(), b.get(1).copied());
+    match (c0, c1) {
+        (None, _) => 0,
+        (Some('\\'), Some('\\')) => 2,
+        (Some('\\'), _) => 1,
+        (Some(c), Some(':')) if win_is_letter(c) => {
+            if b.get(2) == Some(&'\\') {
+                3
+            } else {
+                2
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// WinNTFileSystem.slashify: a '\' put in front of a non-empty path that has none.
+fn win_slashify(p: &str) -> String {
+    if !p.is_empty() && !p.starts_with('\\') {
+        format!("\\{p}")
+    } else {
+        p.to_string()
+    }
+}
+
+/// java.io.File.getAbsolutePath on Windows (`WinNTFileSystem.resolve(File)`) of a path normalized by
+/// [`file_normalize_win`], `user_dir` being `user.dir` (a normalized absolute path). A path relative to another
+/// drive's current folder (`d:x`, `getDriveDirectory`) is taken against that drive's root: UNKNOWN for a drive whose
+/// current folder is elsewhere.
+pub fn file_absolute_win(path: &str, user_dir: &str) -> String {
+    match win_prefix_length(path) {
+        3 => path.to_string(),
+        2 if path.starts_with('\\') => path.to_string(),
+        0 => format!("{user_dir}{}", win_slashify(path)),
+        1 => match win_drive(user_dir) {
+            Some(ud) => format!("{ud}{path}"),
+            None => format!("{user_dir}{path}"),
+        },
+        _ => {
+            let rest = &path[2..];
+            match win_drive(user_dir) {
+                Some(ud) if path.starts_with(ud) => format!("{user_dir}{}", win_slashify(rest)),
+                _ => format!("{}{}", &path[..2], win_slashify(rest)),
+            }
+        }
+    }
+}
+
+/// WinNTFileSystem.getDrive: the `c:` of a path that starts with a drive.
+fn win_drive(path: &str) -> Option<&str> {
+    (win_prefix_length(path) == 3).then(|| &path[..2])
+}
+
+/// `new java.io.File(s).getPath()` on this platform: [`file_normalize_win`] on Windows, [`file_normalize`] elsewhere.
+pub fn file_normalize_native(s: &str) -> String {
+    if cfg!(windows) {
+        file_normalize_win(s)
+    } else {
+        file_normalize(s)
+    }
+}
+
+/// java.io.File.getParent of a path normalized for this platform: on Windows the text before the last '\' (the
+/// prefix itself, `c:\` or `\`, when that separator is part of it; `None` for a bare prefix or no separator), elsewhere
+/// [`file_parent`].
+pub fn file_parent_native(path: &str) -> Option<&str> {
+    if !cfg!(windows) {
+        return file_parent(path);
+    }
+    let prefix = win_prefix_length(path);
+    match path.rfind('\\') {
+        Some(i) if i >= prefix => Some(&path[..i]),
+        _ if prefix > 0 && path.len() > prefix => Some(&path[..prefix]),
+        _ => None,
+    }
 }
 
 /// java.io.File.getParent of a normalized path: the text before the last '/', `None` (Java null) without one.

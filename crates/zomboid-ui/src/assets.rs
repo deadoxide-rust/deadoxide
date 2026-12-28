@@ -164,7 +164,9 @@ impl UiAssets {
         try_push_png(
             &mut pending,
             "tis_logo",
-            &ui_dir.join("Logos").join("TheIndieStoneLogo_Lineart_White.png"),
+            &ui_dir
+                .join("Logos")
+                .join("TheIndieStoneLogo_Lineart_White.png"),
         );
         try_push_pack_sprite(
             &mut pending,
@@ -371,25 +373,32 @@ fn try_push_pack_sprite(
 ) -> bool {
     for pack_name in ["UI.pack", "UI2.pack"] {
         let pack_path = pack_dir.join(pack_name);
-        let Ok(bytes) = std::fs::read(&pack_path) else { continue };
-        let Ok(pages) = zomboid_content::pack::parse_pack(&bytes) else { continue };
+        let Ok(bytes) = std::fs::read(&pack_path) else {
+            continue;
+        };
+        let Ok(pages) = zomboid_content::pack::parse_pack(&bytes) else {
+            continue;
+        };
         for want in candidates {
             for page in &pages {
                 let Some(entry) = page.entries.iter().find(|e| {
                     e.name.eq_ignore_ascii_case(want)
-                        || e.name
-                            .rsplit('/')
-                            .next()
-                            .is_some_and(|base| base.trim_end_matches(".png").eq_ignore_ascii_case(want))
+                        || e.name.rsplit('/').next().is_some_and(|base| {
+                            base.trim_end_matches(".png").eq_ignore_ascii_case(want)
+                        })
                 }) else {
                     continue;
                 };
                 let png_slice = &bytes[page.png.clone()];
                 let mut dec = png::Decoder::new(std::io::Cursor::new(png_slice));
                 dec.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
-                let Ok(mut reader) = dec.read_info() else { continue };
+                let Ok(mut reader) = dec.read_info() else {
+                    continue;
+                };
                 let mut buf = vec![0u8; reader.output_buffer_size()];
-                let Ok(info) = reader.next_frame(&mut buf) else { continue };
+                let Ok(info) = reader.next_frame(&mut buf) else {
+                    continue;
+                };
                 let (pw, ph) = (info.width as usize, info.height as usize);
                 let bpp = match info.color_type {
                     png::ColorType::Rgba => 4,

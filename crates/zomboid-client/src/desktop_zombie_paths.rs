@@ -41,7 +41,6 @@ pub struct PathServiceMetrics {
 #[derive(Default)]
 struct Mailbox {
     stop: bool,
-    revision: u64,
     topology: Option<Arc<Tasks>>,
     aggro: VecDeque<PathFindRequest>,
     other: VecDeque<PathFindRequest>,
@@ -53,12 +52,6 @@ struct Mailbox {
 
 impl Mailbox {
     fn publish(&mut self, revision: u64, tasks: Arc<Tasks>) {
-        self.metrics.cancelled += self.active.len() as u64;
-        self.active.clear();
-        self.aggro.clear();
-        self.other.clear();
-        self.answers.clear();
-        self.revision = revision;
         self.topology = Some(tasks);
         self.metrics.topology_revision = revision;
         self.metrics.topology_updates += 1;
@@ -110,7 +103,7 @@ fn run_worker(shared: Shared, bounds: (i32, i32, i32, i32)) {
     let mut installed = Arc::new(Tasks::new());
     let mut next_update = Instant::now();
     loop {
-        let (revision, topology, requests) = {
+        let (topology, requests) = {
             let Ok(mut m) = lock.lock() else {
                 return;
             };
@@ -135,14 +128,14 @@ fn run_worker(shared: Shared, bounds: (i32, i32, i32, i32)) {
                     m = guard;
                 }
             }
-            let revision = m.revision;
             let topology = m.topology.take();
             // PolygonalMap2.updateThread: at most two uncancelled requests.
             let requests: Vec<_> = (0..2).filter_map(|_| m.pop()).collect();
             m.metrics.in_flight = requests.len();
-            (revision, topology, requests)
+            (topology, requests)
         };
         let start = Instant::now();
+        let _t = zomboid_engine::perf::span("zombie paths");
         if let Some(topology) = topology {
             map.map.chunks.retain(|key, _| topology.contains_key(key));
             for (key, task) in topology.iter() {
@@ -154,7 +147,7 @@ fn run_worker(shared: Shared, bounds: (i32, i32, i32, i32)) {
             map.mark_rebuild();
         }
         for request in requests {
-            // Retargeting, eviction and topology updates can cancel work while
+            // Retargeting and eviction can cancel work while
             // a previous request searches. Never hold the mailbox during A*.
             {
                 let Ok(m) = lock.lock() else {
@@ -163,7 +156,7 @@ fn run_worker(shared: Shared, bounds: (i32, i32, i32, i32)) {
                 if m.stop {
                     return;
                 }
-                if m.revision != revision || !m.active.contains(&request.id) {
+                if !m.active.contains(&request.id) {
                     continue;
                 }
             }
@@ -182,7 +175,7 @@ fn run_worker(shared: Shared, bounds: (i32, i32, i32, i32)) {
             let Ok(mut m) = lock.lock() else {
                 return;
             };
-            if m.revision != revision || !m.active.contains(&request.id) {
+            if !m.active.contains(&request.id) {
                 m.metrics.stale_results += answers.len() as u64;
                 continue;
             }
@@ -207,7 +200,7 @@ fn run_worker(shared: Shared, bounds: (i32, i32, i32, i32)) {
 
 pub struct ResidentZombiePaths {
     tasks: Arc<Tasks>,
-    candidates: HashMap<(i32,i32),u64>,
+    candidates: HashMap<(i32, i32), u64>,
     revision: u64,
     next_id: u64,
     routes: HashMap<u64, usize>,
@@ -253,8 +246,8 @@ impl ResidentZombiePaths {
     /// Scene publication/rebuild revisions are conservative change candidates
     /// (including edited chunks and their halo). Only an exact changed native
     /// task (bits, costs, level bounds, slopes) advances topology generation.
-    /// Cosmetic publications do not invalidate paths.
-    fn refresh(&mut self, scene: &Scene) -> Result<bool, String> {
+    /// Requests and paths outlive it, as chunk tasks do in PolygonalMap2: chunks arrive all the time in a moving car.
+    fn refresh(&mut self, scene: &Scene) -> Result<(), String> {
         let start = Instant::now();
         let st = scene
             .state
@@ -267,9 +260,11 @@ impl ResidentZombiePaths {
         let mut changes = Vec::new();
         for chunk in &st.chunks {
             let key = (chunk.wx, chunk.wy);
-            let candidate=scene.fbo_chunk_revision(chunk.wx,chunk.wy);
-            if self.candidates.get(&key)==Some(&candidate)&&self.tasks.contains_key(&key){continue;}
-            self.candidates.insert(key,candidate);
+            let candidate = scene.fbo_chunk_revision(chunk.wx, chunk.wy);
+            if self.candidates.get(&key) == Some(&candidate) && self.tasks.contains_key(&key) {
+                continue;
+            }
+            self.candidates.insert(key, candidate);
             if !self
                 .tasks
                 .get(&key)
@@ -288,7 +283,7 @@ impl ResidentZombiePaths {
             let keys: HashSet<_> = st.chunks.iter().map(|c| (c.wx, c.wy)).collect();
             let tasks = Arc::make_mut(&mut self.tasks);
             tasks.retain(|key, _| keys.contains(key));
-            self.candidates.retain(|key,_|keys.contains(key));
+            self.candidates.retain(|key, _| keys.contains(key));
             tasks.extend(changes);
         }
         let (lock, wake) = &*self.shared;
@@ -302,7 +297,7 @@ impl ResidentZombiePaths {
             m.publish(self.revision, Arc::clone(&self.tasks));
             wake.notify_one();
         }
-        Ok(changed)
+        Ok(())
     }
 
     /// One main-thread pump per simulation tick. Never runs the A* search.
@@ -318,14 +313,7 @@ impl ResidentZombiePaths {
         {
             return Err("PMThread stopped unexpectedly".into());
         }
-        let changed = self.refresh(scene)?;
-        if changed {
-            for actor in actors.iter_mut().flatten() {
-                let p = &actor.character.moving;
-                actor.path.invalidate_live_route((p.x, p.y, p.z));
-            }
-            self.routes.clear();
-        }
+        self.refresh(scene)?;
         self.routes.retain(|id, slot| {
             actors
                 .get(*slot)
@@ -449,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn mailbox_cancels_retargeted_slots_and_invalidates_old_topology() {
+    fn mailbox_cancels_retargeted_slots_and_keeps_requests_over_new_topology() {
         let mut m = Mailbox::default();
         m.publish(1, Arc::new(Tasks::new()));
         m.enqueue(request(1, false));
@@ -462,8 +450,9 @@ mod tests {
         assert_eq!(m.pop().expect("ordinary request").id, 1);
         m.answers.push_back(request(1, false));
         m.publish(2, Arc::new(Tasks::new()));
-        assert!(m.active.is_empty() && m.answers.is_empty() && m.pop().is_none());
-        assert_eq!(m.metrics.cancelled, 3);
+        assert!(m.active.contains(&1) && m.active.contains(&3));
+        assert_eq!(m.answers.len(), 1);
+        assert_eq!(m.metrics.cancelled, 1);
         assert_eq!(m.metrics.topology_revision, 2);
         assert_eq!(m.metrics.topology_updates, 2);
     }

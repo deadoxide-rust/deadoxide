@@ -312,7 +312,6 @@ pub fn declare(o: &mut CoreOptions) {
         false,
         Opt::boolean("modelTextureMipmaps", false),
     );
-    o.add("optionTexture2x", false, Opt::boolean("texture2x", true));
     o.add(
         "optionHighResPlacedItems",
         false,
@@ -332,11 +331,6 @@ pub fn declare(o: &mut CoreOptions) {
         "optionScreenFilter",
         false,
         Opt::string_values("screenFilter", "nearest", &["nearest", "linear"]),
-    );
-    o.add(
-        "optionZoomLevels1x",
-        false,
-        Opt::array("zoomLevels1x", Opt::int("element", 25, 250, 100), ";", ""),
     );
     o.add(
         "optionZoomLevels2x",
@@ -379,6 +373,16 @@ pub fn declare(o: &mut CoreOptions) {
         Opt::boolean("panCameraWhileDriving", false),
     );
     o.add(
+        "optionShowConnectionInfo",
+        false,
+        Opt::boolean("showConnectionInfo", false),
+    );
+    o.add(
+        "optionShowServerInfo",
+        false,
+        Opt::boolean("showServerInfo", false),
+    );
+    o.add(
         "optionShowChatTimestamp",
         false,
         Opt::boolean("showChatTimestamp", false),
@@ -417,11 +421,6 @@ pub fn declare(o: &mut CoreOptions) {
         "optionTemperatureDisplayCelsius",
         false,
         Opt::boolean("temperatureDisplayCelsius", false),
-    );
-    o.add(
-        "optionDoVideoEffects",
-        false,
-        Opt::boolean("doVideoEffects", true),
     );
     o.add(
         "optionDoWindSpriteEffects",
@@ -630,11 +629,6 @@ pub fn declare(o: &mut CoreOptions) {
         Opt::boolean("showYourUsername", true),
     );
     o.add(
-        "populateServerListOnStart",
-        false,
-        Opt::boolean("populateServerListOnStart", false),
-    );
-    o.add(
         "optionMpTextColor",
         false,
         Opt::array(
@@ -665,11 +659,6 @@ pub fn declare(o: &mut CoreOptions) {
         "optionActiveControllerGuids",
         true,
         Opt::array("controller", Opt::string_max("element", "", 256), ",", "").multi_line(),
-    );
-    o.add(
-        "optionDoneNewSaveFolder",
-        true,
-        Opt::boolean("doneNewSaveFolder", false),
     );
     o.add("optionFogQuality", true, Opt::int("fogQuality", 0, 2, 0));
     o.add(

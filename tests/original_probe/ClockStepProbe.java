@@ -10,7 +10,7 @@ public class ClockStepProbe {
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-time-probe");
         ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         LuaManager.init();
         PerformanceSettings.setLockFPS(30);
         Method stamp = GameTime.class.getDeclaredMethod("setMinutesStamp"); stamp.setAccessible(true);

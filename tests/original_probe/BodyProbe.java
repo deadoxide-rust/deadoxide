@@ -14,6 +14,7 @@ import zombie.core.random.RandStandard;
 import zombie.iso.CellLoader;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoChunk;
+import zombie.characters.ClothingWetness;
 import zombie.iso.IsoGridSquare;
 import zombie.iso.IsoWorld;
 import zombie.iso.weather.ClimateManager;
@@ -90,6 +91,8 @@ public class BodyProbe {
         "burntToDeath"};
     static final String[] CHAR_FIELDS = {"bleedingLevel", "painEffect", "painDelta", "reduceInfectionPower", "timeSinceLastSmoke", "forceWakeUp",
         "moveSpeed", "health", "maxWeight", "corpseSicknessRate"};
+    static final String[] EFFECT_FIELDS = {"betaEffect", "betaDelta", "depressEffect", "depressFirstTakeTime", "sleepingTabletEffect",
+        "sleepingTabletDelta", "idleSquareTime"};
     static final String[] THERMO_FIELDS = {"setPoint", "metabolicRate", "metabolicRateReal", "metabolicTarget", "bodyHeatDelta", "coreHeatDelta",
         "thermalDamage", "damageCounter", "thermalDuration", "totalHeatRaw", "totalHeat", "primTotal", "secTotal", "externalAirTemperature",
         "airTemperature", "airAndWindTemp", "rateOfChangeCounter", "coreCelciusCache", "coreRateOfChange", "fluidsMultiplier", "energyMultiplier",
@@ -158,13 +161,18 @@ public class BodyProbe {
         throw new NoSuchFieldException(name);
     }
 
+    static zombie.inventory.types.Clothing worn(IsoPlayer pl, String index) {
+        return (zombie.inventory.types.Clothing) pl.getWornItems().getItemByIndex(Integer.parseInt(index));
+    }
+
     // Per scenario "seed:ticks:run:every:show[:options]":
-    //  - run: the updates one tick makes, joined by '+', in that order (nutrition, calc, moodles, body)
+    //  - run: the updates one tick makes, joined by '+', in that order (nutrition, calc, moodles, body, or
+    //    update: the whole IsoGameCharacter.updateInternal)
     //  - every: a TICK line is printed on ticks 1..3 and on every `every`-th tick; show: its sections joined by '+'
-    //    (stats, nut, traits, draws)
+    //    (stats, nut, traits, draws, effects: the medicines and the idle time)
     //  - options: name=value pairs separated by ',': mpd (GameTime minutesPerDay), mult (GameTime multiplier),
     //    sb.<Name> (a sandbox option), stat.<Name>, weight, cal, carb, lip, prot (Nutrition), trait (ids joined by '+'),
-    //    moving, running, sprint, sneak, asleep, sit (0/1 flags)
+    //    moving, running, sprint, sneak, asleep, sit (0/1 flags), sp (1: single player), clock (1: the time of day runs)
     static void scenario(PrintStream out, String spec, IsoCell cell) throws Exception {
         String[] p = spec.split(":", 6);
         long seed = Long.parseLong(p[0]);
@@ -190,18 +198,28 @@ public class BodyProbe {
             if (found == null) throw new IllegalStateException("no square for room=" + o.get("room"));
             sq = found;
         }
+        // roomsize=N: the room of the square counts N squares (the loaded chunks leave its list empty)
+        List<Runnable> restore = new ArrayList<>();
+        if (o.containsKey("roomsize")) {
+            java.util.List<IsoGridSquare> squares = sq.getRoom().getSquares();
+            List<IsoGridSquare> had = new ArrayList<>(squares);
+            squares.clear();
+            for (int i = 0; i < Integer.parseInt(o.get("roomsize")); i++) squares.add(sq);
+            restore.add(() -> { squares.clear(); squares.addAll(had); });
+        }
         pl.setCurrent(sq);
         pl.setX(sq.getX() + 0.5f);
         pl.setY(sq.getY() + 0.5f);
         pl.setZ(sq.getZ());
         if (o.getOrDefault("sqfield", "0").equals("1")) setField(pl, "square", sq);
+        // lastsq=1: the character stood on the square before
+        if (o.getOrDefault("lastsq", "0").equals("1")) pl.setLast(sq);
         // the world: the clock multiplier and the day length, the sandbox options of the scenario
         GameTime gt = GameTime.instance;
         float oldMult = gt.getTrueMultiplier();
         float oldMpd = gt.getMinutesPerDay();
         gt.setMultiplier(Float.parseFloat(o.getOrDefault("mult", "1.0")));
         setField(gt, "minutesPerDay", Float.parseFloat(o.getOrDefault("mpd", "30.0")));
-        List<Runnable> restore = new ArrayList<>();
         restore.add(() -> { gt.setMultiplier(oldMult); try { setField(gt, "minutesPerDay", oldMpd); } catch (Exception e) { throw new RuntimeException(e); } });
         // the game clock: time of day and nights survived (the world age the player's hours survived come from)
         float oldTod = gt.getTimeOfDay();
@@ -245,9 +263,37 @@ public class BodyProbe {
             else if (k.equals("running")) pl.setRunning(v.equals("1"));
             else if (k.equals("sprint")) pl.setSprinting(v.equals("1"));
             else if (k.equals("sneak")) pl.setSneaking(v.equals("1"));
-            else if (k.equals("asleep")) pl.setAsleep(v.equals("1"));
+            else if (k.equals("asleep")) {
+                pl.setAsleep(v.equals("1"));
+                // SleepingEvent.wakeUp sets the game's speed and saves; no save here
+                if (v.equals("1") && zombie.ui.UIManager.getSpeedControls() == null) {
+                    zombie.ui.UIManager.speedControls = new zombie.ui.SpeedControls();
+                    zombie.core.Core.getInstance().setNoSave(true);
+                    restore.add(() -> { zombie.ui.UIManager.speedControls = null; zombie.core.Core.getInstance().setNoSave(false); });
+                }
+            }
             else if (k.equals("sit")) pl.setSitOnGround(v.equals("1"));
             else if (k.equals("bed")) pl.setBedType(v);
+            // wear=A+B: put on in that order, whole, dry and in no container (its weight is not carried); wet.<worn index>,
+            // cond.<index>, hole.<index>.<BloodBodyPartType index>; umbrella: in the second hand
+            else if (k.equals("wear")) {
+                for (String t : v.split("\\+")) {
+                    zombie.inventory.types.Clothing c = zombie.inventory.InventoryItemFactory.CreateItem(t);
+                    pl.getWornItems().setItem(c.getBodyLocation(), c);
+                    // the wetness of an item taken from the ground a moment ago
+                    setField(c, "container", pl.getInventory());
+                    setField(c, "lastWetnessUpdate", (float) gt.getWorldAgeHours() - 0.5F);
+                }
+                pl.updateDiscomfortModifiers();
+                ((ClothingWetness) g(pl, "clothingWetness")).changed = true;
+            }
+            else if (k.startsWith("wet.")) worn(pl, k.substring(4)).setWetness(Float.parseFloat(v));
+            else if (k.startsWith("cond.")) worn(pl, k.substring(5)).setCondition(Integer.parseInt(v));
+            else if (k.startsWith("hole.")) {
+                String[] kp = k.split("\\.");
+                worn(pl, kp[1]).getVisual().setHole(zombie.characterTextures.BloodBodyPartType.FromIndex(Integer.parseInt(kp[2])));
+            }
+            else if (k.equals("umbrella")) setField(pl, "secondaryHandItem", zombie.inventory.InventoryItemFactory.CreateItem("Base.UmbrellaBlack"));
             else if (k.equals("delay")) pl.setDelayToSleep(Float.parseFloat(v));
             else if (k.equals("fitness")) pl.setPerkLevelDebug(zombie.characters.skills.PerkFactory.Perks.Fitness, Integer.parseInt(v));
             else if (k.equals("strength")) pl.setPerkLevelDebug(zombie.characters.skills.PerkFactory.Perks.Strength, Integer.parseInt(v));
@@ -271,6 +317,22 @@ public class BodyProbe {
                 restore.add(() -> { so2.sleepAllowed.setValue(oa); so2.sleepNeeded.setValue(on); });
             }
         }
+        // sp=1: the player of a single-player game (no server, the local instance in slot 0)
+        if (o.getOrDefault("sp", "0").equals("1")) {
+            // the models of the wounds are on already: Bandages.update makes none (a new item draws from Rand)
+            BodyDamage was = pl.getBodyDamage();
+            for (BodyPart bp : was.getBodyParts()) was.getBodyPartsLastState(bp.getType()).copy(bp);
+            IsoPlayer oldInstance = IsoPlayer.getInstance();
+            IsoPlayer old0 = IsoPlayer.players[0];
+            zombie.network.GameServer.server = false;
+            IsoPlayer.setInstance(pl);
+            IsoPlayer.players[0] = pl; zombie.iso.IsoCamera.setCameraCharacter(pl); zombie.iso.IsoCamera.frameState.camCharacter = pl;
+            // what the constructor leaves out on a server
+            for (String fn : new String[] {"alpha", "targetAlpha"}) setField(pl, fn, new float[] {1.0F, 1.0F, 1.0F, 1.0F});
+            restore.add(() -> { zombie.network.GameServer.server = true; IsoPlayer.setInstance(oldInstance); IsoPlayer.players[0] = old0; zombie.iso.IsoCamera.setCameraCharacter(null); zombie.iso.IsoCamera.frameState.camCharacter = null; });
+        }
+        // clock=1: the game clock and the hours survived run with the ticks
+        boolean clock = o.getOrDefault("clock", "0").equals("1");
         set(RandStandard.INSTANCE, RandAbstract.class, "rand", new Random(seed));
         set(RandStandard.INSTANCE, RandAbstract.class, "id", 0);
         out.println("ENV tod=" + f(gt.getTimeOfDay()) + " nights=" + gt.getNightsSurvived() + " mult=" + f(gt.getMultiplier()) + " delta=" + f(gt.getTimeDelta()) + " gwsslu=" + f(gt.getGameWorldSecondsSinceLastUpdate())
@@ -296,17 +358,39 @@ public class BodyProbe {
             + " hours=" + d(pl.getHoursSurvived()) + " corpses=" + zombie.iso.CorpseCount.instance.getCorpseCount(pl) + " cdm=" + f(pl.getClothingDiscomfortModifier())
             + " mwbase=" + pl.getMaxWeightBase() + " mwdelta=" + f(pl.getMaxWeightDelta()) + " roof=" + (sq.haveRoof ? 1 : 0) + " health=" + f(pl.getHealth())
             + " allowsprint=" + (pl.isAllowSprint() ? 1 : 0) + " movespeed=" + f((Float) g(pl, "moveSpeed"))
-            + " rain=" + f(clim.getRainIntensity()) + " humidity=" + f(clim.getHumidity()));
+            + " rain=" + f(clim.getRainIntensity()) + " humidity=" + f(clim.getHumidity()) + " rsize=" + sq.getRoomSize());
         BodyDamage bd = pl.getBodyDamage();
         Method calc = IsoGameCharacter.class.getDeclaredMethod("calculateStats");
         calc.setAccessible(true);
+        Method update = IsoGameCharacter.class.getDeclaredMethod("updateInternal");
+        update.setAccessible(true);
         for (int n = 1; n <= ticks; n++) {
+            if (clock) {
+                float hours = gt.getGameWorldSecondsSinceLastUpdate() / 3600.0F;
+                float tod = gt.getTimeOfDay();
+                setField(gt, "lastTimeOfDay", tod);
+                tod += hours;
+                if (tod >= 24.0F) {
+                    tod -= 24.0F;
+                    setField(gt, "nightsSurvived", gt.getNightsSurvived() + 1);
+                }
+                setField(gt, "timeOfDay", tod);
+                pl.setHoursSurvived(pl.getHoursSurvived() + hours);
+            }
+            // blood=v: the skin has this much blood on one part and none elsewhere (what a wound adds is OutfitRNG's)
+            if (o.containsKey("blood")) {
+                zombie.core.skinnedmodel.visual.HumanVisual visual = pl.getHumanVisual();
+                for (int i = 0; i < zombie.characterTextures.BloodBodyPartType.MAX.index(); i++)
+                    visual.setBlood(zombie.characterTextures.BloodBodyPartType.FromIndex(i), i == 0 ? Float.parseFloat(o.get("blood")) : 0.0F);
+            }
             for (String r : run) {
                 switch (r) {
                     case "nutrition" -> pl.getNutrition().update();
                     case "calc" -> calc.invoke(pl);
                     case "moodles" -> pl.getMoodles().Update();
                     case "body" -> bd.Update();
+                    // the whole of IsoGameCharacter.updateInternal, in the original's own order
+                    case "update" -> update.invoke(pl);
                     default -> throw new IllegalArgumentException("run " + r);
                 }
             }
@@ -340,6 +424,10 @@ public class BodyProbe {
                             sb.append(" traits");
                             for (CharacterTrait t : pl.getCharacterTraits().getKnownTraits()) sb.append(' ').append(t);
                         }
+                        case "effects" -> {
+                            sb.append(" effects");
+                            for (String fn : EFFECT_FIELDS) sb.append(' ').append(fv(pl, fn));
+                        }
                         case "draws" -> sb.append(" draws=").append(g(RandStandard.INSTANCE, "id"));
                         case "thermo" -> {
                             zombie.characters.BodyDamage.Thermoregulator t = pl.getBodyDamage().getThermoregulator();
@@ -355,6 +443,14 @@ public class BodyProbe {
                             for (BodyPart bp : pl.getBodyDamage().getBodyParts()) {
                                 sb.append(" | ").append(f(bp.getPain()));
                                 for (String fn : PART_FIELDS) sb.append(' ').append(fv(bp, fn));
+                            }
+                        }
+                        case "worn" -> {
+                            sb.append(" worn");
+                            for (int wi = 0; wi < pl.getWornItems().size(); wi++) {
+                                zombie.inventory.InventoryItem c = pl.getWornItems().getItemByIndex(wi);
+                                sb.append(" | ").append(c.getFullType()).append(c.getVisual() == null ? " novisual " : " ").append(f(c.getWetness()))
+                                    .append(' ').append(f((Float) g(c, "lastWetnessUpdate"))).append(' ').append(c.getCondition());
                             }
                         }
                         case "bodyst" -> {

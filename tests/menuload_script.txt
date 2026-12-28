@@ -1,0 +1,42 @@
+# tools/oracle.sh menuload: MenuScreensProbe with one save seeded in the scratch cache (Saves/Sandbox/Test: a world
+# version 249 map_ver.bin of "Muldraugh, KY", the folder's mtime fixed; run in UTC), so the main menu shows LOAD.
+# Lines: `x y left key dump` (see tests/menuscreens_script.txt); `file`/`mtime` lines are the seeds.
+file Saves/Sandbox/Test/map_ver.bin \x00\x00\x00\xf9\x00\x00\x00\x0d\x00\x4d\x00\x75\x00\x6c\x00\x64\x00\x72\x00\x61\x00\x75\x00\x67\x00\x68\x00\x2c\x00\x20\x00\x4b\x00\x59
+mtime Saves/Sandbox/Test 1700000000000
+0 0 0 0 0
+609 506 0 0 0     # over the terms' ACCEPT
+609 506 1 0 0
+609 506 0 0 0
+609 506 0 0 1     # the main menu, LOAD at the top
+165 388 0 0 0     # LOAD
+165 388 1 0 0
+165 388 0 0 0
+165 388 0 0 1     # the load screen (getSaveInfo, getTextureFromSaveDir, getMapInfo)
+165 388 0 0 0
+165 388 0 0 1
+200 110 0 0 0     # the save's row
+200 110 1 0 0
+200 110 0 0 0
+200 110 0 0 1
+1032 698 0 0 0    # DELETE: the confirmation modal
+1032 698 1 0 0
+1032 698 0 0 0
+1032 698 0 0 1
+1032 698 0 0 0
+1032 698 0 0 1
+695 398 0 0 0     # its NO
+695 398 1 0 0
+695 398 0 0 0
+695 398 0 0 1
+1133 698 0 0 0    # CONFIG: the save's config panel
+1133 698 1 0 0
+1133 698 0 0 0
+1133 698 0 0 1
+1133 698 0 0 0
+1133 698 0 0 1
+51 698 0 0 0      # BACK: the main menu
+51 698 1 0 0
+51 698 0 0 0
+51 698 0 0 1
+51 698 0 0 0
+51 698 0 0 1

@@ -1,0 +1,7 @@
+# the tile sprites and their properties (CustomTileProps.lua) and the erosion system (DebugDemoTime.lua, WinterIsComing.lua)
+zombie.iso.sprite.IsoSpriteManager
+zombie.core.properties.IsoPropertyType
+zombie.iso.SpriteDetails.IsoObjectType
+zombie.erosion.ErosionMain
+zombie.erosion.ErosionConfig
+zombie.erosion.season.ErosionSeason

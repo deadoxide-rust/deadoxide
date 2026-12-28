@@ -32,6 +32,39 @@ Then open `docs/COMPATIBILITY.md` for the area you touch. A row that says UNKNOW
 
 If there is no oracle for the area, **make one first** (see the `zomboid-oracle` skill), then fix the port.
 
+## 1b. Plan a slice: the reach map
+
+Before porting a method, map what it reaches in the original's bytecode (JDK 25, not the game's JRE):
+
+```sh
+$JAVA_HOME/bin/java tools/Reach.java 'zombie.characters.IsoSurvivor.<init>:SurvivorDesc' --depth 2   # the plan
+$JAVA_HOME/bin/java tools/Reach.java 'zombie.characters.IsoSurvivor.<init>:SurvivorDesc' --summary   # unported by size
+```
+
+Every reached method once, depth first in call order: `[P]` already cited by a Rust doc comment, `[ ]` not; `RAND`
+draws (keep their order), `EVENT "name"` (Lua runs there), `LUA` calls, `STATIC` writes, `GL`/`NATIVE`. Virtual calls
+resolve from `--self` (default: the receiver's class), so `~` lines are a static guess. Overloads are not told apart
+in the `[P]` mark.
+
+## 1c. Native libraries (REA + Ghidra)
+
+Part of the game logic is native, behind JNI (`natives/*.so`): `libLighting64` (zombie.iso.LightingJNI, 50 exports),
+`libPZPopMan64` (zombie.popman / MapCollisionData, 59), `libPZPathFind64` (zombie.pathfind.nativeCode, 13),
+`libPZBullet64` (zombie.core.physics.Bullet, 98), `libPZClipper64` (zombie.vehicles.ClipperOffset, 19). Vineflower
+does not see them; REA (npm `rea-agents`, MCP server `rea` in Claude Code) with Ghidra 12.2 decompiles them:
+
+```sh
+export GHIDRA_INSTALL_DIR=$HOME/.local/share/ghidra/ghidra_12.2_PUBLIC
+rea inspect-native-exports $PZ_ROOT/natives/libLighting64.so --json            # the JNI entry points, no engine
+rea decompile $PZ_ROOT/natives/libLighting64.so Java_zombie_iso_LightingJNI_addLight --provider ghidra \
+    --snapshot /tmp/lighting.snap --json                                         # pseudocode in .normalized_result
+```
+
+The first Ghidra import of a library takes ~30 s; `--snapshot` keeps the analysis for the next call. Pseudocode is
+Ghidra's reading of the machine code, not source: port the behaviour with the same rules (order, widths), and prove
+it with an oracle that calls the original JNI method from a Java probe. In Claude Code sessions started after the
+install, the same is available as REA's MCP tools (`open_binary`, `decompile`, `analyze_function`).
+
 ## 2. Port it the original way
 
 - Translate the behaviour, do not reinvent it: same order of operations, constants and random draws where output depends on them.

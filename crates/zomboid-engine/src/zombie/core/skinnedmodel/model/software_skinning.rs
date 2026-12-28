@@ -106,7 +106,10 @@ mod tests {
             (VertexType::BlendWeightArray, 16),
             (VertexType::BlendIndexArray, 16),
             (VertexType::TextureCoordArray, 8),
-        ].into_iter().enumerate() {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             fmt.set_element(i, kind, size);
         }
         fmt.calculate();
@@ -116,11 +119,32 @@ mod tests {
         source.set_element4(0, 2, 0.25, 0.75, 0., 0.);
         source.set_element4(0, 3, 0., 1., 0., 0.);
         source.set_element2(0, 4, 0.125, 0.75);
-        let moved = Matrix4f { m00: 0., m01: -1., m10: 1., m11: 0., m03: 8., ..Matrix4f::new() };
+        let moved = Matrix4f {
+            m00: 0.,
+            m01: -1.,
+            m10: 1.,
+            m11: 0.,
+            m03: 8.,
+            ..Matrix4f::new()
+        };
         let result = skin_vertices(&source, &[Matrix4f::new(), moved])?;
-        assert_eq!([result.get_element_float(0,0,0),result.get_element_float(0,0,1),result.get_element_float(0,0,2)], [4.25,2.25,4.]);
-        assert_eq!([result.get_element_float(0,1,0),result.get_element_float(0,1,1),result.get_element_float(0,1,2)], [0.25,0.75,0.]);
-        assert_eq!(source.get_element_float(0,0,0), 2.);
+        assert_eq!(
+            [
+                result.get_element_float(0, 0, 0),
+                result.get_element_float(0, 0, 1),
+                result.get_element_float(0, 0, 2)
+            ],
+            [4.25, 2.25, 4.]
+        );
+        assert_eq!(
+            [
+                result.get_element_float(0, 1, 0),
+                result.get_element_float(0, 1, 1),
+                result.get_element_float(0, 1, 2)
+            ],
+            [0.25, 0.75, 0.]
+        );
+        assert_eq!(source.get_element_float(0, 0, 0), 2.);
         assert_eq!(&result.buffer[24..], &source.buffer[24..]);
         assert!(skin_vertices(&source, &[Matrix4f::new()]).is_err());
         Ok(())

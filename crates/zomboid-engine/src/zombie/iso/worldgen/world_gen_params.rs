@@ -102,11 +102,11 @@ impl WorldGenParams {
         })()
     }
 
-    /// zombie.iso.worldgen.WorldGenParams.save: magic `"WGEN"`, world version 249, seed string, and cell bounds.
+    /// zombie.iso.worldgen.WorldGenParams.save: magic `"WGEN"`, world version 253, seed string, and cell bounds.
     pub fn save(&self) -> Vec<u8> {
         let mut w = ByteBufferWriter::new();
         w.put_bytes(&FILE_MAGIC);
-        w.put_int(249);
+        w.put_int(253);
         write_string(&mut w, Some(&self.seed_string));
         w.put_int(self.min_x_cell);
         w.put_int(self.min_y_cell);

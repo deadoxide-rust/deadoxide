@@ -79,16 +79,16 @@ pub fn distance_to(from_x: f32, from_y: f32, to_x: f32, to_y: f32) -> f32 {
     (dx * dx + dy * dy).sqrt() as f32
 }
 
-/// libPZPathFind (arm64 slice) distance of two points in the plane: the float sum `fmadd(dx, dx, dy * dy)` under a float
+/// libPZPathFind (x86-64) distance of two points in the plane: the float sum `dx * dx + dy * dy` under a float
 /// square root, widened to double (the Java `IsoUtils.DistanceTo` squares in double).
 pub fn native_dist2(dx: f32, dy: f32) -> f64 {
-    f64::from(dx.mul_add(dx, dy * dy).sqrt())
+    f64::from((dx * dx + dy * dy).sqrt())
 }
 
-/// libPZPathFind (arm64 slice) distance with the level scaled by 2.5: `fmadd(z, z, fmadd(dx, dx, dy * dy))`.
+/// libPZPathFind (x86-64) distance with the level scaled by 2.5: `z * z + (dx * dx + dy * dy)`.
 pub fn native_dist3(dx: f32, dy: f32, dz: f32) -> f64 {
     let z = dz * 2.5f32;
-    f64::from(z.mul_add(z, dx.mul_add(dx, dy * dy)).sqrt())
+    f64::from((z * z + (dx * dx + dy * dy)).sqrt())
 }
 
 /// zombie.iso.IsoUtils.DistanceTo (x, y, z)

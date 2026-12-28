@@ -2,7 +2,7 @@
 
 /// The ids `ItemTag.registerBase` registers in the namespace "base", in declaration order.
 #[rustfmt::skip]
-pub const BASE_IDS: [&str; 459] = [
+pub const BASE_IDS: [&str; 464] = [
     "Aerosol",
     "AlcoholicBeverage",
     "AlreadyBroken",
@@ -152,6 +152,7 @@ pub const BASE_IDS: [&str; 459] = [
     "Forge_Crude_Blade",
     "Fork",
     "FullBlade",
+    "Funnel",
     "GarbageBag",
     "GasmaskFilter",
     "GasMask",
@@ -179,6 +180,10 @@ pub const BASE_IDS: [&str; 459] = [
     "HasToolHead",
     "HazmatSuit",
     "HeadingTool",
+    "HeldItemMaskBag",
+    "HeldItemMaskBucket",
+    "HeldItemMaskTorch",
+    "HeldItemBlocksShove",
     "HeavyItem",
     "HeavyThread",
     "HerbalTea",

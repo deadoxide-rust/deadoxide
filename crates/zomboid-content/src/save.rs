@@ -38,7 +38,7 @@ pub fn load_player(db: &Path) -> Result<Option<SavedPlayer>, String> {
     }
 }
 
-/// Prefix of build 42.21.0 `map_t.bin`. Month and day retain the original's zero-based values.
+/// Prefix of builds 42.21 and 42.23 `map_t.bin`. Month and day retain the original's zero-based values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedGameTime {
     pub version: i32,
@@ -61,7 +61,7 @@ impl SavedGameTime {
     }
 }
 
-/// zombie.GameTime.load: read measured time, date and nights fields of a version 249 save.
+/// zombie.GameTime.load: read measured time, date and nights fields of a version 249 or 253 save.
 /// This does not parse or validate the remainder of the file.
 pub fn parse_game_time_prefix(bytes: &[u8]) -> Result<SavedGameTime, String> {
     if bytes.len() < 40 {
@@ -73,7 +73,7 @@ pub fn parse_game_time_prefix(bytes: &[u8]) -> Result<SavedGameTime, String> {
     let i32_at =
         |i: usize| i32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
     let version = i32_at(4);
-    if version != 249 {
+    if !matches!(version, 249 | 253) {
         return Err(format!("unsupported map_t.bin version {version}"));
     }
     let time_of_day = f32::from_bits(i32_at(24) as u32);
@@ -104,6 +104,25 @@ pub fn cell_of(x: f64, y: f64) -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reads_42_23_time_header() {
+        // Prefix emitted by NewGameSaveProbe on the original 42.23 with controlled fields.
+        let mut bytes = *b"GMTM\0\0\0\xfd\x3f\xa0\0\0\0\0\0\x02\0\0\x02\xe7\x41\x08\0\0\x41\x1c\0\0\0\0\0\x0c\0\0\0\x06\0\0\x07\xc9";
+        assert_eq!(
+            parse_game_time_prefix(&bytes).expect("42.23 time prefix"),
+            SavedGameTime {
+                version: 253,
+                time_of_day: 9.75,
+                nights_survived: 2,
+                year: 1993,
+                month_index: 6,
+                day_index: 12,
+            }
+        );
+        bytes[7] = 254;
+        assert!(parse_game_time_prefix(&bytes).is_err());
+    }
+
     #[test]
     fn time_header_matches_original_controlled_probe() {
         // Minimal synthetic prefix: version 249 and the original-observed fields.
@@ -204,25 +223,29 @@ mod tests {
         assert!(load_player(Path::new("no/such/players.db")).is_err());
     }
     #[test]
-    fn real_save_player_stands_in_the_livingroom() {
-        // a real save written by the game in the isolated profile; skipped where it does not exist
-        let dir = Path::new("../../profile/Saves/Sandbox");
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
+    fn real_save_player_stands_in_the_recorded_room() {
+        // The two isolated oracle saves have different spawn points. Never pick an arbitrary save.
+        let (save, expected_room) = if cfg!(windows) {
+            ("2026-11-28_18-31-51", "kitchen") // 31_45, rect (98,39,3,5), ground floor
+        } else {
+            ("2026-11-07_22-34-13", "livingroom")
         };
-        let Some(db) = rd
-            .flatten()
-            .map(|e| e.path().join("players.db"))
-            .find(|p| p.exists())
-        else {
+        let db = Path::new("../../profile/Saves/Sandbox")
+            .join(save)
+            .join("players.db");
+        if !db.exists() {
             return;
-        };
-        let tmp = std::env::temp_dir().join("zomboid_rs_players_test.db");
-        std::fs::copy(&db, &tmp).unwrap();
-        let p = load_player(&tmp).unwrap().expect("a saved player");
+        }
+        let tmp =
+            std::env::temp_dir().join(format!("zomboid_rs_players_{}.db", std::process::id()));
+        std::fs::copy(&db, &tmp).expect("copy oracle database");
+        let p = load_player(&tmp)
+            .expect("read oracle database")
+            .expect("a saved player");
+        std::fs::remove_file(tmp).expect("remove test copy");
         assert!(!p.dead);
         let (cx, cy) = cell_of(p.x, p.y);
-        // independent oracle: the room table of the cell header puts that square inside a living room (where the game showed the character)
+        // independent oracle: the room table of the cell header puts that square inside the recorded room
         let hdr =
             Path::new("../../../media/maps/Muldraugh, KY").join(format!("{cx}_{cy}.lotheader"));
         let Ok(b) = std::fs::read(hdr) else { return };
@@ -235,8 +258,8 @@ mod tests {
         assert!(
             rooms
                 .iter()
-                .any(|r| r.level == p.z && r.name == "livingroom" && r.contains(lx, ly)),
-            "player at ({lx},{ly}) z{} not in a livingroom",
+                .any(|r| r.level == p.z && r.name == expected_room && r.contains(lx, ly)),
+            "player at ({lx},{ly}) z{} not in {expected_room}",
             p.z
         );
     }

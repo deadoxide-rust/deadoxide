@@ -22,9 +22,11 @@
 //! THIS SOFTWARE.
 //! ```
 //!
-//! The release is read from the arm64 build shipped with 42.21.0: its z-order code multiplies by 32767 inside
-//! `zOrder` with `inv_size = 1 / size` (v2.2.4 moved the 32767 into `inv_size`), and `eliminateHole` returns the
-//! filtered bridge when it replaced the outer node (v2.2.3; v2.2.2 returned nothing). The function list has none of
+//! One exception to the release below: `eliminateHole` returns nothing and the caller filters the outer node, as in
+//! v2.2.2; that is what the Windows DLL of 42.23 does (oracle case `mapclipper`).
+//!
+//! The release was read from the arm64 build shipped with 42.21.0: its z-order code multiplies by 32767 inside
+//! `zOrder` with `inv_size = 1 / size` (v2.2.4 moved the 32767 into `inv_size`). The function list has none of
 //! the v3 helpers. Nodes live in an arena (indices instead of pointers). The holes are ordered by `std::sort` in the
 //! original (unstable); here the sort is stable, so holes with equal leftmost x may be bridged in another order
 //! (UNKNOWN whether the native order differs).
@@ -363,7 +365,7 @@ impl Earcut {
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         for &h in &queue {
-            outer_node = self.eliminate_hole(h, outer_node);
+            self.eliminate_hole(h, outer_node);
             let on = self.nodes[outer_node].next;
             outer_node = self.filter_points(outer_node, Some(on));
         }
@@ -371,20 +373,14 @@ impl Earcut {
     }
 
     /// Earcut::eliminateHole
-    fn eliminate_hole(&mut self, hole: usize, outer_node: usize) -> usize {
+    fn eliminate_hole(&mut self, hole: usize, outer_node: usize) {
         let Some(bridge) = self.find_hole_bridge(hole, outer_node) else {
-            return outer_node;
+            return;
         };
         let bridge_reverse = self.split_polygon(bridge, hole);
-        let bn = self.nodes[bridge].next;
-        let filtered_bridge = self.filter_points(bridge, Some(bn));
+        // filter collinear points around the cut (the reverse side only)
         let brn = self.nodes[bridge_reverse].next;
         self.filter_points(bridge_reverse, Some(brn));
-        if outer_node == bridge {
-            filtered_bridge
-        } else {
-            outer_node
-        }
     }
 
     /// Earcut::findHoleBridge (David Eberly's algorithm)

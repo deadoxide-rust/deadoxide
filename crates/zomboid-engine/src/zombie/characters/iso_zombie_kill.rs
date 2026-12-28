@@ -3,31 +3,29 @@
 //! `IsoDeadBody(died)` the zombie leaves on its square).
 //!
 //! What the original does that no state of this port keeps, and so what is only reproduced as the random draws it
-//! makes: the blood splats on the walls (`IsoGridSquare.splatBlood`) and the floor (`IsoChunk.addBloodSplat`), the
-//! `IsoZombieGiblets` objects (their constructors draw `Rand.Next(4000)` twice and `Rand.Next(3)`), the sounds (a
-//! random clip of the sound script), the wielder's XP and the Lua events `OnZombieDead`, `OnCharacterDeath`,
+//! makes: the blood splats on the walls (`IsoGridSquare.splatBlood`), the sounds (a random clip of the sound
+//! script), the wielder's XP and the Lua events `OnZombieDead`, `OnCharacterDeath`,
 //! `OnContainerUpdate` and `OnDeadBodySpawn` (no handler of the game's own Lua draws or changes anything measured).
 //!
-//! NOT PORTED (UNKNOWN, each an `Err`): a dead zombie that no hit killed (`die()` would `Kill(getAttackedBy())`), a
+//! NOT PORTED (UNKNOWN, each an `Err`): a
 //! zombie that wears or carries items (`DoZombieInventory` makes them: the harness zombie is naked), a corpse of a
 //! burning or reanimated zombie, a weapon of the long blade category (`isKilledBySlicingWeapon` reads the
 //! wielder's attacking weapon), the radial blood splash of bare hands (`weapon == player.bareHands`: the stand-in's
 //! own bare hands are not the item a scenario makes), the blood on the corpse's `HumanVisual` (`addBlood` is not
 //! ported, so the copy is the zombie's visual as it was), `deathTime` and the corpse's save.
-use super::iso_zombie::{IsoZombie, ZombieWorld};
+use super::iso_zombie::{IsoZombie, ZombieState, ZombieWorld};
 use super::iso_zombie_hit::HitWeapon;
 use super::iso_zombie_sp::{play_sound_impl, SpRead};
 use crate::zombie::inventory::item_container::ItemContainer;
+use crate::zombie::iso::floor_blood::Giblet;
 use crate::zombie::iso::iso_moving_object::IsoMovingObject;
 use crate::zombie::iso::objects::iso_dead_body::IsoDeadBody;
 use crate::zombie::iso::vector2::Vector2;
 
-/// The `IsoZombieGiblets` constructor: `velX += Rand.Next(4000) / 10000.0F - 0.2F` for both axes, then the sprite is
-/// hidden when `Rand.Next(3) != 0`. Only the draws matter (the object is never updated or read).
-pub(crate) fn make_giblets(world: &mut ZombieWorld) {
-    let _ = world.rand.next(4000);
-    let _ = world.rand.next(4000);
-    let _ = world.rand.next(3);
+/// `new IsoZombieGiblets(type, cell, x, y, z, xvel, yvel)`; the world's owner lets it fall
+pub(crate) fn make_giblets(world: &mut ZombieWorld, at: [f32; 3], velocity: [f32; 2]) {
+    let g = Giblet::new(&mut world.rand, at, velocity);
+    world.giblets.push(g);
 }
 
 /// A corpse `new IsoDeadBody(died)` made, with what the original reads off the square it is put on.
@@ -47,7 +45,7 @@ impl IsoZombie {
         &mut self,
         world: &mut ZombieWorld,
         rd: &SpRead,
-        weapon: &HitWeapon,
+        weapon: Option<&HitWeapon>,
     ) -> Result<(), String> {
         // setAttackedBy(killer), addOnDiedListener(null, true): the stand-in; nothing
         self.character.health = 0.0;
@@ -65,7 +63,7 @@ impl IsoZombie {
         &mut self,
         world: &mut ZombieWorld,
         rd: &SpRead,
-        weapon: &HitWeapon,
+        weapon: Option<&HitWeapon>,
         gory: bool,
     ) -> Result<(), String> {
         // IsoGameCharacter.onKilled is empty; `GameServer.server` is false; DoZombieInventory: the harness zombie
@@ -80,7 +78,7 @@ impl IsoZombie {
         &mut self,
         world: &mut ZombieWorld,
         rd: &SpRead,
-        weapon: &HitWeapon,
+        weapon: Option<&HitWeapon>,
         gory: bool,
     ) -> Result<(), String> {
         self.do_death_splatter_and_sounds(world, rd, weapon, gory)
@@ -92,15 +90,18 @@ impl IsoZombie {
         &mut self,
         world: &mut ZombieWorld,
         rd: &SpRead,
-        weapon: &HitWeapon,
+        weapon: Option<&HitWeapon>,
     ) -> Result<(), String> {
         // `isCloseKilled()` is false; `isKilledBySlicingWeapon()` reads `killer.getAttackingWeapon()` for the
         // `LONG_BLADE` category
-        play_sound_impl(
-            rd.world.game_sounds.as_ref(),
-            Some(if weapon.is_of_category("longblade") {"HeadSlice"} else {"HeadSmash"}),
-            &mut world.rand,
-        )
+        let file = Some(if weapon.is_some_and(|w| w.is_of_category("longblade")) {
+            "HeadSlice"
+        } else {
+            "HeadSmash"
+        });
+        self.note_sound(file);
+        self.sp.notes.state = crate::zombie::audio::zombie_sounds::ZombieState::Death;
+        play_sound_impl(rd.world.game_sounds.as_ref(), file, &mut world.rand)
     }
 
     /// IsoGameCharacter.doDeathSplatterAndSounds(weapon, wielder, isGory) for a zombie that is dead.
@@ -108,10 +109,13 @@ impl IsoZombie {
         &mut self,
         world: &mut ZombieWorld,
         rd: &SpRead,
-        weapon: &HitWeapon,
+        weapon: Option<&HitWeapon>,
         gory: bool,
     ) -> Result<(), String> {
-        // onDeath_ShouldDoSplatterAndSounds: `!isReanimatedForGrappleOnly()`
+        // onDeath_ShouldDoSplatterAndSounds
+        if self.sp.dragged.is_some() {
+            return Ok(());
+        }
         if !self.sp.death_sound_done {
             self.play_dead_sound(world, rd, weapon)?;
         }
@@ -120,8 +124,12 @@ impl IsoZombie {
             return Ok(());
         }
         let blood_level = rd.world.blood_level;
-        // the giblets' height `dz` only places them
-        if blood_level > 1 && gory {
+        let dz = if self.crawling || self.current_state == Some(ZombieState::OnGround) {
+            0.2
+        } else {
+            0.5
+        };
+        if let (Some(weapon), true) = (weapon, blood_level > 1 && gory) {
             let mut spn = weapon.splat_number;
             if spn < 1 {
                 spn = 1;
@@ -136,17 +144,18 @@ impl IsoZombie {
             for _ in 0..spn {
                 self.splat_blood(world, rd, 3, 0.3f32)?;
             }
-            // splatBloodFloorBig: the chunk of the zombie's square gets a floor splat of `Rand.Next(20)`
-            if self.sp.current.is_some() {
-                let _ = world.rand.next(20);
-            }
+            self.splat_blood_floor_big(world);
             // wielder.xp.AddXP(weapon, 3): the stand-in's experience
         }
         if blood_level > 1 && gory {
             // `isOnFloor() && wielder instanceof IsoPlayer && weapon == player.bareHands` (the radial splash) is not
             // the stand-in's item (see the module comment); the other branch:
             self.play_blood_splatter_sound(world, rd)?;
-            make_giblets(world);
+            let m = &self.character.moving;
+            let at = [m.x, m.y, m.z + dz];
+            let hit = self.sp.hit_dir;
+            let thrown = |by: f32| [hit.x * by, hit.y * by];
+            make_giblets(world, at, thrown(1.5));
             let (mut rand, mut rand2, mut repeat) = (3, 0, 1);
             match blood_level {
                 1 => repeat = 0,
@@ -167,19 +176,19 @@ impl IsoZombie {
             }
             // `isCloseKilled()` is false
             for _ in 0..repeat {
-                for _ in 0..4 {
+                for by in [1.5, 1.5, 1.8, 1.9] {
                     if world.rand.next(rand) == 0 {
-                        make_giblets(world);
+                        make_giblets(world, at, thrown(by));
                     }
                 }
-                for _ in 0..6 {
+                for by in [3.5, 3.8, 3.9, 1.5, 3.8, 3.9] {
                     if world.rand.next(rand2) == 0 {
-                        make_giblets(world);
+                        make_giblets(world, at, thrown(by));
                     }
                 }
                 // the eye
                 if world.rand.next(6) == 0 {
-                    make_giblets(world);
+                    make_giblets(world, at, thrown(0.8));
                 }
             }
         }
@@ -187,11 +196,12 @@ impl IsoZombie {
     }
 
     /// IsoGameCharacter.playBloodSplatterSound: `getEmitter().playSoundImpl("BloodSplatter", this)`.
-    fn play_blood_splatter_sound(
+    pub(crate) fn play_blood_splatter_sound(
         &mut self,
         world: &mut ZombieWorld,
         rd: &SpRead,
     ) -> Result<(), String> {
+        self.note_sound(Some("BloodSplatter"));
         play_sound_impl(
             rd.world.game_sounds.as_ref(),
             Some("BloodSplatter"),
@@ -201,13 +211,11 @@ impl IsoZombie {
 
     /// IsoGameCharacter.die(): `Kill(getAttackedBy())` when not killed yet, then `becomeCorpse()` (no client, no
     /// server), then `onDeathDone`.
-    pub(crate) fn die(&mut self, world: &mut ZombieWorld) -> Result<(), String> {
+    pub(crate) fn die(&mut self, world: &mut ZombieWorld, rd: &SpRead) -> Result<(), String> {
         if !self.sp.on_death_done || !self.sp.died_body {
             if !self.sp.on_kill_done {
-                return Err(
-                    "IsoGameCharacter.die: a zombie that no hit killed (Kill(getAttackedBy())) is not ported"
-                        .into(),
-                );
+                // without a weapon nothing in it asks who the killer was
+                self.kill(world, rd, None)?;
             }
             self.become_corpse(world)?;
             self.sp.on_death_done = true;
@@ -216,12 +224,14 @@ impl IsoZombie {
     }
 
     /// IsoGameCharacter.becomeCorpse: `diedBody = new IsoDeadBody(this)` unless there is one.
-    fn become_corpse(&mut self, world: &mut ZombieWorld) -> Result<(), String> {
+    pub(crate) fn become_corpse(&mut self, world: &mut ZombieWorld) -> Result<(), String> {
         if self.sp.died_body {
             return Ok(());
         }
         let corpse = self.new_dead_body(world)?;
-        // IsoDeadBody ctor: `died.removeFromWorld(); died.removeFromSquare()`: `current = last = null`
+        // IsoDeadBody ctor: `died.removeFromWorld(); died.removeFromSquare()`: the ragdoll goes, `current = last = null`
+        self.release_ragdoll_controller();
+        self.sp.ballistics_target = None;
         self.sp.current = None;
         self.sp.last = None;
         let sp = world
@@ -231,6 +241,15 @@ impl IsoZombie {
         std::rc::Rc::make_mut(&mut sp.corpses).push(corpse);
         self.sp.died_body = true;
         Ok(())
+    }
+
+    /// `new IsoDeadBody(zombie, ...)` of a zombie that is nothing else any more: the corpse is the caller's, not the
+    /// world's.
+    pub fn into_dead_body(mut self, world: &mut ZombieWorld) -> Result<Corpse, String> {
+        self.become_corpse(world)?;
+        let sp = world.sp.as_mut();
+        sp.and_then(|sp| std::rc::Rc::make_mut(&mut sp.corpses).pop())
+            .ok_or_else(|| "IsoDeadBody: no corpse was made".into())
     }
 
     /// zombie.iso.objects.IsoDeadBody(died, wasCorpseAlready false, bAddToSquareAndWorld true) for a zombie: what it
@@ -260,25 +279,32 @@ impl IsoZombie {
             object_id: (0, 0),
             server: false,
             persistent_outfit_id: 0,
+            outfit: None,
             desc: self.character.descriptor.clone(),
             zombie_rot_stage_at_death: human_visual.zombie_rot_stage,
             human_visual,
-            container: Some(ItemContainer::default()),
+            // DoZombieInventory's itemsToSpawnAtDeath. NOT PORTED: the clothes and the random loot it adds too
+            container: Some(ItemContainer {
+                items: std::mem::take(&mut self.sp.items_to_spawn_at_death),
+                explored: self.sp.explored,
+                ..ItemContainer::default()
+            }),
             worn_items: Vec::new(),
             attached_items: Vec::new(),
             death_time: 0.0,
             reanimate_time: 0.0,
             fall_on_front,
             killed_by_fall: false,
-            was_skeleton: false,
+            was_skeleton: (self.sp.dragged.as_ref()).is_some_and(|d| d.grapple.own.skeleton),
             angle: self.anim_angle_radians(),
             animal_rot_stage_at_death: 0,
             rotten_texture: None,
             skel_inv_icon: None,
             crawling: self.crawling,
-            fake_dead: false,
-            ragdoll_fall: false,
-            died_bone_transforms: Vec::new(),
+            fake_dead: self.sp.landing.fake_dead,
+            ragdoll_fall: self.sp.ragdoll_fall,
+            died_bone_transforms: self.died_bone_transforms(),
+            animal: None,
         };
         Ok(Corpse {
             body,

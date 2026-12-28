@@ -1,0 +1,2 @@
+# the map the player has seen (map_visited.bin)
+zombie.worldMap.WorldMapVisited

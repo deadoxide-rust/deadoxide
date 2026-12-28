@@ -1,0 +1,2 @@
+# the text over the character's head the LevelPerk handler (XpUpdate.lua) adds for a learned recipe
+zombie.characters.HaloTextHelper

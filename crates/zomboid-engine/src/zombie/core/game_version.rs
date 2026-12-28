@@ -1,11 +1,11 @@
-//! zombie.core.GameVersion: a `major.minor[suffix]` game version, compared by `major * 1000 + minor`.
+//! zombie.core.GameVersion: a `major.minor.patch[suffix]` game version, compared by `major * 1000000 + minor * 1000 + patch`.
 use std::fmt;
 
 use crate::zombie::core::math::pz_math;
 
-/// zombie.core.Core.gameVersion: the version of the game this port follows (42.21).
+/// zombie.core.Core.gameVersion: the version of the game this port follows (42.23).
 pub fn core_game_version() -> GameVersion {
-    GameVersion::plain(42, 21)
+    GameVersion::plain(42, 23)
 }
 
 /// zombie.core.GameVersion
@@ -13,33 +13,41 @@ pub fn core_game_version() -> GameVersion {
 pub struct GameVersion {
     major: i32,
     minor: i32,
-    /// `String.format("%d.%d%s", major, minor, suffix)`
+    patch: i32,
     string: String,
 }
 
 impl GameVersion {
     /// zombie.core.GameVersion.<init>: `Err` is the IllegalArgumentException's message (a negative major, a minor
     /// outside 0..999).
-    pub fn new(major: i32, minor: i32, suffix: &str) -> Result<GameVersion, String> {
+    pub fn new(major: i32, minor: i32, patch: i32, suffix: &str) -> Result<GameVersion, String> {
         if major < 0 {
             return Err("major version must be greater than zero".into());
         }
         if !(0..=999).contains(&minor) {
             return Err("minor version must be from 0 to 999".into());
         }
+        if !(0..=999).contains(&patch) {
+            return Err("patch version must be from 0 to 999".into());
+        }
+        if !valid_suffix(suffix) {
+            return Err("suffix must be empty or match [A-Za-z_+-][A-Za-z0-9_+.-]*".into());
+        }
         Ok(GameVersion {
+            patch,
             major,
             minor,
-            string: format!("{major}.{minor}{suffix}"),
+            string: format!("{major}.{minor}.{patch}{suffix}"),
         })
     }
 
-    /// `new GameVersion(major, minor, "")` for the original's constants (`minor` within 0..999; not checked).
+    /// `new GameVersion(major, minor, 0, "")` for the original's constants (`minor` within 0..999; not checked).
     pub fn plain(major: u16, minor: u16) -> GameVersion {
         GameVersion {
             major: i32::from(major),
             minor: i32::from(minor),
-            string: format!("{major}.{minor}"),
+            patch: 0,
+            string: format!("{major}.{minor}.0"),
         }
     }
 
@@ -53,9 +61,13 @@ impl GameVersion {
         self.minor
     }
 
-    /// zombie.core.GameVersion.getInt: `major * 1000 + minor` (int arithmetic).
+    /// zombie.core.GameVersion.getInt: `major * 1000000 + minor * 1000 + patch` (int arithmetic).
     pub fn get_int(&self) -> i32 {
-        self.major.wrapping_mul(1000).wrapping_add(self.minor)
+        self.major
+            .wrapping_mul(1000)
+            .wrapping_add(self.minor)
+            .wrapping_mul(1000)
+            .wrapping_add(self.patch)
     }
 
     /// zombie.core.GameVersion.isGreaterThan
@@ -68,10 +80,13 @@ impl GameVersion {
         self.get_int() < rhs.get_int()
     }
 
-    /// zombie.core.GameVersion.parse: `([0-9]+)\.([0-9]+)(.*)` over the whole string (`.` matches no line
-    /// terminator: `\n \r \u{85} \u{2028} \u{2029}`), each number through `PZMath.tryParseInt(s, 0)` (too large is 0),
-    /// the rest the suffix. `Err` is the IllegalArgumentException's message.
+    /// zombie.core.GameVersion.parse(String)
     pub fn parse(s: &str) -> Result<GameVersion, String> {
+        Self::parse_with_default(s, 0)
+    }
+
+    /// zombie.core.GameVersion.parse(String, int): an omitted patch uses the caller's default.
+    pub fn parse_with_default(s: &str, default_patch: i32) -> Result<GameVersion, String> {
         let invalid = || format!("invalid game version \"{s}\"");
         let digits = |t: &str| t.bytes().take_while(u8::is_ascii_digit).count();
         let n1 = digits(s);
@@ -83,13 +98,22 @@ impl GameVersion {
         if n2 == 0 {
             return Err(invalid());
         }
-        let suffix = &after[n2..];
-        if suffix.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
+        let mut suffix = &after[n2..];
+        let mut patch = default_patch;
+        if let Some(rest) = suffix.strip_prefix('.') {
+            let n = digits(rest);
+            if n == 0 {
+                return Err(invalid());
+            }
+            patch = pz_math::try_parse_int(Some(&rest[..n]), 0);
+            suffix = &rest[n..];
+        }
+        if !valid_suffix(suffix) {
             return Err(invalid());
         }
         let major = pz_math::try_parse_int(Some(&s[..n1]), 0);
         let minor = pz_math::try_parse_int(Some(&after[..n2]), 0);
-        GameVersion::new(major, minor, suffix)
+        GameVersion::new(major, minor, patch, suffix)
     }
 }
 
@@ -98,4 +122,13 @@ impl fmt::Display for GameVersion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.string)
     }
+}
+
+/// zombie.core.GameVersion.SUFFIX_PATTERN
+fn valid_suffix(s: &str) -> bool {
+    s.bytes().enumerate().all(|(i, c)| {
+        c.is_ascii_alphabetic()
+            || b"_+-".contains(&c)
+            || (i > 0 && (c.is_ascii_digit() || c == b'.'))
+    })
 }

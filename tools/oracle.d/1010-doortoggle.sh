@@ -1,0 +1,1 @@
+sel doortoggle && { cp tests/golden/engine/specialcollide.$OS.sha256 target/oracle/sc.keep 2>/dev/null; server_case specialcollide SpecialCollideProbe 129 182 toggle; mv tests/golden/engine/specialcollide.$OS.sha256 tests/golden/engine/doortoggle.$OS.sha256 2>/dev/null; cp target/oracle/sc.keep tests/golden/engine/specialcollide.$OS.sha256 2>/dev/null; }

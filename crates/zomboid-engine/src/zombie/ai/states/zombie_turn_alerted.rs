@@ -3,7 +3,7 @@
 //! selection, reaction delay and random offsets are owned by HearingState.
 use crate::zombie::{
     characters::{
-        iso_zombie::{IsoZombie, ZombieWorld, iso_zombie_sound::HearingOutcome},
+        iso_zombie::{iso_zombie_sound::HearingOutcome, IsoZombie, ZombieWorld},
         iso_zombie_sp::SpRead,
     },
     core::{math::pz_math, skinnedmodel::animation::animation_player::vector2_get_direction},
@@ -53,7 +53,11 @@ fn degrees(x: f32, y: f32, is_sound: bool) -> f64 {
         (std::f64::consts::PI * 2.0) as f32 - rad
     };
     let d = f64::from(r) * 180.0 / std::f64::consts::PI;
-    if d as i32 == 360 { 0.0 } else { d }
+    if d as i32 == 360 {
+        0.0
+    } else {
+        d
+    }
 }
 
 impl IsoZombie {
@@ -80,7 +84,7 @@ impl IsoZombie {
         Ok(())
     }
 
-    /// IsoGameCharacter.pathToSound: ordinary resident same-level live path.
+    /// IsoGameCharacter.pathToSound, live. A square outside the loaded chunks is walked to in a straight line (pathToAux).
     pub fn request_live_sound_path(
         &mut self,
         world: &ZombieWorld,
@@ -98,11 +102,8 @@ impl IsoZombie {
 
     fn path_to_sound_live(&mut self, [x, y, z]: [i32; 3], rd: &SpRead) -> Result<(), String> {
         let m = &self.character.moving;
-        if !self.path.live_enabled
-            || pz_math::fastfloor(m.z) != z
-            || !rd.world.has_chunk_for_square(x, y)
-        {
-            return Err("live sound path requires resident same-level goal".into());
+        if !self.path.live_enabled {
+            return Err("live sound path outside a live zombie".into());
         }
         self.path.path_to_sound((m.x, m.y, m.z), x, y, z);
         self.path_to_aux(x as f32 + 0.5, y as f32 + 0.5, z as f32, rd)
@@ -117,21 +118,9 @@ impl IsoZombie {
         squares: &dyn GetSquare,
         outcome: &HearingOutcome,
     ) -> Result<(), String> {
-        if let Some(sound) = outcome.path_to_sound {
-            // Validate the admitted scope before changing alert parameters.
-            let sp = world
-                .sp
-                .as_ref()
-                .ok_or("live sound requires single-player world")?;
-            if !self.path.live_enabled
-                || self.is_dead()
-                || self.crawling
-                || self.on_floor
-                || pz_math::fastfloor(self.character.moving.z) != sound[2]
-                || !sp.has_chunk_for_square(sound[0], sound[1])
-            {
-                return Err("live hearing result outside ordinary resident standing zombie".into());
-            }
+        // Validate the admitted scope before changing alert parameters.
+        if outcome.path_to_sound.is_some() && (!self.path.live_enabled || self.is_dead()) {
+            return Err("live hearing result outside a living resident zombie".into());
         }
         if let Some([x, y]) = outcome.turn_alerted {
             self.set_turn_alerted_values(x, y)?;
@@ -321,6 +310,8 @@ mod tests {
         outfit_rng.set_seed(12345);
         let mut world = ZombieWorld {
             player_combat: None,
+            floor_blood: Vec::new(),
+            giblets: Vec::new(),
             rand: RandAbstract::new(Random::new(12345)),
             outfit_rng,
             lore: Lore {
@@ -334,6 +325,8 @@ mod tests {
                 sight: 2,
                 hearing: 2,
                 active_only: 1,
+                zombies_fall_damage: 1.0,
+                disable_fake_dead: 1,
             },
             survivors: SurvivorFactory {
                 female_forenames: vec!["Test".into()],
@@ -354,7 +347,7 @@ mod tests {
                     critical_hit: false,
                     dead: Default::default(),
                 },
-                bodies:Default::default(),
+                bodies: Default::default(),
                 could_see: false,
                 sound_disabled: false,
                 damage_assets: Default::default(),
@@ -367,7 +360,7 @@ mod tests {
                 zombie_object_id: 1,
                 game_sounds: Some(Rc::new(GameSounds::default())),
                 blood_level: 3,
-                corpses:Default::default(),
+                corpses: Default::default(),
                 thump: Default::default(),
                 thump_no_chasing: false,
                 trigger_house_alarm: false,
@@ -377,10 +370,12 @@ mod tests {
                 broken_fences: None,
                 bent_fences: None,
                 bent_fence_tiles: None,
-                crowd:Default::default(),
+                crowd: Default::default(),
                 square_zombies: Default::default(),
-                attackers:Vec::new(),
+                attackers: Vec::new(),
+                vehicles: Default::default(),
                 dropped_items: None,
+                ragdolls: None,
             }),
         };
         let mut actor = IsoZombie::new(&mut world)?;

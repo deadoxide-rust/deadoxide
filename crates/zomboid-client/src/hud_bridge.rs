@@ -2,15 +2,12 @@
 //! save files) and the 1:1 `zomboid-ui` HUD (`ClockAssets`, `Moodles/64`, `Sidebar/48`, BMFont)
 //! + `zomboid-audio` (`BankIndex`, 3,490 FMOD events + 2D `SpatialMix`).
 use crate::desktop_player::DesktopPlayer;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use zomboid_audio::{AudioEngine, ResolvedSound};
 use zomboid_engine::zombie::{
-    characters::stats::CharacterStat,
-    scripting::objects::moodle_type::ALL_MOODLE_TYPES,
+    characters::stats::CharacterStat, scripting::objects::moodle_type::ALL_MOODLE_TYPES,
 };
-use zomboid_game::{
-    GameSession, GameSnapshot, ItemSnapshot, MoodleSnapshot, SoundEventSnapshot,
-};
+use zomboid_game::{GameSession, GameSnapshot, ItemSnapshot, MoodleSnapshot, SoundEventSnapshot};
 use zomboid_scene::sim::GameClock;
 use zomboid_ui::input::{handle_click_with_action, UiHitAction};
 use zomboid_ui::{CraftRecipeSummary, MinimapBuilding, MinimapData, UiRenderer, UiState};
@@ -42,7 +39,6 @@ pub struct LiveHud {
     pub state: UiState,
     pub audio: AudioEngine,
     base_session: GameSession,
-    save_dir: Option<PathBuf>,
     pub enabled: bool,
     pub speed: u8,
     pub paused: bool,
@@ -103,7 +99,6 @@ impl LiveHud {
             state,
             audio,
             base_session,
-            save_dir: save_dir.map(Path::to_path_buf),
             enabled: opts.enabled,
             speed: 1,
             paused: false,
@@ -127,7 +122,11 @@ impl LiveHud {
             z: pos.2,
             volume,
         };
-        let resolved = self.audio.process_spatial(listener, &[ev]).into_iter().next();
+        let resolved = self
+            .audio
+            .process_spatial(listener, &[ev])
+            .into_iter()
+            .next();
         if self.audio_trace {
             if let Some(r) = &resolved {
                 println!(
@@ -159,7 +158,11 @@ impl LiveHud {
     /// Dispatch FMOD door lock/unlock sound (`event:/Object/Door/Lock` or `Unlock`).
     #[allow(dead_code)]
     pub fn on_door_lock(&mut self, pos: (f32, f32, i32), locked: bool) -> Option<ResolvedSound> {
-        let ev = if locked { "Object/Door/Lock" } else { "Object/Door/Unlock" };
+        let ev = if locked {
+            "Object/Door/Lock"
+        } else {
+            "Object/Door/Unlock"
+        };
         self.dispatch_sound(pos, ev, pos, 0.8)
     }
 
@@ -174,23 +177,40 @@ impl LiveHud {
     }
 
     /// Dispatch spatial FMOD zombie vocal groan (`event:/Zombie/Voice/FemaleA`).
-    pub fn on_zombie_groan(&mut self, listener: (f32, f32, i32), zombie_pos: (f32, f32, i32)) -> Option<ResolvedSound> {
+    pub fn on_zombie_groan(
+        &mut self,
+        listener: (f32, f32, i32),
+        zombie_pos: (f32, f32, i32),
+    ) -> Option<ResolvedSound> {
         self.dispatch_sound(listener, "Zombie/Voice/FemaleA", zombie_pos, 0.85)
     }
 
     /// Dispatch spatial FMOD vehicle door/trunk open sound (`event:/Vehicle/Van/Door/Open`).
-    pub fn on_vehicle_door(&mut self, listener: (f32, f32, i32), veh_pos: (f32, f32, i32)) -> Option<ResolvedSound> {
+    pub fn on_vehicle_door(
+        &mut self,
+        listener: (f32, f32, i32),
+        veh_pos: (f32, f32, i32),
+    ) -> Option<ResolvedSound> {
         self.dispatch_sound(listener, "Vehicle/Van/Door/Open", veh_pos, 0.9)
     }
 
     /// Dispatch FMOD B42 crafting sound (`event:/Character/Survival/Crafting/Tailoring/RipCloth`).
     pub fn on_craft_complete(&mut self, pos: (f32, f32, i32)) -> Option<ResolvedSound> {
-        self.dispatch_sound(pos, "Character/Survival/Crafting/Tailoring/RipCloth", pos, 0.85)
+        self.dispatch_sound(
+            pos,
+            "Character/Survival/Crafting/Tailoring/RipCloth",
+            pos,
+            0.85,
+        )
     }
 
     /// Dispatch FMOD WorldMap open/close sound (`event:/Character/Survival/Map/Open` or `Close`).
     pub fn on_map_toggle(&mut self, pos: (f32, f32, i32), open: bool) -> Option<ResolvedSound> {
-        let ev = if open { "Character/Survival/Map/Open" } else { "Character/Survival/Map/Close" };
+        let ev = if open {
+            "Character/Survival/Map/Open"
+        } else {
+            "Character/Survival/Map/Close"
+        };
         self.dispatch_sound(pos, ev, pos, 0.8)
     }
 
@@ -206,7 +226,11 @@ impl LiveHud {
         self.state.minimap.buildings.clear();
         self.state.minimap.vehicles.clear();
         self.state.minimap.zombies.clear();
-        let radius = if self.state.show_worldmap { 280.0f32 } else { 120.0f32 };
+        let radius = if self.state.show_worldmap {
+            280.0f32
+        } else {
+            120.0f32
+        };
         if let Some(st) = scene.state.as_ref() {
             for &b_ref in &st.world.meta_grid.buildings {
                 let b = st.world.meta_grid.building(b_ref);
@@ -312,9 +336,13 @@ impl LiveHud {
             let cm = &cl.manager;
             snap.climate.temperature_c = cm.get_temperature();
             snap.climate.ambient_light = cm.get_climate_float(FLOAT_AMBIENT).get_final_value();
-            snap.climate.rain_intensity = cm.get_climate_float(FLOAT_PRECIPITATION_INTENSITY).get_final_value();
-            snap.climate.fog_intensity = cm.get_climate_float(FLOAT_FOG_INTENSITY).get_final_value();
-            snap.climate.wind_intensity = cm.get_climate_float(FLOAT_WIND_INTENSITY).get_final_value();
+            snap.climate.rain_intensity = cm
+                .get_climate_float(FLOAT_PRECIPITATION_INTENSITY)
+                .get_final_value();
+            snap.climate.fog_intensity =
+                cm.get_climate_float(FLOAT_FOG_INTENSITY).get_final_value();
+            snap.climate.wind_intensity =
+                cm.get_climate_float(FLOAT_WIND_INTENSITY).get_final_value();
         }
 
         if let Some(dp) = real_player {
@@ -364,7 +392,8 @@ impl LiveHud {
             // Live inventory items when `LocalPlayer.inventory` has populated runtime items;
             // otherwise preserve the saved `players.db` inventory loaded by `base_session`.
             let live_items = p.inventory.items();
-            if !live_items.is_empty() {
+            // copies of the session's items are no inventory of their own
+            if live_items.iter().any(|i| i.mirror.is_none()) {
                 let primary_id = p.inventory.equipment().primary();
                 let mut items = Vec::with_capacity(live_items.len());
                 for (idx, it) in live_items.iter().enumerate() {
@@ -421,35 +450,14 @@ impl LiveHud {
             let listener = (snap.player.x, snap.player.y, snap.player.z);
             self.dispatch_sound(listener, "UI/Click", listener, 0.8);
         }
-        match action {
-            UiHitAction::CycleSpeed => {
-                self.speed = match self.speed {
-                    0 => 1,
-                    1 => 2,
-                    2 => 3,
-                    _ => 0,
-                };
-                self.paused = self.speed == 0;
-            }
-            UiHitAction::MenuResume => {
-                self.state.show_main_menu = false;
-                self.paused = false;
-            }
-            UiHitAction::MenuSave => {
-                self.base_session.player_x = snap.player.x;
-                self.base_session.player_y = snap.player.y;
-                self.base_session.player_z = snap.player.z;
-                let out = self
-                    .save_dir
-                    .as_deref()
-                    .map(|d| d.join("session_snapshot.json"))
-                    .unwrap_or_else(|| PathBuf::from("session_snapshot.json"));
-                match self.base_session.save_snapshot_json(&out) {
-                    Ok(()) => println!("save: wrote HUD snapshot -> {}", out.display()),
-                    Err(e) => log::error!("save HUD snapshot {}: {e}", out.display()),
-                }
-            }
-            _ => {}
+        if action == UiHitAction::CycleSpeed {
+            self.speed = match self.speed {
+                0 => 1,
+                1 => 2,
+                2 => 3,
+                _ => 0,
+            };
+            self.paused = self.speed == 0;
         }
         action
     }
@@ -484,7 +492,8 @@ impl LiveHud {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            self.ui.draw(device, queue, &mut pass, size, snap, &self.state);
+            self.ui
+                .draw(device, queue, &mut pass, size, snap, &self.state);
         }
         queue.submit([enc.finish()]);
     }
@@ -508,6 +517,15 @@ pub fn draw_hud_overlay(
 ) -> anyhow::Result<()> {
     let mut hud = LiveHud::new(device, queue, format, root, save_dir, opts);
     let snap = hud.snapshot_from_desktop(real_player, clock, climate);
+    // zombie.ui.Clock (the original's, not an imitation) over the scene, only with a worn watch
+    crate::clock_overlay::draw(
+        device,
+        queue,
+        view,
+        size,
+        root,
+        &ingame_status(real_player, clock, climate),
+    );
     if opts.show_minimap || opts.show_worldmap {
         hud.populate_minimap(scene, real_player, snap.player.x, snap.player.y);
     }
@@ -521,10 +539,12 @@ pub fn draw_hud_overlay(
                     let folder = e.file_name().to_string_lossy().to_string();
                     hud.state.save_slots.push(zomboid_ui::SaveSlotSummary {
                         folder,
-                        mode: parent.file_name().map_or_else(|| "Sandbox".into(), |s| s.to_string_lossy().to_string()),
+                        mode: parent
+                            .file_name()
+                            .map_or_else(|| "Sandbox".into(), |s| s.to_string_lossy().to_string()),
                         survivor_name: "Taylor Stallworth".into(),
                         map_name: "Muldraugh, KY (Rosewood)".into(),
-                        version: "42.21.0".into(),
+                        version: "42.23.0".into(),
                     });
                 }
             }
@@ -534,9 +554,16 @@ pub fn draw_hud_overlay(
         hud.populate_crafting(scene, real_player);
     }
     if opts.audio_trace {
-        use zomboid_engine::zombie::audio::parameters::{AudioParameterContext, AudioParameterKind};
+        use zomboid_engine::zombie::audio::parameters::{
+            AudioParameterContext, AudioParameterKind,
+        };
         let pos = (snap.player.x, snap.player.y, snap.player.z);
-        hud.dispatch_sound(pos, "Character/Foley/Footsteps", pos, if snap.player.sprinting { 1.0 } else { 0.65 });
+        hud.dispatch_sound(
+            pos,
+            "Character/Foley/Footsteps",
+            pos,
+            if snap.player.sprinting { 1.0 } else { 0.65 },
+        );
         hud.dispatch_sound(pos, "UI/Click", pos, 0.8);
         hud.on_door_toggle(pos);
         hud.on_melee_swing(pos);
@@ -566,4 +593,45 @@ pub fn draw_hud_overlay(
     }
     hud.draw(device, queue, view, size, &snap);
     Ok(())
+}
+
+/// What zombie.ui.Clock reads each frame, from the world scene: `GameTime` (time of day, 0-based day and month),
+/// `ClimateManager` (PLACEHOLDER: the outdoor temperature `getTemperature()`, not `getAirTemperatureForCharacter`'s
+/// room and vehicle branches) and `Clock.resize`'s search of the player's worn items for an AlarmClock /
+/// AlarmClockClothing (the worn entries of the player's equipment; `Clock.resize`'s second loop over the inventory's
+/// `isWorn() || isEquipped()` items finds the same ones).
+pub fn ingame_status(
+    real_player: Option<&DesktopPlayer>,
+    clock: Option<&GameClock>,
+    climate: Option<&zomboid_engine::zombie::iso::weather::climate_live::LiveClimate>,
+) -> crate::session_ui::IngameStatus {
+    use crate::session_ui::{IngameStatus, WornClock};
+    let (Some(p), Some(c)) = (real_player, clock) else {
+        return IngameStatus::default();
+    };
+    let inv = &p.controller.player.inventory;
+    let mut worn_clock = None;
+    for w in inv.equipment().worn() {
+        if let Some(a) = inv.items().get(w.item).and_then(|it| it.alarm_data()) {
+            let prev: Option<WornClock> = worn_clock;
+            worn_clock = Some(WornClock {
+                // `this.digital | item.hasTag(ItemTag.DIGITAL)` over every worn clock
+                digital: prev.is_some_and(|w| w.digital) || a.is_digital,
+                alarm_set: prev.is_some_and(|w| w.alarm_set) || a.alarm_set,
+                ringing: prev.is_some_and(|w| w.ringing) || a.is_ringing(),
+            });
+        }
+    }
+    IngameStatus {
+        valid: true,
+        ui_visible: !crate::session_ui::input().menu_open,
+        time_of_day: c.time,
+        day: i32::from(c.day),
+        month: i32::from(c.month),
+        air_temperature: climate.map_or(0.0, |cl| cl.manager.get_temperature()),
+        worn_clock,
+        climate: climate.map_or_else(Default::default, |cl| {
+            zomboid_engine::zombie::lua::exposed_game_time::ClimateReading::of(&cl.manager)
+        }),
+    }
 }

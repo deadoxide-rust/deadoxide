@@ -44,6 +44,9 @@ fn without_fence(env: &Env, wall: Option<ObjectRef>) -> Result<Option<ObjectRef>
 }
 
 impl ErosionCategory for WallCracks {
+    fn object_names(&self) -> Vec<&str> {
+        self.objs.iter().map(|obj| obj.name.as_str()).collect()
+    }
     fn base(&self) -> &CategoryBase {
         &self.base
     }
@@ -212,6 +215,8 @@ impl ErosionCategory for WallCracks {
 
     /// zombie.erosion.categories.WallCracks.init
     fn init(&mut self, _sm: &mut IsoSpriteManager, _ice_queen: &mut ErosionIceQueen) {
+        #[allow(clippy::needless_range_loop)]
+        // the Java `for (int i = 0; i < 100; i++)`: i is also the input
         for i in 0..100 {
             self.spawn_chance[i] = if i <= 50 { 100 } else { 0 };
         }

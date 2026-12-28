@@ -22,7 +22,7 @@ public class SandboxProbe {
         System.setOut(System.err);
         zombie.ZomboidFileSystem.instance.setCacheDir("/tmp/pz-sandbox-probe");
         zombie.ZomboidFileSystem.instance.init();
-        zombie.core.random.RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         zombie.Lua.LuaManager.init();
         SandboxOptions s = SandboxOptions.instance;
         Field f = SandboxOptions.class.getDeclaredField("options");

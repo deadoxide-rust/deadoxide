@@ -1,10 +1,67 @@
-//! zombie.iso.IsoCell: so far placing a chunk's tile data as squares and objects.
+//! zombie.iso.IsoCell: so far its constructor (the four chunk maps) and placing a chunk's tile data as squares and
+//! objects.
 use super::cell_loader::{self, LoadContext};
 use super::iso_chunk::IsoChunk;
+use super::iso_chunk_map::{ChunkStatics, IsoChunkMap};
 use super::iso_grid_square::IsoGridSquare;
 use super::iso_lot::IsoLot;
 use super::lot_header::LotHeader;
 use crate::java::JavaRandom;
+
+/// zombie.iso.IsoCell: so far its size and chunk maps.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IsoCell {
+    pub width: i32,
+    pub height: i32,
+    /// IsoCell.chunkMap: one per player slot
+    pub chunk_map: [IsoChunkMap; 4],
+    /// IsoCell.occludedByOrphanStructureFlag
+    pub occluded_by_orphan_structure_flag: bool,
+    /// IsoCell.playerWindowPeekingRoomId
+    pub player_window_peeking_room_id: [i64; 4],
+    /// IsoCell.playerCutawaysDirty
+    pub player_cutaways_dirty: [bool; 4],
+    /// IsoCell.tempPlayerCutawayRoomIds
+    pub temp_player_cutaway_room_ids: [Vec<i64>; 4],
+    /// IsoCell.tempPrevPlayerCutawayRoomIds
+    pub temp_prev_player_cutaway_room_ids: [Vec<i64>; 4],
+    /// IsoCell.snowFracTarget
+    pub snow_frac_target: i32,
+}
+
+impl IsoCell {
+    /// zombie.iso.IsoCell(int, int): four chunk maps, player n's with `playerId = n` and `ignore = n > 0`. The caller
+    /// makes it IsoWorld.currentCell and IsoCell.instance. NOT PORTED: the cutaway and occluder lists (empty) and
+    /// `WorldReuserThread.instance.run()`, which starts the chunk-reuse thread.
+    pub fn new(width: i32, height: i32, st: &ChunkStatics) -> Self {
+        let chunk_map = std::array::from_fn(|n| {
+            let mut m = IsoChunkMap::new(st);
+            m.player_id = n as i32;
+            m.ignore = n > 0;
+            m
+        });
+        IsoCell {
+            width,
+            height,
+            chunk_map,
+            occluded_by_orphan_structure_flag: false,
+            player_window_peeking_room_id: [0; 4],
+            player_cutaways_dirty: [false; 4],
+            temp_player_cutaway_room_ids: Default::default(),
+            temp_prev_player_cutaway_room_ids: Default::default(),
+            snow_frac_target: 0,
+        }
+    }
+
+    /// zombie.iso.IsoCell.setSnowTarget, `enable_snow_on_ground`: SandboxOptions.instance.enableSnowOnGround.
+    pub fn set_snow_target(&mut self, target: i32, enable_snow_on_ground: bool) {
+        self.snow_frac_target = if enable_snow_on_ground { target } else { 0 };
+    }
+
+    /// zombie.iso.IsoCell.setCacheChunk(IsoChunk): reads GameServer.server and returns on both branches (bytecode
+    /// `getstatic server; ifeq 7; return; return` in 42.21.0), so it changes nothing.
+    pub fn set_cache_chunk(&mut self, _chunk: &IsoChunk) {}
+}
 
 /// zombie.iso.IsoCell.PlaceLot (IsoLot, int, int, int, IsoChunk, int, int, boolean[]): creates the squares and objects
 /// of one chunk from its tile data. `b_done_squares` marks columns already filled by a higher-priority map folder.
@@ -166,8 +223,8 @@ fn place_lot_inner<R: JavaRandom>(
                         .ok()
                         .and_then(|i| info.tiles_used.get(i))
                         .ok_or("java.lang.IndexOutOfBoundsException: tilesUsed")?;
-                    let Some(spr) = ctx.sprites.named_map.get(tile).copied() else {
-                        ctx.missing_tiles.push(tile.clone());
+                    let Some(spr) = ctx.sprites.named_map.get(&**tile).copied() else {
+                        ctx.missing_tiles.push(tile.to_string());
                         continue;
                     };
                     // `n == 0 && solidfloor && (!hidewalls || numInts > 1)` only re-sets a flag that is already true.

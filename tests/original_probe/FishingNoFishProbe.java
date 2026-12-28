@@ -10,7 +10,7 @@ import se.krka.kahlua.vm.KahluaTable;
 public class FishingNoFishProbe {
  static void run(String s) throws Exception {Object[] r=LuaManager.thread.pcall(LuaCompiler.loadstring(s,"zones",LuaManager.env),new Object[0]);if(!Boolean.TRUE.equals(r[0]))throw new IllegalStateException(Arrays.toString(r));}
  public static void main(String[] a) throws Exception {
-  ZomboidFileSystem.instance.setCacheDir("/tmp/pz-nofish-probe");ZomboidFileSystem.instance.init();RandStandard.INSTANCE.init();LuaManager.init();
+  ZomboidFileSystem.instance.setCacheDir("/tmp/pz-nofish-probe");ZomboidFileSystem.instance.init();LuaManager.init();
   run(Files.readString(Path.of(a[0])));
   KahluaTable table=(KahluaTable)LuaManager.getTableObject("Fishing.NoFishZones");
   System.out.println("ZONE size="+table.size());

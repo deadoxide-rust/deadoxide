@@ -1,6 +1,8 @@
 //! zombie.basements.Basements: procedural basements. Before the world's meta data is final, every "Basement" zone of
 //! the map gets one of the basement layouts (`media/binmap/*.pzby`) that fits, chosen with the world seed, and the
 //! layout's rooms are added to the meta grid, merged into the house above where they touch it.
+pub mod basements_v1;
+
 use std::path::Path;
 
 use crate::java::{self, Random};
@@ -23,6 +25,8 @@ pub struct Header {
     pub room_def_list: Vec<RoomDef>,
     /// Buildings; their room handles index `room_def_list`.
     pub building_def_list: Vec<BuildingDef>,
+    /// Where the offsets of the file's 8x8 chunks start
+    pub chunk_table_position: usize,
 }
 
 /// zombie.iso.NewMapBinaryFile.loadHeaderInternal: `Err` is the IOException (or other exception) of the original.
@@ -66,7 +70,8 @@ pub fn load_header(data: &[u8]) -> Result<Header, String> {
                 iso_lot::read_int(&mut input)?;
             }
         }
-        // The original draws Rand.Next(2) for lightsActive here; this header copy is never placed in the world.
+        // The original draws Rand.Next(2) for lightsActive here: NewMapBinaryFile.SpawnBasementInChunk's reader draws it
+        // (`new_map_binary_file`); before the world loads the draw is missing.
         header.room_def_list.push(room_def);
     }
     let num_buildings = iso_lot::read_int(&mut input)?;
@@ -91,6 +96,7 @@ pub fn load_header(data: &[u8]) -> Result<Header, String> {
         building_def.calculate_bounds(&header.room_def_list);
         header.building_def_list.push(building_def);
     }
+    header.chunk_table_position = input.p;
     Ok(header)
 }
 
@@ -176,8 +182,11 @@ impl BasementsPerMap {
             map_id: map_id.to_string(),
             ..Default::default()
         };
-        let dir = media.join("maps").join(map_id);
-        if let Ok(text) = crate::vfs::read(&dir.join("basements.lua"))
+        // each file through the file map, as `getString("media/maps/<map>/...")` gives it
+        let file = |name: &str| {
+            crate::zombie::modding::loaded_mods::media_path(media, &format!("maps/{map_id}/{name}"))
+        };
+        if let Ok(text) = crate::vfs::read(&file("basements.lua"))
             .map(|b| String::from_utf8_lossy(&b).into_owned())
         {
             let mut section = "";
@@ -224,8 +233,8 @@ impl BasementsPerMap {
                 }
             }
         }
-        if let Ok(text) = crate::vfs::read(&dir.join("objects.lua"))
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
+        if let Ok(text) =
+            crate::vfs::read(&file("objects.lua")).map(|b| String::from_utf8_lossy(&b).into_owned())
         {
             // Entries start with "{ name" at two spaces of indentation and may continue on following lines.
             let mut entries: Vec<String> = Vec::new();
@@ -299,9 +308,23 @@ impl Basements {
         lot_directories: &[String],
         seed: i64,
     ) -> Result<Self, String> {
+        let per_map = lot_directories
+            .iter()
+            .map(|dir| BasementsPerMap::load(media, dir))
+            .collect::<Result<_, _>>()?;
+        Ok(Self::before_load_meta_grid_with(per_map, media, grid, seed)?.0)
+    }
+
+    /// `before_load_meta_grid` over `per_map`, what the `OnLoadMapZones` handlers registered; also the bytes
+    /// `writeSavefile` puts in the save's `map_basements.bin`.
+    pub fn before_load_meta_grid_with(
+        per_map: Vec<BasementsPerMap>,
+        media: &Path,
+        grid: &mut IsoMetaGrid,
+        seed: i64,
+    ) -> Result<(Self, Vec<u8>), String> {
         let mut b = Basements::default();
-        for dir in lot_directories {
-            let mut m = BasementsPerMap::load(media, dir)?;
+        for mut m in per_map {
             // loadBasementDefinitionHeaders: a layout must hold exactly one building; its size replaces the Lua numbers.
             for def in &mut m.basement_definitions {
                 if let Some(h) =
@@ -333,8 +356,66 @@ impl Basements {
         }
         b.calculate_basement_placements(grid, seed)?;
         b.create_basement_building_defs(grid);
+        let saved = b.write_savefile(grid);
         b.add_basement_building_defs_to_lot_headers(grid);
-        Ok(b)
+        Ok((b, saved))
+    }
+
+    /// zombie.basements.Basements.writeSavefile(DataOutputStream): what `load_savefile` reads, written before the basement
+    /// buildings are merged into the map's.
+    fn write_savefile(&self, grid: &IsoMetaGrid) -> Vec<u8> {
+        use crate::java_nio::{write_utf, ByteBufferWriter};
+        let mut w = ByteBufferWriter::new();
+        w.put_bytes(b"BSMT");
+        w.put_int(253);
+        w.put_int(1);
+        w.put_int(self.basement_placements.len() as i32);
+        for p in &self.basement_placements {
+            w.put_int(p.x);
+            w.put_int(p.y);
+            w.put_int(p.z);
+            w.put_short(p.w as i16);
+            w.put_short(p.h as i16);
+            write_utf(&mut w, &p.name);
+        }
+        w.put_int(self.building_defs.len() as i32);
+        for b in &self.building_defs {
+            let rooms = &grid.building(*b).rooms;
+            w.put_short(rooms.len() as i16);
+            for r in rooms {
+                let room = grid.room(*r);
+                write_utf(&mut w, &room.name);
+                w.put(room.level as i8);
+                w.put_short(room.rects.len() as i16);
+                for r in &room.rects {
+                    for v in [r.x, r.y, r.w, r.h] {
+                        w.put_short(v as i16);
+                    }
+                }
+            }
+        }
+        w.bytes().to_vec()
+    }
+
+    /// `before_load_meta_grid_from_save` with the definitions of the map folders read as data (`BasementsPerMap::load`),
+    /// for the callers without a Lua session.
+    pub fn before_load_meta_grid_from_save(
+        media: &Path,
+        grid: &mut IsoMetaGrid,
+        lot_directories: &[String],
+        saved: &[u8],
+    ) -> Result<Self, String> {
+        let mut per_map = Vec::new();
+        for dir in lot_directories {
+            let m = BasementsPerMap::load(media, dir)?;
+            if !m.basement_definitions.is_empty()
+                || !m.basement_access_definitions.is_empty()
+                || !m.basement_spawn_locations.is_empty()
+            {
+                per_map.push(m);
+            }
+        }
+        Self::before_load_meta_grid_from_save_with(per_map, grid, saved)
     }
 
     /// zombie.basements.Basements.beforeLoadMetaGrid for a saved world: `loadSavefile` succeeds, so the placements and
@@ -342,22 +423,16 @@ impl Basements {
     /// for a new world. The definitions are parsed but their layout headers are not loaded, as in the original. A file
     /// that fails to load (the original logs it and falls back to choosing placements, keeping what it had read) is
     /// `not ported:`. `BuildingRoomsEditor.checkBuildingAndRoomIDs` only logs and is not modelled.
-    pub fn before_load_meta_grid_from_save(
-        media: &Path,
+    /// `per_map` is what the `OnLoadMapZones` handlers registered.
+    pub fn before_load_meta_grid_from_save_with(
+        per_map: Vec<BasementsPerMap>,
         grid: &mut IsoMetaGrid,
-        lot_directories: &[String],
         saved: &[u8],
     ) -> Result<Self, String> {
-        let mut b = Basements::default();
-        for dir in lot_directories {
-            let m = BasementsPerMap::load(media, dir)?;
-            if !m.basement_definitions.is_empty()
-                || !m.basement_access_definitions.is_empty()
-                || !m.basement_spawn_locations.is_empty()
-            {
-                b.per_map.push(m);
-            }
-        }
+        let mut b = Basements {
+            per_map,
+            ..Basements::default()
+        };
         b.load_savefile(grid, saved).map_err(|e| {
             crate::zombie::inventory::inventory_item::not_ported(&format!(
                 "map_basements.bin that fails to load ({e}): the original falls back to new placements"
@@ -367,12 +442,10 @@ impl Basements {
         Ok(b)
     }
 
-    /// zombie.basements.Basements.loadSavefile(File, DataInputStream): magic "BSMT", version, a second int, the
-    /// placements (x, y, z, short w, short h, UTF name), then per basement building its rooms (UTF name, byte level,
-    /// short rects). Building ids are list positions, room ids positions in their building; every room goes to `rooms`
-    /// (the file has no empty-outside rooms). The `Rand` draw of each `new BuildingDef()` (its key id) is not modelled.
-    /// The whole file is read before the grid is touched, so an error leaves `grid` unchanged.
-    fn load_savefile(&mut self, grid: &mut IsoMetaGrid, data: &[u8]) -> Result<(), String> {
+    /// The placements at the head of `map_basements.bin` (Basements.loadSavefile) and the rest of the file
+    fn read_placements(
+        data: &[u8],
+    ) -> Result<(Vec<BasementPlacement>, crate::java_nio::ByteBuffer<'_>), String> {
         use crate::java_nio::{read_utf, ByteBuffer};
         if data.len() < 4 || &data[..4] != b"BSMT" {
             return Err("java.io.IOException: does not appear to be map_basements.bin".into());
@@ -394,6 +467,22 @@ impl Basements {
                 h,
             });
         }
+        Ok((placements, r))
+    }
+
+    /// zombie.basements.Basements.basementPlacements of a saved world, from its `map_basements.bin`
+    pub fn saved_placements(data: &[u8]) -> Result<Vec<BasementPlacement>, String> {
+        Ok(Self::read_placements(data)?.0)
+    }
+
+    /// zombie.basements.Basements.loadSavefile(File, DataInputStream): magic "BSMT", version, a second int, the
+    /// placements (x, y, z, short w, short h, UTF name), then per basement building its rooms (UTF name, byte level,
+    /// short rects). Building ids are list positions, room ids positions in their building; every room goes to `rooms`
+    /// (the file has no empty-outside rooms). The `Rand` draw of each `new BuildingDef()` (its key id) is not modelled.
+    /// The whole file is read before the grid is touched, so an error leaves `grid` unchanged.
+    fn load_savefile(&mut self, grid: &mut IsoMetaGrid, data: &[u8]) -> Result<(), String> {
+        use crate::java_nio::read_utf;
+        let (placements, mut r) = Self::read_placements(data)?;
         let mut buildings: Vec<Vec<(String, i32, Vec<RoomRect>)>> = Vec::new();
         for _ in 0..r.get_int()? {
             let mut rooms = Vec::new();
@@ -455,8 +544,7 @@ impl Basements {
 
     /// zombie.basements.Basements.calculateBasementPlacements: per spawn location, the layouts that fit (stairs facing
     /// the same way, inside the zone when the zone is larger than one square, not overlapping an earlier basement),
-    /// then one of them picked with the seeded generator. The original walks its per-map table in `HashMap` order;
-    /// with a single map folder that is the only order.
+    /// then one of them picked with the seeded generator. The per-map table is walked in its `HashMap` order.
     fn calculate_basement_placements(
         &mut self,
         grid: &IsoMetaGrid,
@@ -465,7 +553,11 @@ impl Basements {
         let mut rnd = RandAbstract::new(Random::new(seed));
         let mut placed: Vec<Placed> = Vec::new();
         let mut placements = Vec::new();
-        for m in &self.per_map {
+        let ids: Vec<&str> = self.per_map.iter().map(|m| m.map_id.as_str()).collect();
+        for m in java::hash_map_order(&ids)
+            .into_iter()
+            .map(|i| &self.per_map[i])
+        {
             for loc in &m.basement_spawn_locations {
                 let mut choices: Vec<&BasementDefinition> = Vec::new();
                 match &loc.specific_basement {
@@ -642,12 +734,14 @@ impl Basements {
         }
     }
 
-    /// zombie.basements.Basements.mergeRoomsOntoMetaCell: appends rooms to a cell's list with fresh ids and meta ids.
+    /// zombie.basements.Basements.mergeRoomsOntoMetaCell: appends rooms to a cell's list with fresh ids and meta ids;
+    /// an id or meta id the cell already has is logged (`DebugType.General.error`) and the new room replaces it in the map.
     fn merge_rooms_onto_meta_cell(
         grid: &mut IsoMetaGrid,
         rooms: &[RoomRef],
         cell_x: i32,
         cell_y: i32,
+        log: &mut Vec<String>,
     ) {
         for &r in rooms {
             let Some(n) = grid
@@ -660,9 +754,16 @@ impl Basements {
             room.id = room_id::make_id(cell_x, cell_y, n as i32);
             room.meta_id = room.calculate_meta_id(cell_x, cell_y);
             let (id, meta_id) = (room.id, room.meta_id);
+            let at = format!("{},{},{}", room.x, room.y, room.level);
             if let Some(cell) = grid.get_cell_data_mut(cell_x, cell_y) {
+                if cell.rooms.contains_key(&id) {
+                    log.push(format!("duplicate RoomDef.ID for room at {at}"));
+                }
                 cell.rooms.insert(id, r);
                 cell.room_list.push(r);
+                if cell.room_by_meta_id.contains_key(&meta_id) {
+                    log.push(format!("duplicate RoomDef.metaID for room at {at}"));
+                }
                 cell.room_by_meta_id.insert(meta_id, r);
             }
         }
@@ -675,6 +776,7 @@ impl Basements {
         b: BuildingRef,
         merge: BuildingRef,
         merged: &mut Vec<(BuildingRef, Vec<RoomRef>, Vec<RoomRef>)>,
+        log: &mut Vec<String>,
     ) {
         let (bd, md) = (grid.building(b), grid.building(merge));
         let (cell_x2, cell_y2) = (md.x / 256, md.y / 256);
@@ -713,8 +815,8 @@ impl Basements {
             Self::recalculate_building_and_room_ids(grid, cell_x, cell_y);
         }
         let bd = grid.building(b).clone();
-        Self::merge_rooms_onto_meta_cell(grid, &bd.rooms, cell_x, cell_y);
-        Self::merge_rooms_onto_meta_cell(grid, &bd.emptyoutside, cell_x, cell_y);
+        Self::merge_rooms_onto_meta_cell(grid, &bd.rooms, cell_x, cell_y, log);
+        Self::merge_rooms_onto_meta_cell(grid, &bd.emptyoutside, cell_x, cell_y, log);
         match merged.iter_mut().find(|m| m.0 == merge) {
             Some(m) => {
                 m.1.extend(&bd.rooms);
@@ -757,7 +859,7 @@ impl Basements {
                 continue;
             }
             if let Some(merge) = Self::get_building_to_merge_with(grid, b) {
-                Self::merge_buildings(grid, b, merge, &mut merged);
+                Self::merge_buildings(grid, b, merge, &mut merged, &mut self.log);
                 self.building_defs.remove(i);
                 continue;
             }
@@ -770,7 +872,7 @@ impl Basements {
             let (meta, rooms) = (def.meta_id, def.rooms.clone());
             grid.building_defs[b.0 as usize] = def;
             // Only the proper rooms get ids here, as in the original.
-            Self::merge_rooms_onto_meta_cell(grid, &rooms, cell_x, cell_y);
+            Self::merge_rooms_onto_meta_cell(grid, &rooms, cell_x, cell_y, &mut self.log);
             if let Some(c) = grid.get_cell_data_mut(cell_x, cell_y) {
                 c.buildings.push(b);
                 c.building_by_meta_id.insert(meta, b);

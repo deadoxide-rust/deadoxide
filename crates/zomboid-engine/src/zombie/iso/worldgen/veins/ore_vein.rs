@@ -71,7 +71,8 @@ impl OreVein {
             let orientation = delta_angle * i as f32 + offset_angle + rao;
             // rnd.nextFloat() * armsDistMax + armsDistMin (OreVein.java:42): float, both int config
             // fields widened.
-            let distance = rnd.next_float() * config.arms_dist_max as f32 + config.arms_dist_min as f32;
+            let distance =
+                rnd.next_float() * config.arms_dist_max as f32 + config.arms_dist_min as f32;
             // OreVein.java:43-46: Math.toRadians widens the float angle to double; Math.sin/Math.cos (the
             // fdlibm ones) and the product with the float distance are double; the (float) cast hits the
             // product, and adding startPoint.x / startPoint.y is float again. The unary minus binds to
@@ -110,10 +111,7 @@ impl OreVein {
     pub fn is_valid(&self, x: i32, y: i32, rnd: &mut java::Random) -> bool {
         // new Vector2(startPoint.x - x, startPoint.y - y) (OreVein.java:56): the int coordinates widen to
         // float.
-        let d2 = Vector2::new(
-            self.start_point.x - x as f32,
-            self.start_point.y - y as f32,
-        );
+        let d2 = Vector2::new(self.start_point.x - x as f32, self.start_point.y - y as f32);
         let length_squared = d2.get_length_squared();
         // OreVein.java:58 — `lengthSquared < this.centerRadius * this.centerRadius && rnd.nextFloat() <
         // this.centerProb`: the radii multiply as ints (wrapping) and the product widens to float for the
@@ -128,9 +126,9 @@ impl OreVein {
             // OreVein.java:62 — `!(lengthSquared > this.armsDistance[i] * this.armsDistance[i])`: the
             // distances multiply as floats; the negation means the arm is tested when lengthSquared is
             // less than or equal to the squared distance — and also when either operand is NaN.
-            if !(length_squared
-                > self.arms_distance[i as usize] * self.arms_distance[i as usize])
-            {
+            #[allow(clippy::neg_cmp_op_on_partial_ord)]
+            // the Java `!(a < b)` form: also true when an operand is NaN
+            if !(length_squared > self.arms_distance[i as usize] * self.arms_distance[i as usize]) {
                 let mut d1p = Vector2::new(
                     self.end_points[i as usize].x - self.start_point.x,
                     self.end_points[i as usize].y - self.start_point.y,

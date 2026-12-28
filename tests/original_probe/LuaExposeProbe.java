@@ -40,7 +40,7 @@ public class LuaExposeProbe {
         if (o instanceof Boolean b) return b ? "true" : "false";
         if (o instanceof Double d) return "d" + Long.toHexString(Double.doubleToRawLongBits(d));
         if (o instanceof String s) return "s" + esc(s);
-        if (o instanceof LuaClosure c) return "closure " + c.prototype.filename;
+        if (o instanceof LuaClosure c) return "closure " + c.prototype.origin.filename();
         if (o instanceof MultiLuaJavaInvoker m) return "multi " + m.getInvokers().size();
         if (o instanceof LuaJavaInvoker i) return "invoker " + clazz(i).getName() + "." + i;
         if (o instanceof JavaFunction) return "jfunction " + o.getClass().getName();
@@ -88,7 +88,7 @@ public class LuaExposeProbe {
         System.setOut(System.err);
         ZomboidFileSystem.instance.setCacheDir(a[0]);
         ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         LuaManager.init();
         KahluaTable metatables = (KahluaTable) LuaManager.env.rawget("__classmetatables");
         seen.put(LuaManager.env, "_G");

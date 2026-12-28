@@ -19,7 +19,7 @@ public class LuaEventApiProbe {
     }
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-event-probe"); ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init(); LuaManager.init();
+        LuaManager.init();
         scenario("duplicate", "local function a() trace=trace..'A' end; local function b() trace=trace..'B' end; $E.Add(a); $E.Add(a); $E.Add(b)",1);
         scenario("remove", "local function a() trace=trace..'A' end; local function b() trace=trace..'B' end; $E.Add(a); $E.Add(b); $E.Remove(a)",1);
         scenario("remove_next", "local b; local function a() trace=trace..'A'; $E.Remove(b) end; b=function() trace=trace..'B' end; local function c() trace=trace..'C' end; $E.Add(a); $E.Add(b); $E.Add(c)",1);

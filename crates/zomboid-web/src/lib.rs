@@ -10,7 +10,7 @@ use zomboid_scene::scene::{iso, load_region, Mover, Scene};
 /// Root under which the page mounts files (`game/media/...`).
 const ROOT: &str = "game";
 
-/// Mount one file of the player's install, `path` relative to the game root (e.g. `media/newtiledefinitions.tiles`).
+/// Mount one file of the player's install, `path` relative to the game root (e.g. `media/tile_definitions/newtiledefinitions.tiles`).
 #[wasm_bindgen]
 pub fn mount(path: &str, data: Vec<u8>) {
     vfs::mount(&format!("{ROOT}/{path}"), data);
@@ -96,7 +96,9 @@ impl WebScene {
             .scene
             .marker("__player", self.player.x, self.player.y, self.player_z());
         bytemuck::bytes_of(&m)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             .collect()
     }

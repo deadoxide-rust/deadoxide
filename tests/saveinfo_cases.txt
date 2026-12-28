@@ -1,0 +1,84 @@
+# saves for tools/oracle.sh saveinfo: file<TAB>path<TAB>bytes, dir, sql<TAB>db<TAB>statement,
+# mtime<TAB>path<TAB>millis, info<TAB>saveDir (getSaveInfo), alive<TAB>mode<TAB>world (checkSavePlayerExists)
+file	Saves/Sandbox/full/map_ver.bin	\x00\x00\x00\xf9\x00\x00\x00\x0d\x00\x4d\x00\x75\x00\x6c\x00\x64\x00\x72\x00\x61\x00\x75\x00\x67\x00\x68\x00\x2c\x00\x20\x00\x4b\x00\x59
+file	Saves/Sandbox/full/mods.txt	VERSION = 1,\r\n\r\nmods\r\n{\r\n    mod = \\ModA,\r\n    mod = ModB,\r\n}\r\n\r\nmaps\r\n{\r\n    map = Riverside, KY,\r\n}\r\n
+dir	Saves/Sandbox/full
+sql	Saves/Sandbox/full/players.db	CREATE TABLE localPlayers(id INTEGER PRIMARY KEY, name TEXT, isDead BOOLEAN)
+sql	Saves/Sandbox/full/players.db	INSERT INTO localPlayers VALUES(1, 'Bob Smith', 0)
+sql	Saves/Sandbox/full/players.db	INSERT INTO localPlayers VALUES(2, 'Dead Joe', 1)
+file	Saves/Sandbox/old/map_ver.bin	\x00\x00\x00\xc8\x00\x00\x00\x07\x00\x44\x00\x45\x00\x46\x00\x41\x00\x55\x00\x4c\x00\x54\x00\x00\x00\x04\x00\x45\x00\x61\x00\x73\x00\x79
+file	Saves/Sandbox/empty_map/map_ver.bin	\x00\x00\x00\xf9\x00\x00\x00\x00
+file	Saves/Sandbox/cut_name/map_ver.bin	\x00\x00\x00\xf3\x00\x00\x00\x09\x00\x61\x00\x62
+file	Saves/Sandbox/too_long/map_ver.bin	\x00\x00\x00\x64\x00\x01\x11\x70
+file	Saves/Sandbox/negative/map_ver.bin	\x00\x00\x00\x64\xff\xff\xff\xff
+file	Saves/Sandbox/two_bytes/map_ver.bin	\x00\x01
+dir	Saves/Sandbox/dead
+sql	Saves/Sandbox/dead/players.db	CREATE TABLE localPlayers(id INTEGER PRIMARY KEY, name TEXT, isDead BOOLEAN)
+sql	Saves/Sandbox/dead/players.db	INSERT INTO localPlayers VALUES(1, 'Joe', 1)
+file	Saves/Sandbox/dead/mods.txt	VERSION = 1,\r\nmods\r\n{\r\n}\r\n
+dir	Saves/Sandbox/other_id
+sql	Saves/Sandbox/other_id/players.db	CREATE TABLE localPlayers(id INTEGER PRIMARY KEY, name TEXT, isDead BOOLEAN)
+sql	Saves/Sandbox/other_id/players.db	INSERT INTO localPlayers VALUES(2, 'Second', 0)
+dir	Saves/Sandbox/nulls
+sql	Saves/Sandbox/nulls/players.db	CREATE TABLE localPlayers(id INTEGER PRIMARY KEY, name TEXT, isDead BOOLEAN)
+sql	Saves/Sandbox/nulls/players.db	INSERT INTO localPlayers VALUES(1, NULL, NULL)
+file	Saves/Sandbox/map_p/map_p.bin	x
+dir	Saves/Sandbox/vehicles
+sql	Saves/Sandbox/vehicles/vehicles.db	CREATE TABLE localPlayers(id INTEGER PRIMARY KEY, name TEXT, isDead BOOLEAN)
+sql	Saves/Sandbox/vehicles/vehicles.db	INSERT INTO localPlayers VALUES(1, 'V', 0)
+dir	Saves/Sandbox/vehicles_dead
+sql	Saves/Sandbox/vehicles_dead/vehicles.db	CREATE TABLE localPlayers(id INTEGER PRIMARY KEY, name TEXT, isDead BOOLEAN)
+sql	Saves/Sandbox/vehicles_dead/vehicles.db	INSERT INTO localPlayers VALUES(1, 'V', 1)
+dir	Saves/Sandbox/vehicles_dead
+sql	Saves/Sandbox/vehicles_dead/players.db	CREATE TABLE localPlayers(id INTEGER PRIMARY KEY, name TEXT, isDead BOOLEAN)
+sql	Saves/Sandbox/vehicles_dead/players.db	INSERT INTO localPlayers VALUES(1, 'P', 0)
+file	Saves/Sandbox/broken/players.db	not a database, only some text that is long enough to be read as a header
+file	Saves/Sandbox/broken/mods.txt	VERSION = 2,\r\nmods\r\n{\r\n    mod = Ignored,\r\n}\r\n
+dir	Saves/Survivor/bare
+mtime	Saves/Survivor/bare	1000000000000
+mtime	Saves/Sandbox/full	0
+mtime	Saves/Sandbox/old	86399999
+mtime	Saves/Sandbox/empty_map	951825600000
+mtime	Saves/Sandbox/cut_name	1700000000000
+mtime	Saves/Sandbox/too_long	1765100000000
+mtime	Saves/Sandbox/negative	4102444799000
+mtime	Saves/Sandbox/two_bytes	0
+mtime	Saves/Sandbox/dead	86399999
+mtime	Saves/Sandbox/other_id	951825600000
+mtime	Saves/Sandbox/nulls	1700000000000
+mtime	Saves/Sandbox/map_p	1765100000000
+mtime	Saves/Sandbox/vehicles	4102444799000
+mtime	Saves/Sandbox/vehicles_dead	0
+mtime	Saves/Sandbox/broken	86399999
+info	Sandbox/full
+alive	Sandbox	full
+info	Sandbox/old
+alive	Sandbox	old
+info	Sandbox/empty_map
+alive	Sandbox	empty_map
+info	Sandbox/cut_name
+alive	Sandbox	cut_name
+info	Sandbox/too_long
+alive	Sandbox	too_long
+info	Sandbox/negative
+alive	Sandbox	negative
+info	Sandbox/two_bytes
+alive	Sandbox	two_bytes
+info	Sandbox/dead
+alive	Sandbox	dead
+info	Sandbox/other_id
+alive	Sandbox	other_id
+info	Sandbox/nulls
+alive	Sandbox	nulls
+info	Sandbox/map_p
+alive	Sandbox	map_p
+info	Sandbox/vehicles
+alive	Sandbox	vehicles
+info	Sandbox/vehicles_dead
+alive	Sandbox	vehicles_dead
+info	Sandbox/broken
+alive	Sandbox	broken
+info	Sandbox/missing
+alive	Sandbox	missing
+info	Survivor/bare
+info	Sandbox/full/

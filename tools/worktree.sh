@@ -9,6 +9,16 @@
 # CARGO_MANIFEST_DIR/../../.. . A worktree anywhere else cannot see media/ and projectzomboid.jar.
 # `decompiled/` and `profile/` are git-ignored folders of the main checkout; the worktree gets symlinks to them
 # (read-only use: never write to them, never commit them).
+#
+# sccache (optional, never required): if `sccache` is on PATH when a worktree is added, the worktree gets a local
+# `.cargo/config.toml` with `[build] rustc-wrapper = "sccache"` (git-excluded through .git/info/exclude, so it is never
+# committed), because every worktree builds its own target/ (0.2-0.5 GB each) and sccache lets them share the compiled
+# dependencies. The cache itself is sccache's per-user default (%LOCALAPPDATA%\Mozilla\sccache or ~/.cache/sccache), the
+# same for every worktree; to pin it elsewhere run `SCCACHE_DIR=/path sh tools/worktree.sh add ...` (written to the
+# config's [env]). Without sccache nothing is written and builds are untouched. To switch an existing worktree by hand:
+#   export RUSTC_WRAPPER=sccache            (per shell; SCCACHE_DIR=/path to choose the cache directory)
+# Expect hits mainly on registry crates (same path in every worktree); the workspace crates are keyed by their path
+# and rebuilt per worktree, and incremental (debug) builds are not cached by sccache at all (release is).
 set -e
 cd "$(dirname "$0")/.."
 main=$(pwd)
@@ -25,7 +35,8 @@ case "$1" in
       MINGW*|MSYS*|CYGWIN*)
         for link in decompiled profile; do
           if [ -d "$main/$link" ]; then
-            cmd //c mklink /J "$(cygpath -w "$dir/$link")" "$(cygpath -w "$main/$link")" >/dev/null
+            # no argument conversion: it breaks the quotes of a path with spaces
+            MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /J "$(cygpath -w "$dir/$link")" "$(cygpath -w "$main/$link")" >/dev/null
           fi
         done
         ;;
@@ -35,6 +46,17 @@ case "$1" in
         ;;
     esac
     mkdir -p "$dir/target/oracle"
+    if command -v sccache >/dev/null 2>&1 && [ ! -e "$dir/.cargo/config.toml" ]; then
+      mkdir -p "$dir/.cargo"
+      {
+        echo "# written by tools/worktree.sh because sccache was on PATH; local to this worktree, git-excluded"
+        echo "[build]"
+        echo 'rustc-wrapper = "sccache"'
+        if [ -n "$SCCACHE_DIR" ]; then echo; echo "[env]"; echo "SCCACHE_DIR = \"$SCCACHE_DIR\""; fi
+      } > "$dir/.cargo/config.toml"
+      grep -qx "/.cargo/config.toml" "$exclude" 2>/dev/null || echo "/.cargo/config.toml" >> "$exclude"
+      echo "sccache found: $dir/.cargo/config.toml uses it (delete that file to build without)"
+    fi
     # luaexpose.txt is the measurement tools/gen_lua_expose.py reads; it is produced by `sh tools/oracle.sh luaexpose`
     [ -f target/oracle/luaexpose.txt ] && cp target/oracle/luaexpose.txt "$dir/target/oracle/"
     echo "worktree $dir on branch $branch (from $base)"

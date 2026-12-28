@@ -1,7 +1,6 @@
 //! zombie.scripting.objects.BaseScriptObject: the state every script object shares (module, name, enabled,
 //! debugOnly, the loaded bodies and the script version), for the script types ported on top of it.
 use crate::java;
-use crate::zombie::scripting::entity::components::crafting::craft_recipe::VANILLA_ID;
 use crate::zombie::scripting::script_parser::{self, Block};
 use crate::zombie::util::hash::pz_hash;
 
@@ -34,10 +33,10 @@ impl BaseScriptObject {
 
     /// zombie.scripting.objects.BaseScriptObject.InitLoadPP, with ScriptBucket.CreateFromTokenPP's
     /// `addLoadedScriptBody(modId, token)` (vanilla files: "pz-vanilla").
-    pub fn init_load_pp(&mut self, name: &str, body: &str) {
+    pub fn init_load_pp(&mut self, name: &str, body: &str, mod_id: &str) {
         self.script_object_name = Some(name.to_string());
         self.loaded_script_bodies
-            .push((VANILLA_ID.to_string(), body.to_string()));
+            .push((mod_id.to_string(), body.to_string()));
     }
 
     /// zombie.scripting.objects.BaseScriptObject.getScriptObjectFullType: "module.name". The original throws a
@@ -67,7 +66,7 @@ impl BaseScriptObject {
     }
 
     /// zombie.scripting.objects.BaseScriptObject.LoadCommonBlock (String): the first block of the parsed body. `Err`
-    /// is the original's IndexOutOfBoundsException for a body without a block.
+    /// is the original's NoSuchElementException for a body without a block.
     pub fn load_common_block_str(&mut self, body: &str) -> Result<(), String> {
         let parsed = script_parser::parse(body);
         let block = first_child(&parsed)?;
@@ -91,11 +90,12 @@ impl BaseScriptObject {
     }
 }
 
-/// `block.children.get(0)`: `Err` is the IndexOutOfBoundsException of an empty list.
+/// `block.children.getFirst()`: `Err` is the NoSuchElementException of an empty list.
 pub fn first_child(block: &Block) -> Result<&Block, String> {
-    block.children.first().ok_or_else(|| {
-        "java.lang.IndexOutOfBoundsException: Index 0 out of bounds for length 0".to_string()
-    })
+    block
+        .children
+        .first()
+        .ok_or_else(|| "java.util.NoSuchElementException".to_string())
 }
 
 /// What ScriptBucket.LoadScripts calls on a script object of a ported type.

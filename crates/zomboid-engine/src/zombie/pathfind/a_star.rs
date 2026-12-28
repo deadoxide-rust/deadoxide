@@ -301,8 +301,8 @@ pub fn search_native<G: AStarNodes>(
             let old_flags = nodes.flags[successor];
             let new_g = g.g(current) + g.c(current, successor);
             let h = g.h(successor);
-            // arm64: `fmadd((h + g), 1000, 0.5)` fuses the multiply and the add into one rounding
-            let f = ((h + new_g).mul_add(1000.0, 0.5).floor() / 1000.0) as f32;
+            // x86-64 rounds the product before adding 0.5.
+            let f = (((h + new_g) * 1000.0 + 0.5).floor() / 1000.0) as f32;
             // `(!open || f < total) && (!closed || f < total)`
             if ((old_flags & 1) == 0 && (nodes.flags[successor] & 2) == 0)
                 || f < nodes.total[successor]

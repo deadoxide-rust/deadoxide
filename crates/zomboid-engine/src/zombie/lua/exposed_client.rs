@@ -1,14 +1,14 @@
 //! The exposed API the game's `media/lua/client` reaches while loading (measured with LuaLoadCallsProbe): the
 //! music configuration (MusicIntensityConfig, MusicThreatConfig), the controller bindings (CharacterInputBindingSet,
 //! CharacterJoypadButtonBinding, the Joypad* enums, the controller slots), the UI fonts of TextManager, Core's
-//! font size, button style and gamepad preset options, CGlobalObjects, the window states, org.joml.Vector3f,
+//! font size, button style and gamepad preset options, the window states, org.joml.Vector3f,
 //! DebugType's log calls and a few constant globals. Same conventions as `exposed_methods`.
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::exposed_methods::{
-    arg_count_error, float_arg, int_arg, ret, ret_bool, ret_float, ret_int, ret_str, singleton,
-    string_arg, type_error, ud, with_this, CoreObject,
+    arg_count_error, bool_arg, float_arg, int_arg, ret, ret_bool, ret_float, ret_int, ret_str,
+    singleton, string_arg, type_error, ud, with_this, CoreObject,
 };
 use super::exposed_world::{enum_arg, state_object, table_impl_arg};
 use super::exposer::{class_named, Fail, Imp, JavaEnum, JavaStatics, Ret};
@@ -19,6 +19,14 @@ use crate::se::krka::kahlua::vm::object::{JavaClass, Object, Throwable, Userdata
 use crate::zombie::audio::music_intensity_config::MusicIntensityConfig;
 use crate::zombie::audio::music_threat_config::MusicThreatConfig;
 use crate::zombie::characters::character_input_binding_set::CharacterInputBindingSet;
+use crate::zombie::characters::character_joypad_axis2d_binding::{
+    self, CONSTANTS as AXIS2D_BINDINGS,
+};
+use crate::zombie::characters::character_joypad_button_binding::{
+    self, CONSTANTS as BUTTON_BINDINGS,
+};
+use crate::zombie::core::input::input;
+use crate::zombie::input::{joypad_axis1d, joypad_axis2d, joypad_button};
 use crate::zombie::ui::text_manager::TextManager;
 
 state_object!(
@@ -73,7 +81,7 @@ pub(super) fn static_args(n: i32, params: i32) -> Result<(), Fail> {
 }
 
 /// An enum constant `name` of `class` as the exposer published it (one object per constant); nil for null.
-fn enum_constant(s: &Rc<JavaStatics>, class: &str, name: Option<&str>) -> Object {
+pub(super) fn enum_constant(s: &Rc<JavaStatics>, class: &str, name: Option<&str>) -> Object {
     name.map_or(Object::Nil, |n| s.field(class, n))
 }
 
@@ -110,6 +118,55 @@ pub fn global(name: &str) -> Option<Imp> {
         "getSteamModeActive" => |_, _, cf, n| {
             static_args(n, 0)?;
             ret_bool(cf, false)
+        },
+        // LuaManager.GlobalObject.isPublicServerListAllowed: `isDebugEnabled()` (Core.debug) gives true, else
+        // `SteamUtils.isSteamModeEnabled() ? isSteamServerBrowserEnabled() : true`; Steam mode is off (above)
+        "isPublicServerListAllowed" => |s, _, cf, n| {
+            static_args(n, 0)?;
+            let steam_mode_enabled = false;
+            if s.debug {
+                return ret_bool(cf, true);
+            }
+            if steam_mode_enabled {
+                return Err(Fail::Lua(Throwable::runtime(
+                    "not ported: LuaManager.GlobalObject.isSteamServerBrowserEnabled",
+                )));
+            }
+            ret_bool(cf, true)
+        },
+        // LuaManager.GlobalObject.getControllerCount: GameWindow.GameInput.getControllerCount
+        "getControllerCount" => |_, _, cf, n| {
+            static_args(n, 0)?;
+            ret_int(cf, input::get_controller_count())
+        },
+        // LuaManager.GlobalObject.isControllerConnected
+        "isControllerConnected" => |_, _, cf, n| {
+            static_args(n, 1)?;
+            let index = int_arg(cf, 0)?;
+            let connected = index >= 0
+                && index <= input::get_controller_count()
+                && input::get_controller(index).is_some();
+            ret_bool(cf, connected)
+        },
+        // LuaManager.GlobalObject.triggerEvent(String[, Object x 1..4]) -> LuaEventManager.triggerEvent (with
+        // parameters through triggerEventGarbage, which only calls triggerEvent): the event's callbacks with the
+        // parameters, protected, on this thread (their errors only reach the log). A nil event name and the
+        // off-main-thread QueueEvent branch are not ported.
+        "triggerEvent" => |s, thread, cf, n| {
+            let event = if (1..=5).contains(&n) {
+                string_arg(cf, 0)?
+            } else {
+                None
+            };
+            let Some(event) = event else {
+                return Err(Fail::Lua(Throwable::runtime(
+                    "not ported: LuaManager$GlobalObject.triggerEvent with these arguments",
+                )));
+            };
+            let params: Vec<Object> = (1..n).map(|i| cf.get(i)).collect();
+            let env = s.env()?;
+            s.events.trigger_event(&event, &env, thread, &params)?;
+            Ok(0)
         },
         // SteamUtils.isOverlayEnabled: `steamEnabled && n_IsOverlayEnabled()`; false without Steam.
         "isSteamOverlayEnabled" => |_, _, cf, n| {
@@ -268,6 +325,12 @@ pub fn static_method(class: &str, name: &str) -> Option<Imp> {
             let sets = b.reload_all(&dir)?;
             ret(cf, binding_sets_table(s, sets))
         },
+        ("zombie.characters.CharacterInputBindingSet", "saveAll") => |s, _, cf, n| {
+            static_args(n, 0)?;
+            let dir = s.cache_dir()?;
+            let ok = s.state.input_bindings.borrow_mut().save_all(&dir)?;
+            ret(cf, Object::Boolean(ok))
+        },
         ("zombie.characters.CharacterInputBindingSet", "resetAllToDefault") => |s, _, _, n| {
             static_args(n, 0)?;
             s.state.input_bindings.borrow_mut().reset_all_to_default();
@@ -303,23 +366,83 @@ pub fn static_method(class: &str, name: &str) -> Option<Imp> {
                 ud(Rc::new(Vector3fObject(RefCell::new(Vector3f::default())))),
             )
         },
-        // No system is registered before the game starts (registerSystem runs from OnCGlobalObjectSystemInit).
-        ("zombie.globalObjects.CGlobalObjects", "getSystemCount") => |_, _, cf, n| {
+        // The JoypadButton[] / JoypadAxis1d[] / JoypadAxis2d[] values become a new table 1..n (KahluaArrayConverter).
+        ("zombie.input.JoypadButton", "getButtons") => |s, _, cf, n| {
             static_args(n, 0)?;
-            ret_int(cf, 0)
+            let names = crate::zombie::input::joypad_button::get_buttons();
+            ret(cf, enum_array(s, "zombie.input.JoypadButton", names))
         },
-        ("zombie.globalObjects.CGlobalObjects", "getSystemByIndex") => |_, _, cf, n| {
-            static_args(n, 1)?;
-            int_arg(cf, 0)?;
-            ret(cf, Object::Nil)
+        ("zombie.input.JoypadAxis1d", "getAxes") => |s, _, cf, n| {
+            static_args(n, 0)?;
+            let names = crate::zombie::input::joypad_axis1d::get_axes();
+            ret(cf, enum_array(s, "zombie.input.JoypadAxis1d", names))
         },
-        ("zombie.globalObjects.CGlobalObjects", "getSystemByName") => |_, _, cf, n| {
+        ("zombie.input.JoypadAxis2d", "getAxes") => |s, _, cf, n| {
+            static_args(n, 0)?;
+            let names = crate::zombie::input::joypad_axis2d::get_axes();
+            ret(cf, enum_array(s, "zombie.input.JoypadAxis2d", names))
+        },
+        // findBindings(JoypadButton | JoypadAxis1d | JoypadAxis2d) through MultiLuaJavaInvoker, by the argument's
+        // class; the CharacterJoypadButtonBinding[] becomes a new table 1..n (KahluaArrayConverter).
+        ("zombie.characters.CharacterJoypadButtonBinding", "findBindings") => |s, _, cf, n| {
             static_args(n, 1)?;
-            string_arg(cf, 0)?;
-            ret(cf, Object::Nil)
+            let class = match cf.get(0) {
+                Object::Userdata(u) => u.as_any().downcast_ref::<JavaEnum>().map(|e| e.class.name),
+                _ => None,
+            };
+            let b = s.state.input_bindings.borrow();
+            let b = &b.button_bindings;
+            let found =
+                match class {
+                    Some(c @ "zombie.input.JoypadButton") => {
+                        b.find_bindings_button(enum_name(cf, 0, c, "JoypadButton")?)
+                    }
+                    Some(c @ "zombie.input.JoypadAxis1d") => {
+                        b.find_bindings_axis1d(enum_name(cf, 0, c, "JoypadAxis1d")?)
+                    }
+                    Some(c @ "zombie.input.JoypadAxis2d") => {
+                        b.find_bindings_axis2d(enum_name(cf, 0, c, "JoypadAxis2d")?)
+                    }
+                    _ => return Err(Fail::Lua(Throwable::runtime(
+                        "not ported: CharacterJoypadButtonBinding.findBindings with this argument",
+                    ))),
+                };
+            let names: Vec<&str> = found.iter().map(|&i| BUTTON_BINDINGS[i].0).collect();
+            ret(
+                cf,
+                enum_array(s, "zombie.characters.CharacterJoypadButtonBinding", &names),
+            )
+        },
+        ("zombie.characters.CharacterJoypadAxis2dBinding", "findBindings") => |s, _, cf, n| {
+            static_args(n, 1)?;
+            let axis = enum_name(cf, 0, "zombie.input.JoypadAxis2d", "JoypadAxis2d")?;
+            let found = s
+                .state
+                .input_bindings
+                .borrow()
+                .axis2d_bindings
+                .find_bindings(axis);
+            let names: Vec<&str> = found.iter().map(|&i| AXIS2D_BINDINGS[i].0).collect();
+            ret(
+                cf,
+                enum_array(s, "zombie.characters.CharacterJoypadAxis2dBinding", &names),
+            )
         },
         _ => return None,
     })
+}
+
+/// KahluaArrayConverter: an array of the enum `class`'s constants as a new table with the elements at 1..n.
+fn enum_array(s: &Rc<JavaStatics>, class: &str, names: &[&str]) -> Object {
+    let t = s.platform.new_table();
+    for (i, name) in (1..).zip(names) {
+        KahluaTableImpl::rawset(
+            &t,
+            Object::Number(f64::from(i)),
+            enum_constant(s, class, Some(name)),
+        );
+    }
+    Object::Table(t)
 }
 
 /// KahluaArrayConverter: a Java array as a new table with the elements at 1..n. A loaded set has no Lua form yet
@@ -333,6 +456,19 @@ fn binding_sets_table(s: &Rc<JavaStatics>, sets: &[CharacterInputBindingSet]) ->
 /// The instance methods this module owns.
 pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
     Some(match (class, name) {
+        // org.joml.Vector3f.x / y / z
+        ("org.joml.Vector3f", "x") => |_, _, cf, n| {
+            want_self_args(n, 0)?;
+            with_this!(cf, Vector3fObject, o, ret_float(cf, o.0.borrow().x))
+        },
+        ("org.joml.Vector3f", "y") => |_, _, cf, n| {
+            want_self_args(n, 0)?;
+            with_this!(cf, Vector3fObject, o, ret_float(cf, o.0.borrow().y))
+        },
+        ("org.joml.Vector3f", "z") => |_, _, cf, n| {
+            want_self_args(n, 0)?;
+            with_this!(cf, Vector3fObject, o, ret_float(cf, o.0.borrow().z))
+        },
         // ---- MusicIntensityConfig / MusicThreatConfig ----
         ("zombie.audio.MusicIntensityConfig", "initEvents") => |_, _, cf, n| {
             want_self_args(n, 1)?;
@@ -404,6 +540,16 @@ pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
                 ret(cf, s.field("zombie.ui.UIFont", font.name()))
             })
         },
+        ("zombie.ui.TextManager", "isUsingNonEnglishFonts") => |s, _, cf, n| {
+            want_self_args(n, 0)?;
+            let client = s.state.client.borrow().clone();
+            let client = client.ok_or_else(super::exposed_methods::npe)?;
+            let lang = client.translator.borrow_mut().get_language().name.clone();
+            let v = crate::zombie::ui::text_manager::TextManager::is_using_non_english_fonts(
+                &client.fs, &lang,
+            );
+            ret_bool(cf, v)
+        },
         // ---- Core options ----
         ("zombie.core.Core", "getOptionFontSizeReal") => |_, _, cf, n| {
             want_self_args(n, 0)?;
@@ -422,6 +568,15 @@ pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
                 c,
                 ret_str(cf, Some(c.get_option_controller_button_style_string()))
             )
+        },
+        ("zombie.core.Core", "setOptionActiveController") => |_, _, cf, n| {
+            want_self_args(n, 2)?;
+            let index = int_arg(cf, 1)?;
+            let active = bool_arg(cf, 2)?;
+            with_this!(cf, CoreObject, _c, {
+                crate::zombie::core::core::set_option_active_controller(index, active);
+                Ok(0)
+            })
         },
         // ---- CharacterJoypadButtonBinding ----
         ("zombie.characters.CharacterJoypadButtonBinding", "setBinding") => {
@@ -470,6 +625,78 @@ pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
                 .get_joypad_axis2d(o);
             ret(cf, enum_constant(s, "zombie.input.JoypadAxis2d", b))
         },
+        // zombie.input.JoypadButton.isDown(joypadBind): `JoypadManager.is*Pressed(joypadBind)`, which for a negative
+        // index asks every joypad (anyJoypad) and otherwise the joypad of that slot (checkJoypad). The port connects
+        // no controller (GameWindow.GameInput.getController is null for every slot), so no joypad answers: false.
+        ("zombie.input.JoypadButton", "isDown") => |_, _, cf, n| {
+            want_self_args(n, 1)?;
+            let i = int_arg(cf, 1)?;
+            joypad_slot(i, true)?;
+            ret_bool(cf, false)
+        },
+        // zombie.input.JoypadAxis1d.getValue / JoypadAxis2d.getValueX, getValueY: `JoypadManager.getJoypadAxis`,
+        // 0.0F without a joypad in that slot (no controller is ever connected in the port).
+        ("zombie.input.JoypadAxis1d", "getValue")
+        | ("zombie.input.JoypadAxis2d", "getValueX" | "getValueY") => |_, _, cf, n| {
+            want_self_args(n, 1)?;
+            let i = int_arg(cf, 1)?;
+            joypad_slot(i, false)?;
+            ret_float(cf, 0.0)
+        },
+        // zombie.input.JoypadAxis2d.isApplied: `JoypadManager.checkJoypad(joypadBind, is*AxisBeingApplied)`, false
+        // without a joypad.
+        ("zombie.input.JoypadAxis2d", "isApplied") => |_, _, cf, n| {
+            want_self_args(n, 1)?;
+            let i = int_arg(cf, 1)?;
+            joypad_slot(i, false)?;
+            ret_bool(cf, false)
+        },
+        (
+            "zombie.input.JoypadButton"
+            | "zombie.input.JoypadAxis1d"
+            | "zombie.input.JoypadAxis2d"
+            | "zombie.characters.CharacterJoypadButtonBinding"
+            | "zombie.characters.CharacterJoypadAxis2dBinding",
+            "getNameTranslationKey",
+        ) => |_, _, cf, n| {
+            want_self_args(n, 0)?;
+            let this = enum_this(cf)?;
+            let name = this.java_to_string();
+            let key = match this.class().name {
+                "zombie.input.JoypadButton" => joypad_button::get_name_translation_key(&name),
+                "zombie.input.JoypadAxis1d" => joypad_axis1d::get_name_translation_key(&name),
+                "zombie.input.JoypadAxis2d" => joypad_axis2d::get_name_translation_key(&name),
+                "zombie.characters.CharacterJoypadButtonBinding" => {
+                    character_joypad_button_binding::get_name_translation_key(&name)
+                }
+                _ => character_joypad_axis2d_binding::get_name_translation_key(&name),
+            };
+            ret_str(cf, Some(&key))
+        },
+        ("zombie.characters.CharacterJoypadButtonBinding", "getAxisMinThreshold") => {
+            |s, _, cf, n| {
+                want_self_args(n, 0)?;
+                let o = ordinal_of(&enum_this(cf)?);
+                let b = &s.state.input_bindings.borrow().button_bindings;
+                ret_float(cf, b.get_axis_min_threshold(o))
+            }
+        }
+        ("zombie.characters.CharacterJoypadButtonBinding", "getAxisMaxThreshold") => {
+            |s, _, cf, n| {
+                want_self_args(n, 0)?;
+                let o = ordinal_of(&enum_this(cf)?);
+                let b = &s.state.input_bindings.borrow().button_bindings;
+                ret_float(cf, b.get_axis_max_threshold(o))
+            }
+        }
+        ("zombie.characters.CharacterJoypadButtonBinding", "isAxisMaxThresholdInfinity") => {
+            |s, _, cf, n| {
+                want_self_args(n, 0)?;
+                let o = ordinal_of(&enum_this(cf)?);
+                let b = &s.state.input_bindings.borrow().button_bindings;
+                ret_bool(cf, b.is_axis_max_threshold_infinity(o))
+            }
+        }
         // ---- CharacterJoypadAxis2dBinding ----
         ("zombie.characters.CharacterJoypadAxis2dBinding", "getJoypadAxis" | "getBinding") => {
             |s, _, cf, n| {
@@ -487,13 +714,31 @@ pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
             Ok(0)
         },
         // ---- DebugType (the debug log; kept with the loader's log) ----
-        ("zombie.debug.DebugType", "debugln" | "warn") => |s, _, cf, n| {
+        ("zombie.debug.DebugType", "debugln" | "warn" | "error") => |s, _, cf, n| {
             if n < 2 {
                 return Err(arg_count_error(1, n - 1));
             }
             let ty = cf.get(0).java_to_string();
             let msg = cf.get(1).java_to_string();
             s.loader.borrow_mut().log.push(format!("{ty}: {msg}"));
+            Ok(0)
+        },
+        // DebugType.printStackTrace(LogSeverity, int, String, Object...) -> DebugLogStream.printStackTrace: the
+        // message and the Java stack trace go to the debug log only (kept with the loader's log; the stack trace and
+        // the isLogEnabled filter are not ported). The (), (String) overloads and format parameters are not ported.
+        ("zombie.debug.DebugType", "printStackTrace") => |s, _, cf, n| {
+            let severity = matches!(cf.get(1), Object::Userdata(u)
+                if u.as_any().downcast_ref::<JavaEnum>().is_some_and(|e| e.class.name == "zombie.debug.LogSeverity"));
+            if n != 4 || !severity || !matches!(cf.get(2), Object::Number(_)) {
+                return Err(Fail::Lua(Throwable::runtime(
+                    "not ported: DebugType.printStackTrace with these arguments",
+                )));
+            }
+            let ty = cf.get(0).java_to_string();
+            let msg = string_arg(cf, 3)?;
+            if let Some(msg) = msg {
+                s.loader.borrow_mut().log.push(format!("{ty}: {msg}"));
+            }
             Ok(0)
         },
         // DebugType.trace: the lowest log level, which the game does not print by default
@@ -510,6 +755,20 @@ pub fn instance_method(class: &str, name: &str) -> Option<Imp> {
 /// The argument count check of an instance method with `params` parameters (after `self`).
 fn want_self_args(n: i32, params: i32) -> Result<(), Fail> {
     super::exposed_methods::want_args(n, true, params)
+}
+
+/// zombie.input.JoypadManager.checkJoypad's slot lookup with no controller connected: -1 is no joypad;
+/// `joypadsController[joypadIndex]` (16 slots) throws for any other index outside them. A button lookup
+/// (`checkOrAnyJoypad`) asks every joypad for a negative index instead, which never throws.
+fn joypad_slot(i: i32, button: bool) -> Result<(), Fail> {
+    if (button && i < 0) || i == -1 || (0..16).contains(&i) {
+        return Ok(());
+    }
+    Err(Throwable::Java {
+        class: "java.lang.ArrayIndexOutOfBoundsException",
+        message: Some(format!("Index {i} out of bounds for length 16")),
+    }
+    .into())
 }
 
 /// A NullPointerException inside the method.

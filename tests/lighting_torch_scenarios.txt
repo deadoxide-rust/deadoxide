@@ -1,0 +1,25 @@
+# name walkPos rmod gmod bmod ambient night viewDist viewDistMax skyLight lightSourceUpdate
+#   [; T x y z r g b angleX angleY dist strength cone dot focusing] [; L ...] [; R ...] (L, R: lighting_color_scenarios.txt)
+# the flashlight in hand, inside, across a door and on the street; without a cone
+hand_room       in_sw_room    0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8036.5 11561.5 0 1.0 0.8235294 0.7058824 0 -1 15 1.0 1 0.96 0
+hand_room_e     in_sw_room_e  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8036.5 11561.5 0 1.0 0.8235294 0.7058824 1 0 15 2.0 1 0.66 0
+hand_street     south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8037.5 11567.5 0 1.0 0.8235294 0.7058824 0 -1 15 1.0 1 0.96 0
+hand_oblique    south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8037.3 11567.8 0 1.0 0.8235294 0.7058824 0.6 -0.8 12 0.8 1 0.9 0
+lantern         in_sw_room    0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8036.5 11561.5 0 1.0 0.8235294 0.7058824 0 -1 8 1.0 0 0.96 0
+lantern_street  south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8037.5 11567.5 0 1.0 0.8235294 0.7058824 0.7071068 0.7071068 10 0.5 0 0.96 0
+# vehicle headlights: focusing 20 (new) to 100 (broken); under 4 the other formula
+focus_20        south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8033.2 11567.6 0 1.0 0.8235294 0.7058824 1 0 16 1.0 1 0.96 20
+focus_100       south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8033.2 11567.6 0 1.0 0.8235294 0.7058824 1 0 10 0.5 1 0.96 100
+focus_3         south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8033.2 11567.6 0 1.0 0.8235294 0.7058824 1 0 16 1.0 1 0.96 3
+headlights      south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8033.2 11566.9 0 1.0 0.8235294 0.7058824 1 0 16 1.0 1 0.96 20 ; T 8033.2 11568.1 0 1.0 0.8235294 0.7058824 1 0 16 1.0 1 0.96 20
+# two torches on the same squares, bytes over 255, no angle, with lamps and a room light
+same_cells      south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8034.5 11567.5 0 1.0 0.0 0.0 1 0 14 1.0 1 0.8 0 ; T 8040.5 11567.5 0 0.0 0.0 1.0 -1 0 14 1.0 1 0.8 0
+strong          south_street  0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8037.5 11567.5 0 1.0 0.5 0.25 0 -1 12 3.0 1 0.5 0
+angle_zero      in_sw_room    0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8036.5 11561.5 0 1.0 0.8235294 0.7058824 0 0 12 1.0 0 0.96 0
+with_lamps      in_sw_room    0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8036.5 11561.5 0 1.0 0.8235294 0.7058824 0 -1 15 1.0 1 0.8 0 ; L 8037 11562 0 8 1.0 0.9 0.7 ; L 8036 11561 0 8 0.0 0.0 1.0 ; L 8035 11562 0 8 1.0 0.0 0.0 ; L 8036 11560 0 8 0.2 0.8 1.0 ; L 8037 11560 0 8 0.5 0.5 0.5
+room_light      in_sw_room    0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8036.5 11561.5 0 1.0 0.8235294 0.7058824 0 -1 15 1.0 1 0.8 0 ; R 8035 11559 0 4 5 1
+# another level, the roof, a torch outside the window, and nothing left once they are removed
+other_level     in_sw_room    0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8036.5 11561.5 1 1.0 0.8235294 0.7058824 0 -1 15 1.0 1 0.8 0
+roof            roof          0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 8038.5 11558.5 1 1.0 0.8235294 0.7058824 0 1 15 1.0 1 0.8 0
+outside         in_sw_room    0.5 0.55 0.8 0.12 1.0 20 42 0 100 ; T 9000.5 11561.5 0 1.0 0.8235294 0.7058824 -1 0 15 1.0 1 0.8 0
+after           in_sw_room    0.5 0.55 0.8 0.12 1.0 20 42 0 100

@@ -383,6 +383,8 @@ public class SaveMetaProbe {
     public static void main(String[] a) throws Exception {
         File save = new File(a[1]);
         File crafted = new File(a[2]);
+        // fail before emptying `crafted` (committed files) when the save is not on this machine
+        if (!save.isDirectory()) throw new java.io.FileNotFoundException("no save " + save);
         ServerHarness.run(a[0], out -> {
             crafted.mkdirs();
             for (File f : crafted.listFiles()) f.delete();

@@ -1,0 +1,26 @@
+# the hand-crafting window (ISHandcraftWindow): the logic, the recipes and their lines, the window's styles
+zombie.entity.components.crafting.BaseCraftingLogic
+zombie.entity.components.crafting.InputFlag
+zombie.entity.components.crafting.OutputFlag
+zombie.entity.components.crafting.recipe.CraftRecipeData
+zombie.entity.components.crafting.recipe.CraftRecipeListNode
+zombie.entity.components.crafting.recipe.CraftRecipeListNodeCollection
+zombie.entity.components.crafting.recipe.CraftRecipeManager
+zombie.entity.components.crafting.recipe.HandcraftLogic
+zombie.entity.components.crafting.recipe.InputItemNode
+zombie.entity.components.crafting.recipe.OutputMapper
+zombie.entity.components.resources.ResourceType
+zombie.scripting.entity.components.crafting.CraftRecipe
+zombie.scripting.entity.components.crafting.InputScript
+zombie.scripting.entity.components.crafting.OutputScript
+zombie.scripting.objects.ActionSoundTime
+zombie.scripting.objects.CraftRecipeGroup
+zombie.scripting.objects.TimedActionScript
+zombie.scripting.ui.XuiAutoApply
+zombie.scripting.ui.XuiLuaStyle
+zombie.scripting.ui.XuiManager
+zombie.scripting.ui.XuiSkin
+zombie.scripting.ui.XuiVarType
+# what a recipe asks of its items (OnTest) and does with what it made (OnCreate)
+zombie.scripting.logic.RecipeCodeOnCreate
+zombie.scripting.logic.RecipeCodeOnTest

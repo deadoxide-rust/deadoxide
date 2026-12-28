@@ -163,6 +163,7 @@ fn table_to_tiles_at(table: &TableRef, key: &str) -> R<Option<Vec<String>>> {
 }
 
 /// Helper: insert a tile object on a square with `placeWallAndDoorCheck` and `RecalcAllWithNeighbours(true)`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn add_tile_object_at(
     squares: &mut dyn SquaresMut,
     x: i32,
@@ -196,11 +197,7 @@ pub(crate) fn add_tile_object_at(
 impl BrokenFences {
     /// zombie.iso.BrokenFences.addBrokenTiles: every key but VERSION is an unbroken sprite with its `self`, `left`
     /// and `right` broken sprites; the broken ones map back to the same Tile. Then allMap takes all three maps.
-    /// The original also looks the key up in IsoSpriteManager (adding a sprite for a name it does not know) and
-    /// logs "Missing ThumpSound for breakable object <key>" (DebugType.Sound) when the sprite has no ThumpSound
-    /// property; with no tile definitions loaded that is every key. Returns those log lines.
-    pub fn add_broken_tiles(&mut self, tiles: &TableRef) -> R<Vec<String>> {
-        let mut log = Vec::new();
+    pub fn add_broken_tiles(&mut self, tiles: &TableRef) -> R<()> {
         for (key, value) in KahluaTableImpl::iterate_snapshot(tiles) {
             let key = key.java_to_string();
             if java::equals_ignore_case("VERSION", &key) {
@@ -220,7 +217,6 @@ impl BrokenFences {
             for s in tile.borrow().right.iter().flatten() {
                 self.broken_right_map.insert(s.clone(), tile.clone());
             }
-            log.push(format!("Missing ThumpSound for breakable object {key}"));
         }
         for map in [
             &self.unbroken_map,
@@ -231,7 +227,32 @@ impl BrokenFences {
                 self.all_map.insert(k.clone(), v.clone());
             }
         }
-        Ok(log)
+        Ok(())
+    }
+
+    /// zombie.iso.BrokenFences.onTileDefinitionsLoaded: the unbroken sprites (added when the sprite manager does not know
+    /// the name) without a `ThumpSound` property. Returns the DebugType.Sound errors, by name (the original's THashMap
+    /// order is not modelled).
+    pub fn on_tile_definitions_loaded(
+        &self,
+        sprites: &mut IsoSpriteManager,
+        alias: &TilePropertyAliasMap,
+    ) -> Vec<String> {
+        let mut keys: Vec<&String> = self.unbroken_map.keys().collect();
+        keys.sort();
+        let mut log = Vec::new();
+        for key in keys {
+            let sprite = sprites.get_sprite(key);
+            if sprites
+                .sprite(sprite)
+                .properties
+                .get(alias, "ThumpSound")
+                .is_none()
+            {
+                log.push(format!("Missing ThumpSound for breakable object {key}"));
+            }
+        }
+        log
     }
 
     /// zombie.iso.BrokenFences.addDebrisTiles: every key but VERSION must already be an unbroken sprite
@@ -512,9 +533,7 @@ impl BrokenFences {
                 IsoDirections::W => (Self::pick_random(tile.debris_w.as_ref(), ctx.rand), (-1, 0)),
                 IsoDirections::E => (Self::pick_random(tile.debris_e.as_ref(), ctx.rand), (0, 0)),
                 _ => {
-                    return Err(
-                        "java.lang.IllegalArgumentException: invalid direction".to_string(),
-                    );
+                    return Err("java.lang.IllegalArgumentException: invalid direction".to_string());
                 }
             };
             (sprite_name, (x + dx, y + dy, z), obj.clone())
@@ -533,7 +552,8 @@ impl BrokenFences {
         debris.tile = Some(sprite_name);
         let same_sq = tx == x && ty == y && tz == z;
         let insert_idx = if same_sq { obj_idx as i32 } else { -1 };
-        let placed_at = add_tile_object_at(squares, tx, ty, tz, debris, insert_idx, ctx.sm, ctx.alias);
+        let placed_at =
+            add_tile_object_at(squares, tx, ty, tz, debris, insert_idx, ctx.sm, ctx.alias);
         let new_obj_idx = if same_sq && placed_at <= obj_idx {
             obj_idx + 1
         } else {
@@ -640,16 +660,7 @@ impl BrokenFences {
             }
             recalc_all_with_neighbours(squares, (x, y, z), ctx.sm, ctx.alias);
             let obj_new = IsoObject::new(ObjectKind::IsoObject, spr);
-            add_tile_object_at(
-                squares,
-                x,
-                y,
-                z,
-                obj_new,
-                obj_idx as i32,
-                ctx.sm,
-                ctx.alias,
-            )
+            add_tile_object_at(squares, x, y, z, obj_new, obj_idx as i32, ctx.sm, ctx.alias)
         } else {
             obj_idx
         };

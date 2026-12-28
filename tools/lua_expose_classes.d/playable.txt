@@ -1,0 +1,8 @@
+# branch fix/playable: getClimateManager() (forageSystem, on OnCreatePlayer)
+zombie.iso.weather.ClimateManager
+# the loot window (IsoObject.getSprite():getProperties():has)
+zombie.core.properties.PropertyContainer
+zombie.iso.sprite.IsoSprite
+# the client object systems (CCampfireSystem.instance) and getClimateMoon
+zombie.globalObjects.CGlobalObjectSystem
+zombie.iso.weather.ClimateMoon

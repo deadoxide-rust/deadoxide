@@ -2,6 +2,8 @@
 pub mod base_script_object;
 pub mod craft_recipe_group;
 pub mod craft_recipe_tag;
+pub mod evolved_recipe;
+pub mod fixing;
 pub mod game_sound_script;
 pub mod item_tag;
 pub mod item_tag_table;

@@ -1,5 +1,5 @@
 //! zombie.inventory.types.AlarmClock and AlarmClockClothing: the alarm a save stores on top of the item.
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 
 /// zombie.inventory.types.AlarmClock (and AlarmClockClothing), the saved alarm fields.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +14,15 @@ pub struct AlarmClockSave {
 }
 
 impl AlarmClockSave {
+    /// zombie.inventory.types.AlarmClock.save after `super.save` (AlarmClockClothing.save writes the same)
+    pub fn save(&self, w: &mut ByteBufferWriter) {
+        w.put_int(self.alarm_hour);
+        w.put_int(self.alarm_minutes);
+        w.put(i8::from(self.alarm_set));
+        w.put_float(self.ring_since);
+        w.put_int(self.force_dont_ring);
+    }
+
     /// zombie.inventory.types.AlarmClock.load after `super.load` (AlarmClockClothing.load reads the same after
     /// Clothing.load).
     pub fn load(b: &mut ByteBuffer, world_version: i32) -> Result<Self, String> {

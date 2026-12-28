@@ -1,6 +1,14 @@
 //! zombie.iso.IsoWorld.readWorldVersion and the `map_ver.bin` read of `IsoWorld.init`: the files that say which world
 //! version and which map list a save was made with.
-use crate::java_nio::{read_string_stream, ByteBuffer};
+use crate::java_nio::{read_string_stream, write_string_stream, ByteBuffer, ByteBufferWriter};
+
+/// zombie.GameWindow.save(boolean): writes the world version and `Core.gameMap` to `map_ver.bin`.
+pub fn write_map_ver(game_map: Option<&str>) -> Vec<u8> {
+    let mut out = ByteBufferWriter::new();
+    out.put_int(253);
+    write_string_stream(&mut out, game_map);
+    out.bytes().to_vec()
+}
 
 /// The failure of a read past the end of a file stream, as `DataInputStream` raises it (`java.io.EOFException`); the
 /// shared buffer type reports it as an underflow.

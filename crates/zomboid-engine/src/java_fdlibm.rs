@@ -1162,8 +1162,8 @@ pub fn pow(x: f64, y: f64) -> f64 {
         s = -1.0;
     }
     let t1;
-    let t2;
-    if y_abs > 2.1474856959999995E9 {
+
+    let t2 = if y_abs > 2.1474856959999995E9 {
         const INV_LN2: f64 = 1.4426950408889634;
         const INV_LN2_H: f64 = f(1.442695);
         const INV_LN2_L: f64 = 1.9259629911266175E-8;
@@ -1178,7 +1178,7 @@ pub fn pow(x: f64, y: f64) -> f64 {
         let u = INV_LN2_H * t;
         let v = t * INV_LN2_L - w * INV_LN2;
         t1 = with_lo(u + v, 0);
-        t2 = v - (t1 - u);
+        v - (t1 - u)
     } else {
         const CP: f64 = 0.9617966939259756;
         const CP_H: f64 = f(0.9617967);
@@ -1238,8 +1238,8 @@ pub fn pow(x: f64, y: f64) -> f64 {
         let z_l = CP_L * p_h + p_l * CP + DP_L[k];
         let t = f64::from(n2);
         t1 = with_lo(z_h + z_l + DP_H[k] + t, 0);
-        t2 = z_l - (t1 - t - DP_H[k] - z_h);
-    }
+        z_l - (t1 - t - DP_H[k] - z_h)
+    };
     let y1 = with_lo(y, 0);
     let p_l = (y - y1) * t1 + y * t2;
     let mut p_h = y1 * t1;

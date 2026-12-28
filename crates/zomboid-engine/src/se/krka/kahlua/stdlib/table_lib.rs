@@ -24,14 +24,15 @@ static IPAIRS_CLASS: JavaClass = JavaClass {
     interfaces: &[&classes::JAVA_FUNCTION],
 };
 
-const NAMES: [&str; 8] = [
-    "concat", "insert", "remove", "newarray", "pairs", "isempty", "wipe", "ipairs",
+const NAMES: [&str; 9] = [
+    "concat", "insert", "remove", "newarray", "pairs", "isempty", "wipe", "ipairs", "iter",
 ];
 
 /// One TableLib function object.
 pub struct TableLib {
     index: usize,
     ipairs_iterator: Object,
+    iter_iterator: Object,
 }
 
 impl JavaFunction for TableLib {
@@ -66,6 +67,7 @@ impl JavaFunction for TableLib {
                 cf.push(Object::Number(0.0))?;
                 Ok(3)
             }
+            8 => iter(cf, n, self.iter_iterator.clone()),
             _ => Ok(0),
         }
     }
@@ -120,10 +122,12 @@ impl JavaFunction for IpairsIterator {
 pub fn register(env: &TableRef) {
     let table = KahluaTableImpl::new_ref();
     let ipairs_iterator = Object::Function(Rc::new(IpairsIterator));
+    let iter_iterator = Object::Function(Rc::new(IterIterator));
     for (i, name) in NAMES.iter().enumerate() {
         let f = TableLib {
             index: i,
             ipairs_iterator: ipairs_iterator.clone(),
+            iter_iterator: iter_iterator.clone(),
         };
         KahluaTableImpl::rawset(&table, Object::str(name), Object::Function(Rc::new(f)));
     }
@@ -273,4 +277,100 @@ fn get_table(cf: &FrameRef, n: i32) -> R<Option<TableRef>> {
 /// The optional first argument as `KahluaUtil.getOptionalArg` gives it (for host callers).
 pub fn first_arg(cf: &FrameRef) -> Object {
     get_optional_arg(cf, 1)
+}
+
+/// java.util.ArrayList.Itr: position belongs to the iterator, independent of the Lua loop counter.
+struct ListIterator {
+    list: Rc<dyn Userdata>,
+    cursor: std::cell::Cell<usize>,
+    len: usize,
+}
+
+use crate::se::krka::kahlua::vm::object::Userdata;
+use crate::zombie::lua::exposed_methods::ArrayListObject;
+
+impl Userdata for ListIterator {
+    fn class(&self) -> &'static JavaClass {
+        static CLASS: JavaClass = JavaClass {
+            name: "java.util.ArrayList$Itr",
+            superclass: Some(&classes::OBJECT),
+            interfaces: &[],
+        };
+        &CLASS
+    }
+    fn java_to_string(&self) -> String {
+        self.class().name.into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+/// se.krka.kahlua.stdlib.TableLib.iter: the ArrayList and iterator cases used by GameFile.lines.
+fn iter(cf: &FrameRef, n: i32, function: Object) -> R<i32> {
+    lua_assert(n >= 1, "Not enough arguments")?;
+    let value = cf.get(0);
+    let Object::Userdata(obj) = value else {
+        return Err(Throwable::runtime("Expected a java iterable or iterator"));
+    };
+    let state: Rc<dyn Userdata> = if let Some(list) = obj.as_any().downcast_ref::<ArrayListObject>()
+    {
+        let len = list.0.borrow().len();
+        Rc::new(ListIterator {
+            list: obj,
+            cursor: std::cell::Cell::new(0),
+            len,
+        })
+    } else if obj.as_any().is::<ListIterator>() {
+        obj
+    } else {
+        return Err(Throwable::runtime("Expected a java iterable or iterator"));
+    };
+    cf.push(function)?;
+    cf.push(Object::Userdata(state))?;
+    cf.push(Object::Number(0.0))?;
+    Ok(3)
+}
+
+struct IterIterator;
+impl JavaFunction for IterIterator {
+    /// se.krka.kahlua.stdlib.TableLib.iter_iterator: yield the next one-based index and converted element.
+    fn call(&self, _: &mut KahluaThread, cf: &FrameRef, n: i32) -> R<i32> {
+        lua_assert(n >= 2, "Not enough arguments")?;
+        let state = cf.get(0);
+        let Object::Userdata(obj) = state else {
+            return Err(Throwable::runtime("Expected a java iterator"));
+        };
+        let it = obj
+            .as_any()
+            .downcast_ref::<ListIterator>()
+            .ok_or_else(|| Throwable::runtime("Expected a java iterator"))?;
+        let Object::Number(index) = cf.get(1) else {
+            return Err(Throwable::runtime("Expected a number"));
+        };
+        let list = it
+            .list
+            .as_any()
+            .downcast_ref::<ArrayListObject>()
+            .ok_or_else(|| Throwable::runtime("Expected a java iterator"))?;
+        let elements = list.0.borrow();
+        let pos = it.cursor.get();
+        if pos == elements.len() {
+            return Ok(0);
+        }
+        if it.len != elements.len() {
+            return Err(Throwable::Java {
+                class: "java.util.ConcurrentModificationException",
+                message: None,
+            });
+        }
+        it.cursor.set(pos + 1);
+        cf.push2(Object::Number(index + 1.0), elements[pos].clone())
+    }
+    fn java_to_string(&self) -> String {
+        "se.krka.kahlua.stdlib.TableLib$$Lambda".into()
+    }
+    fn class(&self) -> &'static JavaClass {
+        &IPAIRS_CLASS
+    }
 }

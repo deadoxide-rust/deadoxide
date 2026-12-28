@@ -1,0 +1,8 @@
+# fishing, the search mode and traps: the classes their Lua calls, spliced by hand at the end of exposed_table.rs
+zombie.iso.FishSchoolManager
+zombie.iso.IsoUtils
+zombie.iso.IsoWaterGeometry
+zombie.iso.IsoMarkers
+zombie.iso.WorldMarkers
+zombie.iso.objects.IsoTrap
+zombie.characters.IsoGameCharacter$Location

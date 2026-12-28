@@ -38,6 +38,21 @@ impl Vector2 {
         }
     }
 
+    /// zombie.iso.Vector2.getDirection: `PZMath.wrap((float) Math.atan2(y, x), (float) -Math.PI, (float) Math.PI)`.
+    pub fn get_direction(&self) -> f32 {
+        Self::direction_of(self.x, self.y)
+    }
+
+    /// zombie.iso.Vector2.getDirection(float x, float y) (static).
+    pub fn direction_of(x: f32, y: f32) -> f32 {
+        let angle = crate::java_fdlibm::atan2(f64::from(y), f64::from(x)) as f32;
+        pz_math::wrap(
+            angle,
+            (-std::f64::consts::PI) as f32,
+            std::f64::consts::PI as f32,
+        )
+    }
+
     /// zombie.iso.Vector2.set(float, float)
     pub fn set(&mut self, x: f32, y: f32) -> &mut Self {
         self.x = x;
@@ -76,16 +91,6 @@ impl Vector2 {
     pub fn scale(&mut self, scale: f32) {
         self.x *= scale;
         self.y *= scale;
-    }
-
-    /// zombie.iso.Vector2.getDirection()
-    pub fn get_direction(&self) -> f32 {
-        let angle = crate::java_fdlibm::atan2(f64::from(self.y), f64::from(self.x)) as f32;
-        pz_math::wrap(
-            angle,
-            -(std::f64::consts::PI as f32),
-            std::f64::consts::PI as f32,
-        )
     }
 
     /// zombie.iso.Vector2.getDirectionNeg()

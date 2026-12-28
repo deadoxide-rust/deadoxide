@@ -77,29 +77,64 @@ pub(crate) fn load_color(b: &mut ByteBuffer) -> Result<[i32; 3], String> {
 
 impl ItemVisual {
     /// zombie.core.skinnedmodel.visual.ItemVisual.save, v249.
-    pub fn save(&self,w:&mut ByteBufferWriter)->Result<(),String>{
-        let mut flags=0i8;
-        if self.tint.is_some(){flags|=1;}
-        if self.base_texture!=-1{flags|=2;}
-        if self.texture_choice!=-1{flags|=4;}
-        if self.hue!=f32::INFINITY{flags|=8;}
-        let decal=self.decal.as_deref().filter(|s|!s.trim().is_empty());
-        if decal.is_some(){flags|=16;}
-        w.put(flags);
-        write_string(w,Some(&self.full_type));write_string(w,Some(&self.alternate_model_name));
-        write_string(w,Some(&self.clothing_item_name));
-        if let Some(t)=self.tint{
-            for v in t{w.put(u8::try_from(v).map_err(|_|"invalid visual tint")? as i8);}
+    pub fn save(&self, w: &mut ByteBufferWriter) -> Result<(), String> {
+        let mut flags = 0i8;
+        if self.tint.is_some() {
+            flags |= 1;
         }
-        if flags&2!=0{w.put(i8::try_from(self.base_texture).map_err(|_|"visual texture index overflow")?);}
-        if flags&4!=0{w.put(i8::try_from(self.texture_choice).map_err(|_|"visual choice index overflow")?);}
-        if flags&8!=0{
-            if !self.hue.is_finite(){return Err("invalid visual hue".into());}
+        if self.base_texture != -1 {
+            flags |= 2;
+        }
+        if self.texture_choice != -1 {
+            flags |= 4;
+        }
+        if self.hue != f32::INFINITY {
+            flags |= 8;
+        }
+        let decal = self.decal.as_deref().filter(|s| !s.trim().is_empty());
+        if decal.is_some() {
+            flags |= 16;
+        }
+        w.put(flags);
+        write_string(w, Some(&self.full_type));
+        write_string(w, Some(&self.alternate_model_name));
+        write_string(w, Some(&self.clothing_item_name));
+        if let Some(t) = self.tint {
+            for v in t {
+                w.put(u8::try_from(v).map_err(|_| "invalid visual tint")? as i8);
+            }
+        }
+        if flags & 2 != 0 {
+            w.put(i8::try_from(self.base_texture).map_err(|_| "visual texture index overflow")?);
+        }
+        if flags & 4 != 0 {
+            w.put(i8::try_from(self.texture_choice).map_err(|_| "visual choice index overflow")?);
+        }
+        if flags & 8 != 0 {
+            if !self.hue.is_finite() {
+                return Err("invalid visual hue".into());
+            }
             w.put_float(self.hue);
         }
-        if let Some(d)=decal{write_string(w,Some(d));}
-        for arr in [&self.blood,&self.dirt,&self.holes,&self.basic_patches,&self.denim_patches,&self.leather_patches]{
-            if let Some(a)=arr{w.put(a.len() as i8);for &v in a{w.put(v);}}else{w.put(0);}
+        if let Some(d) = decal {
+            write_string(w, Some(d));
+        }
+        for arr in [
+            &self.blood,
+            &self.dirt,
+            &self.holes,
+            &self.basic_patches,
+            &self.denim_patches,
+            &self.leather_patches,
+        ] {
+            if let Some(a) = arr {
+                w.put(a.len() as i8);
+                for &v in a {
+                    w.put(v);
+                }
+            } else {
+                w.put(0);
+            }
         }
         Ok(())
     }

@@ -193,6 +193,17 @@ pub const CHAR_FIELDS: [&str; 10] = [
     "corpseSicknessRate",
 ];
 
+/// The medicines and the idle time BodyProbe prints, in its order.
+pub const EFFECT_FIELDS: [&str; 7] = [
+    "betaEffect",
+    "betaDelta",
+    "depressEffect",
+    "depressFirstTakeTime",
+    "sleepingTabletEffect",
+    "sleepingTabletDelta",
+    "idleSquareTime",
+];
+
 pub fn char_field<'a>(c: &'a mut CharCtx, name: &str) -> Result<Field<'a>, String> {
     Ok(match name {
         "bleedingLevel" => Field::I8(&mut c.bleeding_level),
@@ -212,6 +223,10 @@ pub fn char_field<'a>(c: &'a mut CharCtx, name: &str) -> Result<Field<'a>, Strin
         "betaEffect" => Field::F32(&mut c.beta_effect),
         "betaDelta" => Field::F32(&mut c.beta_delta),
         "idleSquareTime" => Field::F32(&mut c.idle_square_time),
+        "depressEffect" => Field::F32(&mut c.depress_effect),
+        "depressFirstTakeTime" => Field::F32(&mut c.depress_first_take_time),
+        "sleepingTabletEffect" => Field::F32(&mut c.sleeping_tablet_effect),
+        "sleepingTabletDelta" => Field::F32(&mut c.sleeping_tablet_delta),
         _ => return Err(format!("character field {name}")),
     })
 }

@@ -1,8 +1,11 @@
 //! assimp `code/PostProcessing/LimitBoneWeightsProcess.cpp`: `LimitBoneWeightsProcess` (`AI_LBW_MAX_WEIGHTS` 4).
 //!
 //! The weights of a vertex are sorted with `std::sort` and an `operator<` that puts the larger weight first; equal
-//! weights end up in the order libc++'s `std::sort` leaves them (`native::assimp::std_sort`).
+//! weights end up in the order the native library's `std::sort` leaves them: libc++'s on Linux
+//! (`native::assimp::std_sort`), MSVC's on Windows, whose `_Sort_unchecked` runs `_Insertion_sort_unchecked` on ranges
+//! of up to `_ISORT_MAX` (32) elements and so keeps equal weights in their order (a stable sort).
 use crate::native::assimp::scene::{Bone, Mesh, Scene, VertexWeight};
+#[cfg(not(windows))]
 use crate::native::assimp::std_sort;
 
 #[derive(Clone, Copy)]
@@ -16,9 +19,29 @@ fn less(a: &Weight, b: &Weight) -> bool {
     a.weight > b.weight
 }
 
-/// `std::sort` of the weights of one vertex.
+/// `std::sort` of the weights of one vertex (libc++, the Linux library).
+#[cfg(not(windows))]
 fn std_sort(v: &mut [Weight]) -> Result<(), String> {
     std_sort::sort(v, &less)
+}
+
+/// `std::sort` of the weights of one vertex (MSVC STL, the Windows library): `_Insertion_sort_unchecked` up to
+/// `_ISORT_MAX` = 32 elements, a stable insertion; the introsort path past it is not reached by a game file.
+#[cfg(windows)]
+fn std_sort(v: &mut [Weight]) -> Result<(), String> {
+    if v.len() > 32 {
+        return Err("not ported: MSVC std::sort past _ISORT_MAX (32 weights on one vertex)".into());
+    }
+    v.sort_by(|a, b| {
+        if less(a, b) {
+            std::cmp::Ordering::Less
+        } else if less(b, a) {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    });
+    Ok(())
 }
 
 /// LimitBoneWeightsProcess::ProcessMesh with `mMaxWeights` = 4.

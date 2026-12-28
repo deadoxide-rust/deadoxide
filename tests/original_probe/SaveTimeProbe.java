@@ -16,7 +16,7 @@ public class SaveTimeProbe {
         }
     }
     public static void main(String[] args) throws Exception {
-        RandStandard.INSTANCE.init();
+        // 42.23: RandStandard builds its generator in its constructor (no init())
         byte[] original = Files.readAllBytes(Path.of(args[0]));
         run("original", original);
         byte[] current = original.clone(); ByteBuffer.wrap(current).putFloat(24, 19.75f); run("current", current);

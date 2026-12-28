@@ -33,18 +33,20 @@ public final class PopulationBridgeMain {
         for (int i = 0; i < n; ++i) result[i] = in.readInt();
         return result;
     }
-    private static void init(DataInputStream in, Path cache) throws IOException {
+    private static void init(DataInputStream in) throws IOException {
         if (in.readInt() != MAGIC) throw new IOException("bad protocol magic");
         int x = in.readInt(), y = in.readInt(), w = in.readInt(), h = in.readInt();
         String mode = string(in);
         MapCollisionData.n_setGameState("Core.GameMode", mode);
-        MapCollisionData.n_setGameState("Core.GameSaveWorld", "bridge");
+        // <save parent>/<save name>/{chunkdata,zpop}: the world's own folder, or a private one that is thrown away
+        String parent = string(in), world = string(in);
+        MapCollisionData.n_setGameState("Core.GameSaveWorld", world);
         MapCollisionData.n_setGameState("Core.bLastStand", in.readBoolean());
-        MapCollisionData.n_setGameState("Core.noSave", true);
-        String cachePath = cache.toString() + File.separator;
-        MapCollisionData.n_setGameState("GameWindow.CacheDir", cachePath);
-        MapCollisionData.n_setGameState("GameWindow.GameModeCacheDir", cachePath);
-        MapCollisionData.n_setGameState("GameWindow.SaveDir", cachePath);
+        MapCollisionData.n_setGameState("Core.noSave", in.readBoolean());
+        String parentPath = parent + File.separator;
+        MapCollisionData.n_setGameState("GameWindow.CacheDir", parentPath);
+        MapCollisionData.n_setGameState("GameWindow.GameModeCacheDir", parentPath);
+        MapCollisionData.n_setGameState("GameWindow.SaveDir", parentPath);
         MapCollisionData.n_setGameState("SandboxOptions.Distribution", in.readInt());
         MapCollisionData.n_setGameState("SandboxOptions.Zombies", in.readInt());
         MapCollisionData.n_setGameState("SavefileNaming.SUBDIR_CHUNKDATA", "chunkdata");
@@ -132,15 +134,12 @@ public final class PopulationBridgeMain {
         }
     }
     public static void main(String[] args) throws Exception {
-        if (args.length != 2) throw new IllegalArgumentException("library and private cache required");
+        if (args.length != 1) throw new IllegalArgumentException("library required");
         DataOutputStream out = new DataOutputStream(new BufferedOutputStream(System.out));
         System.setOut(System.err);
         System.load(Path.of(args[0]).toAbsolutePath().toString());
-        Path cache = Path.of(args[1]).toAbsolutePath();
-        Files.createDirectories(cache.resolve("chunkdata"));
-        Files.createDirectories(cache.resolve("zpop"));
         DataInputStream in = new DataInputStream(new BufferedInputStream(System.in));
-        init(in, cache);
+        init(in);
         out.writeInt(MAGIC);
         out.flush();
         try {
@@ -182,6 +181,11 @@ public final class PopulationBridgeMain {
                         MapCollisionData.n_squareUpdateTask(1, b);
                     }
                     case 12 -> tick(in, out, true);
+                    case 13 -> {
+                        // MapCollisionData.save
+                        MapCollisionData.n_save();
+                        ZombiePopulationManager.n_save();
+                    }
                     default -> throw new IOException("unknown opcode: " + op);
                 }
                 out.writeByte(0);

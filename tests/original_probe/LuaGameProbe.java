@@ -13,7 +13,9 @@ import zombie.ui.UIElementInterface;
  * with every step a run without a window or sound can do, then luaboot's LoadDirBase, ZomboidGlobals and boot events
  * and report. The client is the one `-nosound` starts (Core.soundDisabled: the Dummy sound managers, no FMOD); a step
  * that needs the window, OpenGL, Steam, the network or a native library the scripts do not see is left out (the list
- * is in docs/COMPATIBILITY.md). Steps, in the order of the original's code:
+ * is in docs/COMPATIBILITY.md). The probe runs with GlChecksAgent (tools/oracle.sh): a GL call the Lua reaches throws
+ * LWJGL's "No GLCapabilities instance set" IllegalStateException instead of aborting the JVM. Steps, in the order of
+ * the original's code:
  *   MainScreenState.main      RandStandard/RandLua.init, Bullet.init (ScriptManager.Load's vehicles call it),
  *                             the `-nosound` argument, InitDisplay's language option (no options.ini on a fresh
  *                             cache: from user.language), the asset managers
@@ -58,13 +60,13 @@ public class LuaGameProbe {
     static void init(String[] a) throws Exception {
         // MainScreenState.main
         ZomboidFileSystem.instance.setCacheDir(a[0]);
-        step("RandStandard.init", () -> zombie.core.random.RandStandard.INSTANCE.init());
-        step("RandLua.init", () -> zombie.core.random.RandLua.INSTANCE.init());
         step("Bullet.init", () -> zombie.core.physics.Bullet.init());
         Core.soundDisabled = true;
         // InitDisplay with no options.ini (a fresh cache): loadOptions' initOptionsINI asks GLFW for the display modes
         // (no window here), then the language option comes from user.language
         step("InitDisplay language", () -> Core.getInstance().setOptionLanguageName(System.getProperty("user.language").toUpperCase()));
+        // Display.create's Keyboard.create = initKeyNames (the KEY_* field names; the GLFW key-name branch needs a window)
+        step("Keyboard.create", () -> org.lwjglx.input.Keyboard.create());
         step("asset managers", () -> {
             AssetManagers am = GameWindow.assetManagers;
             zombie.core.skinnedmodel.model.AiSceneAssetManager.instance.create(zombie.core.skinnedmodel.model.AiSceneAsset.ASSET_TYPE, am);
@@ -122,8 +124,6 @@ public class LuaGameProbe {
         step("HairStyles.init", () -> zombie.core.skinnedmodel.population.HairStyles.init());
         step("OutfitManager.init", () -> zombie.core.skinnedmodel.population.OutfitManager.init());
         step("VoiceStyles.init", () -> zombie.core.skinnedmodel.population.VoiceStyles.init());
-        step("RandStandard.init", () -> zombie.core.random.RandStandard.INSTANCE.init());
-        step("RandLua.init", () -> zombie.core.random.RandLua.INSTANCE.init());
         seed();
         zombie.core.textures.TexturePackPage.ignoreWorldItemTextures = false;
         step("Mouse.initCustomCursor", () -> zombie.input.Mouse.initCustomCursor());
@@ -155,7 +155,7 @@ public class LuaGameProbe {
      * ModelManager.create and TileDepthTextureManager.init abort the JVM without OpenGL (exit 134), and
      * TileDepthMapManager.init needs the latter's textures: left out. */
     static void enter() throws Exception {
-        Core.tileScale = Core.getInstance().getOptionTexture2x() ? 2 : 1;
+        // 42.23: Core.tileScale is a constant 2 (the Texture2x option is gone)
         step("IsoCamera.init", () -> zombie.iso.IsoCamera.init());
         int flags = (zombie.core.textures.TextureID.useCompression ? 4 : 0) | 64;
         for (String p : new String[]{"Tiles2x", "Overlays2x", "JumboTrees2x", "JumboTreesBigs2x"})
@@ -204,6 +204,16 @@ public class LuaGameProbe {
         }
     }
 
+    /** Keyboard's tables after initKeyNames: KEYNAME per non-null index, then KEYMAP sorted by name. */
+    @SuppressWarnings("unchecked")
+    static void keyNames() throws Exception {
+        StringBuilder sb = LuaLoadEnvProbe.sb;
+        String[] names = (String[]) LuaLoadEnvProbe.field(null, org.lwjglx.input.Keyboard.class, "keyName");
+        for (int i = 0; i < names.length; i++) if (names[i] != null) sb.append("KEYNAME ").append(i).append(' ').append(names[i]).append('\n');
+        java.util.Map<String, Integer> map = (java.util.Map<String, Integer>) LuaLoadEnvProbe.field(null, org.lwjglx.input.Keyboard.class, "keyMap");
+        for (String k : new java.util.TreeSet<>(map.keySet())) sb.append("KEYMAP ").append(k).append(' ').append(map.get(k)).append('\n');
+    }
+
     @SuppressWarnings("unchecked")
     static void ui(String list) throws Exception {
         StringBuilder sb = LuaLoadEnvProbe.sb;
@@ -215,16 +225,71 @@ public class LuaGameProbe {
         }
     }
 
+    /** luagame's clock, a probe input pz-dump luagame applies the same way. The
+     * menu reads the wall clock through Lua's `Calendar.getInstance()` (MapSpawnSelect:create's save name, formatted by
+     * a SimpleDateFormat in the JVM's default zone); both sides run seconds apart, so the probe makes the default zone
+     * UTC and `getInstance` in the global class table `PZCalendar` (the same table as `Calendar`) a function that
+     * returns `new PZCalendar(c)` for a GregorianCalendar in UTC at CLOCK. */
+    static final long CLOCK = 1764163925123L;
+
+    /** A named class (a lambda's class name carries an address the dump would print). */
+    static final class FixedCalendar implements se.krka.kahlua.vm.JavaFunction {
+        @Override
+        public int call(se.krka.kahlua.vm.LuaCallFrame cf, int n) {
+            java.util.GregorianCalendar c = new java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC"));
+            c.setTimeInMillis(CLOCK);
+            cf.push(new zombie.util.PZCalendar(c));
+            return 1;
+        }
+    }
+
+    static void clock() {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        ((se.krka.kahlua.vm.KahluaTable) LuaManager.env.rawget("PZCalendar")).rawset("getInstance", new FixedCalendar());
+    }
+
+    static String col(Object o) {
+        if (!(o instanceof zombie.core.ImmutableColor c)) return "null";
+        return bits(c.r) + "," + bits(c.g) + "," + bits(c.b) + "," + bits(c.a);
+    }
+
+    /** VISUAL: the main menu descriptor's HumanVisual fields the lazy getters fill (read as fields, no getter runs)
+     * and OutfitRNG's seed, so the values UI3DModel.setSurvivorDesc drew are compared. */
+    static void visual() throws Exception {
+        Object ms = LuaManager.env.rawget("MainScreen");
+        Object inst = ms instanceof se.krka.kahlua.vm.KahluaTable t ? t.rawget("instance") : null;
+        Object d = inst instanceof se.krka.kahlua.vm.KahluaTable t ? t.rawget("desc") : null;
+        StringBuilder sb = LuaLoadEnvProbe.sb;
+        if (!(d instanceof zombie.characters.SurvivorDesc desc)) {
+            sb.append("VISUAL none\n");
+            return;
+        }
+        Class<?> hv = zombie.core.skinnedmodel.visual.HumanVisual.class;
+        Object v = desc.getHumanVisual();
+        sb.append("VISUAL ").append(LuaLoadEnvProbe.field(v, hv, "hairModel"))
+            .append(' ').append(LuaLoadEnvProbe.field(v, hv, "beardModel"))
+            .append(' ').append(col(LuaLoadEnvProbe.field(v, hv, "hairColor")))
+            .append(' ').append(col(LuaLoadEnvProbe.field(v, hv, "beardColor")))
+            .append(' ').append(col(LuaLoadEnvProbe.field(v, hv, "naturalHairColor")))
+            .append(' ').append(col(LuaLoadEnvProbe.field(v, hv, "naturalBeardColor")))
+            .append(' ').append(LuaLoadEnvProbe.field(v, hv, "skinTexture"))
+            .append(' ').append(LuaLoadEnvProbe.field(v, hv, "skinTextureName"))
+            .append(' ').append(zombie.core.skinnedmodel.population.OutfitRNG.getSeed()).append('\n');
+    }
+
     public static void main(String[] a) throws Exception {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), false, "UTF-8");
         System.setOut(System.err);
         init(a);
+        clock();
         zombie.gameStates.TermsOfServiceState tos = LuaBootProbe.events(LuaGameProbe::enter);
         LuaLoadEnvProbe.report();
         LuaBootProbe.report(tos);
+        keyNames();
         ui("toAdd");
         ui("toRemove");
         ui("UI");
+        visual();
         out.print(LuaLoadEnvProbe.sb);
         out.flush();
         Runtime.getRuntime().halt(0);

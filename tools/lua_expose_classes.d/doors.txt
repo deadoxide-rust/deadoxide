@@ -1,0 +1,4 @@
+# rooms and buildings of a square, and walking to one (ISWalkToTimedAction): the doors group
+zombie.iso.areas.IsoRoom
+zombie.iso.areas.IsoBuilding
+zombie.pathfind.PathFindBehavior2

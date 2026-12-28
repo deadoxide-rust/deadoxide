@@ -4,6 +4,7 @@ use std::path::Path;
 
 use super::outfit_rng::OutfitRng;
 use crate::java::equals_ignore_case;
+use crate::zombie::modding::loaded_mods;
 use crate::zombie::util::pz_xml_util::{parse_xml, XmlElement};
 use crate::zombie::util::string_utils::is_null_or_whitespace;
 
@@ -60,11 +61,35 @@ impl ClothingDecals {
     /// `media/clothing/clothingDecals.xml` (`None` where the original keeps a null instance: the file is missing or
     /// does not parse). Mods' groups are not ported.
     pub fn init(game_root: &Path) -> Option<Self> {
-        let path = game_root.join("media/clothing/clothingDecals.xml");
+        const FILE: &str = "media/clothing/clothingDecals.xml";
+        let mut all = ClothingDecals::parse(&game_root.join(FILE))?;
+        // the loaded mods' groups: one of a name already there takes its place
+        let mods = loaded_mods::of(game_root);
+        for of_mod in mods.each_version_or_common(FILE, |_, path| ClothingDecals::parse(path)) {
+            for group in of_mod.groups {
+                let name = group
+                    .name
+                    .clone()
+                    .filter(|n| !is_null_or_whitespace(Some(n)));
+                let same = |g: &ClothingDecalGroup| match (&g.name, &name) {
+                    (Some(a), Some(b)) => equals_ignore_case(a, b),
+                    _ => false,
+                };
+                match all.groups.iter().position(same) {
+                    Some(i) => all.groups[i] = group,
+                    None => all.groups.push(group),
+                }
+            }
+        }
+        Some(all)
+    }
+
+    /// zombie.core.skinnedmodel.population.ClothingDecals.Parse
+    fn parse(path: &Path) -> Option<Self> {
         if !path.is_file() {
             return None;
         }
-        parse_xml(&path)
+        parse_xml(path)
             .and_then(|root| ClothingDecals::from_xml(&root))
             .ok()
     }

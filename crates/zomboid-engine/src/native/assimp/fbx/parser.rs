@@ -838,12 +838,16 @@ fn read_binary_array(t: &Token) -> R<(u8, u32, Vec<u8>)> {
 }
 
 fn f32s(buff: &[u8]) -> Vec<f32> {
-    buff.chunks_exact(4)
+    buff.as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect()
 }
 fn f64s(buff: &[u8]) -> Vec<f64> {
-    buff.chunks_exact(8)
+    buff.as_chunks::<8>()
+        .0
+        .iter()
         .map(|c| f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
         .collect()
 }
@@ -895,7 +899,9 @@ pub fn parse_vec3_array(el: &Element) -> R<Vec<Vec3>> {
         }
     }
     let f = float_array(el)?;
-    Ok(f.chunks_exact(3)
+    Ok(f.as_chunks::<3>()
+        .0
+        .iter()
         .map(|c| Vec3::new(c[0], c[1], c[2]))
         .collect())
 }
@@ -921,7 +927,9 @@ pub fn parse_color_array(el: &Element) -> R<Vec<[f32; 4]>> {
         }
     }
     let f = float_array(el)?;
-    Ok(f.chunks_exact(4)
+    Ok(f.as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| [c[0], c[1], c[2], c[3]])
         .collect())
 }
@@ -947,7 +955,7 @@ pub fn parse_vec2_array(el: &Element) -> R<Vec<[f32; 2]>> {
         }
     }
     let f = float_array(el)?;
-    Ok(f.chunks_exact(2).map(|c| [c[0], c[1]]).collect())
+    Ok(f.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect())
 }
 
 /// ParseVectorDataArray(std::vector<float>&, const Element&)
@@ -967,7 +975,9 @@ pub fn parse_int_array(el: &Element) -> R<Vec<i32>> {
             return Err("expected int array (binary)".to_string());
         }
         return Ok(buff
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect());
     }
@@ -986,7 +996,9 @@ pub fn parse_int64_array(el: &Element) -> R<Vec<i64>> {
             return Err("expected long array (binary)".to_string());
         }
         return Ok(buff
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|c| i64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
             .collect());
     }

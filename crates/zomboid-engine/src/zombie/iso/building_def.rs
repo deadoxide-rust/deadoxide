@@ -1,10 +1,11 @@
-use super::iso_meta_grid::RoomRef;
-use super::room_def::RoomDef;
+use super::iso_meta_grid::{BuildingRef, IsoMetaGrid, RoomRef};
+use super::room_def::{nearest, RoomDef};
+use super::room_id;
 use crate::zombie::core::math::pz_math;
 
 /// zombie.iso.BuildingDef: the map-file side of a building. `rooms` and `emptyoutside` are handles into
 /// `IsoMetaGrid::room_defs` (the original holds RoomDef references).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct BuildingDef {
     pub emptyoutside: Vec<RoomRef>,
     pub rooms: Vec<RoomRef>,
@@ -51,6 +52,19 @@ impl Default for BuildingDef {
 }
 
 impl BuildingDef {
+    /// zombie.iso.BuildingDef.getClosestPoint
+    pub fn get_closest_point(
+        &self,
+        room_list: &[RoomDef],
+        x: f32,
+        y: f32,
+        closest: &mut (f32, f32),
+    ) -> f32 {
+        nearest(&self.rooms, closest, |r, c| {
+            room_list[r.0 as usize].get_closest_point(x, y, c)
+        })
+    }
+
     /// zombie.iso.BuildingDef.CalculateBounds: bounding box over all rects, then the list of chunks any rect touches
     /// (with a one-square margin on the low side, integer division truncating toward zero as in Java).
     pub fn calculate_bounds(&mut self, room_list: &[RoomDef]) {
@@ -142,6 +156,31 @@ impl BuildingDef {
             .map(|r| room_list[r.0 as usize].level)
             .fold(-100, i32::max)
     }
+    /// zombie.iso.BuildingDef.isEntirelyEmptyOutside: no proper room, only "emptyoutside" ones.
+    pub fn is_entirely_empty_outside(&self) -> bool {
+        self.rooms.is_empty() && !self.emptyoutside.is_empty()
+    }
+
+    /// zombie.iso.BuildingDef.getRoofRoomID: the id of the building's roof "room" on a level, made from the position of
+    /// the building in its meta cell (`me` is this building's handle). -1 when the cell or the building is not in the
+    /// meta grid. The original caches the answer per level in `roofRoomId`; nothing it reads changes afterwards, so the
+    /// answer is computed again here.
+    pub fn get_roof_room_id(&self, me: BuildingRef, meta: &IsoMetaGrid, level: i32) -> i64 {
+        let cell_x = self.x / 256;
+        let cell_y = self.y / 256;
+        let Some(meta_cell) = meta.get_cell_data(cell_x, cell_y) else {
+            return -1;
+        };
+        let Some(building_index) = meta_cell.buildings.iter().position(|b| *b == me) else {
+            return -1;
+        };
+        let room_index = (meta_cell.rooms.len() as i32)
+            .wrapping_add((building_index as i32).wrapping_mul(64))
+            .wrapping_add(32)
+            .wrapping_add(level);
+        room_id::make_id(cell_x, cell_y, room_index)
+    }
+
     /// zombie.iso.BuildingDef.getW
     pub fn get_w(&self) -> i32 {
         self.x2 - self.x
@@ -164,7 +203,9 @@ impl BuildingDef {
     /// zombie.iso.BuildingDef.overlapsChunk
     pub fn overlaps_chunk(&self, wx: i32, wy: i32) -> bool {
         self.overlapped_chunks
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .any(|c| wx == c[0] as i32 && wy == c[1] as i32)
     }
 

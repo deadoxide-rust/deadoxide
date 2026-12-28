@@ -12,7 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// The ORIGINAL FMOD sound banks, headless: FMODManager.init() loads media/sound/banks/Desktop/{ZomboidSound.strings,
+// The ORIGINAL FMOD sound banks, headless: FMODManager.init() loads media/sound/banks/{ZomboidSound.strings,
 // ZomboidMusic,ZomboidSound,ZomboidSoundMP}.bank into the Studio system (the natives are the game's own libfmod*.dylib
 // of this OS, $PZ_NATIVES) and fills its event and parameter tables. The mode (argument 2) selects the report:
 //   banks     the Studio bank list with the event and VCA count the API gives for each bank, then (an independent
@@ -23,7 +23,7 @@ import java.util.Map;
 //   events    FMOD_Studio_System_GetParameterDescriptionList, then every event of FMODManager's path list with what the
 //             API says of it (HasSustainPoint, GetLength, and for each parameter GetParameterDescriptionByIndex's
 //             name, id and flags; gi is the manager's globalIndex of that name), then the manager's parameter table.
-//   samples   the FSB5 sample bank inside the SND chunk of ZomboidMusic, ZomboidSound, ZomboidSoundMP and radio (1.3 GB in all, never
+//   samples   the FSB5 sample bank inside the SND chunk of ZomboidMusic, ZomboidSound, ZomboidSoundMP (never
 //             copied: the head, which FMOD core needs to open it, is written to a sparse file in the scratch directory). FSB lines
 //             are this probe's own read of the header numbers and of the name table (FMOD core has no call that returns the
 //             names), SUBS/SUB lines are what FMOD core reports (FMOD_Sound_GetNumSubSounds, GetFormat, GetDefaults, GetLength in
@@ -33,9 +33,8 @@ import java.util.Map;
 // Native pointers are never printed: the GUID and parameter id the Java wrappers hold are native addresses, read here
 // through the foreign memory API (16 and 8 bytes).
 public class FmodBanksProbe {
-    static final String DIR = "./media/sound/banks/Desktop/";
-    static final String[] INIT = {"ZomboidSound.strings", "ZomboidMusic", "ZomboidSound", "ZomboidSoundMP", "Animal", "Broadcast", "Character", "Object",
-        "Vehicle", "Weapon", "World", "Zombie"};
+    static final String DIR = "./media/sound/banks/";
+    static final String[] INIT = {"ZomboidSound.strings", "ZomboidMusic", "ZomboidSound", "ZomboidSoundMP"};
 
     static String hex(long addr, int n) {
         MemorySegment s = MemorySegment.ofAddress(addr).reinterpret(n);
@@ -138,15 +137,7 @@ public class FmodBanksProbe {
             out.println("BANK " + i + " " + files.get(i).getName().replaceAll("\\.bank$", "") + " events=" + javafmodJNI.FMOD_Studio_Bank_GetEventCount(bl[i])
                 + " vcas=" + javafmodJNI.FMOD_Studio_Bank_GetVCACount(bl[i]));
         }
-        // radio.bank is not one of the banks init() asks for; loaded here it shows the same counts the header carries
-        File radio = new File(DIR + "radio.bank");
-        javafmodJNI.FMOD_Studio_LoadBankFile(radio.getCanonicalPath());
-        int bc2 = javafmodJNI.FMOD_Studio_System_GetBankCount();
-        long[] bl2 = new long[bc2];
-        bc2 = javafmodJNI.FMOD_Studio_System_GetBankList(bl2);
-        out.println("FMOD radio banks=" + bc2);
-        out.println("BANK " + (bc2 - 1) + " radio events=" + javafmodJNI.FMOD_Studio_Bank_GetEventCount(bl2[bc2 - 1]) + " vcas=" + javafmodJNI.FMOD_Studio_Bank_GetVCACount(bl2[bc2 - 1]));
-        files.add(radio);
+
         for (File f : files) container(out, f);
     }
 
@@ -216,8 +207,11 @@ public class FmodBanksProbe {
     static String scratch;
 
     // FMOD_System_CreateSound of the game's native shim prints the sound's address with C printf (a line of digits, different
-    // every run) on file descriptor 1: that descriptor is pointed at /dev/null around the call so the report stays the report
+    // every run) on file descriptor 1: that descriptor is pointed at /dev/null around the call so the report stays the report.
+    // Not on Windows: there `_dup2` onto fd 1 closes the OS handle the JVM took for System.out at startup, and everything
+    // printed after it is lost; the shim's digit lines are removed by tools/oracle.sh instead (java_filter).
     static long createSoundQuiet(String path, long mode) throws Throwable {
+        if (File.separatorChar == '\\') return javafmodJNI.FMOD_System_CreateSound(path, mode);
         java.lang.foreign.Linker l = java.lang.foreign.Linker.nativeLinker();
         java.lang.foreign.SymbolLookup lk = l.defaultLookup();
         java.lang.invoke.MethodHandle dup = l.downcallHandle(lk.find("dup").get(), java.lang.foreign.FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
@@ -243,7 +237,7 @@ public class FmodBanksProbe {
     static void samples(PrintStream out) throws Throwable {
         File dir = new File(scratch);
         dir.mkdirs();
-        for (String n : new String[] {"ZomboidMusic", "ZomboidSound", "ZomboidSoundMP", "radio"}) {
+        for (String n : new String[] {"ZomboidMusic", "ZomboidSound", "ZomboidSoundMP"}) {
             File bank = new File(DIR + n + ".bank");
             try (RandomAccessFile f = new RandomAccessFile(bank, "r")) {
                 f.seek(4);

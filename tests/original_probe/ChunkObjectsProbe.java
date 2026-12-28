@@ -28,6 +28,34 @@ public class ChunkObjectsProbe {
         };
     }
 
+    /** The chunk's squares and objects, then the next draw of Rand. */
+    static void dump(StringBuilder sb, IsoChunk ch, boolean r) {
+        boolean taint = false;
+        for (int z = ch.getMinLevel(); z <= ch.getMaxLevel(); z++) for (int i = 0; i < 64; i++) {
+            IsoGridSquare sq = ch.getGridSquare(i % 8, i / 8, z);
+            if (sq != null) for (int k = 0; k < sq.getObjects().size(); k++) if (sq.getObjects().get(k) instanceof IsoWaveSignal) taint = true;
+        }
+        sb.append("C ").append(ch.wx).append(' ').append(ch.wy).append(' ').append(r).append(' ').append(ch.getMinLevel()).append(' ').append(ch.getMaxLevel()).append('\n');
+        for (int z = ch.getMinLevel(); z <= ch.getMaxLevel(); z++) for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
+            IsoGridSquare sq = ch.getGridSquare(x, y, z);
+            if (sq == null) continue;
+            sb.append("S ").append(x).append(' ').append(y).append(' ').append(z).append(' ').append(sq.getRoomID());
+            for (int i = 0; i < sq.getObjects().size(); i++) {
+                IsoObject o = sq.getObjects().get(i);
+                sb.append(' ').append(o.getClass().getSimpleName()).append(':').append(o.sprite == null ? "null" : o.sprite.name);
+                if (o.attachedAnimSprite != null) for (var at : o.attachedAnimSprite) sb.append('+').append(at.parentSprite == null ? "null" : at.parentSprite.name);
+                if (sq.getSpecialObjects().contains(o)) sb.append('*');
+                if (o.getRenderYOffset() != 0.0F) sb.append('@').append(bits(o.getRenderYOffset()));
+                if (o instanceof IsoDoor d) sb.append("{o").append(d.IsOpen() ? 1 : 0).append('n').append(d.getNorth() ? 1 : 0).append(taint ? "?" : "l" + (d.isLocked() ? 1 : 0) + "k" + (d.isLockedByKey() ? 1 : 0)).append('}');
+                if (o instanceof IsoWindow w) sb.append("{n").append(w.getNorth() ? 1 : 0).append(taint ? "?" : "l" + (w.isLocked() ? 1 : 0)).append('p').append(w.isPermaLocked() ? 1 : 0).append('s').append(w.isSmashed() ? 1 : 0).append('}');
+                if (o instanceof IsoTree t) sb.append("{s").append(t.getSize()).append('}');
+                if (o.sprite != null && o.sprite.getProperties().has(zombie.iso.SpriteDetails.IsoFlagType.vegitation)) sb.append("{t").append(taint ? "?" : bits(o.tintr) + "," + bits(o.tintg) + "," + bits(o.tintb)).append('}');
+            }
+            sb.append('\n');
+        }
+        if (!taint) sb.append("X ").append(zombie.core.random.Rand.Next(1000000)).append('\n');
+    }
+
     public static void main(String[] a) throws Exception {
         int x1 = Integer.parseInt(a[1]), y1 = Integer.parseInt(a[2]), x2 = Integer.parseInt(a[3]), y2 = Integer.parseInt(a[4]);
         ServerHarness.run(a[0], out -> {
@@ -48,30 +76,7 @@ public class ChunkObjectsProbe {
                 IsoChunk ch = (IsoChunk) gp.invoke(null);
                 ch.wx = wx; ch.wy = wy;
                 boolean r = CellLoader.LoadCellBinaryChunk(cell, wx, wy, ch);
-                boolean taint = false;
-                for (int z = ch.getMinLevel(); z <= ch.getMaxLevel(); z++) for (int i = 0; i < 64; i++) {
-                    IsoGridSquare sq = ch.getGridSquare(i % 8, i / 8, z);
-                    if (sq != null) for (int k = 0; k < sq.getObjects().size(); k++) if (sq.getObjects().get(k) instanceof IsoWaveSignal) taint = true;
-                }
-                sb.append("C ").append(wx).append(' ').append(wy).append(' ').append(r).append(' ').append(ch.getMinLevel()).append(' ').append(ch.getMaxLevel()).append('\n');
-                for (int z = ch.getMinLevel(); z <= ch.getMaxLevel(); z++) for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
-                    IsoGridSquare sq = ch.getGridSquare(x, y, z);
-                    if (sq == null) continue;
-                    sb.append("S ").append(x).append(' ').append(y).append(' ').append(z).append(' ').append(sq.getRoomID());
-                    for (int i = 0; i < sq.getObjects().size(); i++) {
-                        IsoObject o = sq.getObjects().get(i);
-                        sb.append(' ').append(o.getClass().getSimpleName()).append(':').append(o.sprite == null ? "null" : o.sprite.name);
-                        if (o.attachedAnimSprite != null) for (var at : o.attachedAnimSprite) sb.append('+').append(at.parentSprite == null ? "null" : at.parentSprite.name);
-                        if (sq.getSpecialObjects().contains(o)) sb.append('*');
-                        if (o.getRenderYOffset() != 0.0F) sb.append('@').append(bits(o.getRenderYOffset()));
-                        if (o instanceof IsoDoor d) sb.append("{o").append(d.IsOpen() ? 1 : 0).append('n').append(d.getNorth() ? 1 : 0).append(taint ? "?" : "l" + (d.isLocked() ? 1 : 0) + "k" + (d.isLockedByKey() ? 1 : 0)).append('}');
-                        if (o instanceof IsoWindow w) sb.append("{n").append(w.getNorth() ? 1 : 0).append(taint ? "?" : "l" + (w.isLocked() ? 1 : 0)).append('p').append(w.isPermaLocked() ? 1 : 0).append('s').append(w.isSmashed() ? 1 : 0).append('}');
-                        if (o instanceof IsoTree t) sb.append("{s").append(t.getSize()).append('}');
-                        if (o.sprite != null && o.sprite.getProperties().has(zombie.iso.SpriteDetails.IsoFlagType.vegitation)) sb.append("{t").append(taint ? "?" : bits(o.tintr) + "," + bits(o.tintg) + "," + bits(o.tintb)).append('}');
-                    }
-                    sb.append('\n');
-                }
-                if (!taint) sb.append("X ").append(zombie.core.random.Rand.Next(1000000)).append('\n');
+                dump(sb, ch, r);
                 out.print(sb);
                 sb.setLength(0);
             }

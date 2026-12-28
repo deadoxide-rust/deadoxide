@@ -15,6 +15,7 @@ use crate::{
         erosion::season::erosion_season::erosion_main_season,
         game_time::{CorePoisonous, GameTime},
         iso::map_meta::MetaSide,
+        lua::ingame_time::WorldTime,
     },
 };
 
@@ -33,6 +34,8 @@ pub struct LiveClimate {
     pub manager: ClimateManager,
     pub env: ClimateEnv,
     pub load_log: Vec<String>,
+    /// The session's frame `follow` last took
+    followed: u64,
 }
 
 impl LiveClimate {
@@ -85,7 +88,24 @@ impl LiveClimate {
             manager,
             env,
             load_log,
+            followed: 0,
         })
+    }
+
+    /// Takes the clock and the climate of the session's frame `serial`, once. The clock's multiplier stays the scene's
+    /// own (`sync_clock`): its steps are of 1/30 s at every speed.
+    pub fn follow(&mut self, serial: u64, time: &WorldTime) -> ClimateSight {
+        if self.followed != serial {
+            self.followed = serial;
+            let fps_multiplier = self.game_time.fps_multiplier;
+            self.game_time = time.game_time.clone();
+            self.game_time.multiplier = 1.0;
+            self.game_time.fps_multiplier = fps_multiplier;
+            self.manager.clone_from(&*time.climate);
+            // the scene hears of them apart
+            self.manager.thunder_storm.local_thunder_events.clear();
+        }
+        self.sight()
     }
 
     /// Mirror the already-advanced live GameClock, without advancing it a

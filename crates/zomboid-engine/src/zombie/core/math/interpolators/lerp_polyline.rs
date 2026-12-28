@@ -48,6 +48,28 @@ impl LerpPolyline {
         l
     }
 
+    /// zombie.core.math.interpolators.LerpPolyline.lerp
+    pub fn lerp(&self, alpha: f32) -> f32 {
+        let points = self.points.as_deref().unwrap_or_default();
+        let (Some(first), Some(last)) = (points.first(), points.last()) else {
+            return 0.0;
+        };
+        if alpha <= self.min_x {
+            return first[1];
+        }
+        if alpha >= self.max_x {
+            return last[1];
+        }
+        for w in points.windows(2) {
+            let ([x0, y0], [x1, y1]) = (w[0], w[1]);
+            #[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN answers as in the original
+            if !(x1 < alpha) && x0 != x1 {
+                return pz_math::lerp(y0, y1, (alpha - x0) / (x1 - x0));
+            }
+        }
+        last[1]
+    }
+
     /// zombie.core.math.interpolators.LerpPolyline.parse: as `LerpSequence.parse`, over copied coordinates.
     fn parse(&mut self) {
         self.num_points = self.points_raw.len() as i32;

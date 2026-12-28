@@ -1,0 +1,453 @@
+# GameLoadingProbe / pz-dump gameloading. After reset: single player, save "save" that exists and has no map_ver.bin
+# (a new game), mode Apocalypse, world "w", clock 1000, every flag false.
+
+# new game: enter, the two asset waits, the load, the click and the exit
+reset
+useUiFbo true
+ui UI_other,UI_quick_tip1,UI_quick_tip_joke1,UI_quick_tip2,UI_quick_tips
+enter
+update
+set waitForAssetLoadingToFinish1 true
+flag clothing true
+update
+flag clothing false
+debug true
+update
+set waitForAssetLoadingToFinish2 true
+flag animations true
+update
+flag animations false
+flag fsWork true
+update
+flag fsWork false
+update
+clock 2500
+sendDone
+flag busy true
+update
+flag busy false
+flag animations true
+update
+flag animations false
+flag mouse true
+update
+set showedClickToSkip true
+flag mouse false
+update
+flag mouse true
+update
+flag mouse false
+flag pad true
+update
+redirect
+options 3
+exit
+
+# a saved world: the fade from black, no player UI; asleep player
+reset
+mapver
+player
+asleep 1
+enter
+exit
+
+# last stand, tutorial, server and Multiplayer write no latestSave.ini; noSave takes a missing directory
+reset
+flag lastStand true
+enter
+reset
+tutorial true
+enter
+reset
+server true
+enter
+reset
+gameMode Multiplayer
+enter
+reset
+flag noSave true
+flag saveMissing true
+world other
+enter
+
+# a missing save directory and an empty save name both ask the process to end
+reset
+flag saveMissing true
+enter
+reset
+saveName
+enter
+
+# each failing call is logged and skips the rest of its block
+reset
+fail images
+enter
+reset
+fail visited
+enter
+reset
+fail videos
+enter
+reset
+fail lua
+enter
+reset
+fail checksum
+enter
+reset
+flag cacheMissing true
+enter
+
+# client not yet connected: asks for an id, then makes its save
+reset
+client true
+id 3 -100
+flag saveMissing true
+flag noSave true
+enter
+clock 1500
+sendDone
+done
+
+# client already connected: a loaded game, safehouse trespass
+reset
+client true
+connected true
+player
+flag safehouse true
+enter
+exit
+reset
+client true
+connected true
+flag trepass true
+flag safehouse true
+enter
+exit
+reset
+client true
+connected true
+enter
+exit
+
+# errors show the error UI once; ESC quits
+reset
+enter
+set unexpectedError true
+player
+update
+update
+flag esc true
+update
+reset
+enter
+serverDisconnected true
+update
+reset
+enter
+set playerWrongIP true
+update
+
+# render, a new game: the loading dots, the three intro texts and the blinking click to skip
+reset
+enter
+render
+timeDelta 0.6
+multiplier 11
+render
+render
+render
+render
+render
+render
+render
+set time 4.9
+render
+set time 5.5
+render
+set time 6.9
+render
+set time 7.5
+render
+set time 12
+render
+set time 14
+render
+set time 15.2
+render
+set time 16
+render
+set time 32
+render
+set done true
+set playerCreated true
+render
+set time 33.5
+render
+set done false
+render
+set done true
+multiplier 16
+render
+render
+render
+render
+render
+update
+# the pad's A, both button styles, and a missing texture
+flag joypadList true
+render
+flag ps4 true
+render
+flag noTexture true
+render
+
+# a time that jumps over all three intro stages in one frame; debug and the tutorial skip the wait
+reset
+enter
+set time 40
+render
+reset
+gameMode Tutorial
+debug true
+enter
+set done true
+set playerCreated true
+render
+reset
+flag lastStand true
+enter
+set done true
+set playerCreated true
+render
+
+# render, a saved game: the walking figure under the fade from black, the quick tips and their jokes
+reset
+mapver
+ui UI_quick_tip1,UI_quick_tip2,UI_quick_tip_joke1,UI_quick_tip_joke2
+enter
+rand 1,0
+render
+clock 175
+render
+clock 400
+multiplier 800
+render
+multiplier 1.6
+rand 0,1,1
+render
+set playerCreated true
+set done true
+set showedClickToSkip true
+render
+clock 50
+render
+clock 200
+render
+# sprinters, a figure not ready, converting a world
+reset
+mapver
+flag sprinters true
+enter
+render
+flag notReady true
+render
+flag notReady false
+set convertingWorld true
+render
+set convertingFileCount 3
+set convertingFileMax 7
+render
+set worldVersionError true
+render
+convertingVersion -1
+render
+convertingVersion 1
+render
+
+# the three error screens
+reset
+enter
+set unexpectedError true
+useUiFbo true
+render
+reset
+mapver
+enter
+serverDisconnected true
+render
+kickReason banned
+render
+reset
+enter
+set playerWrongIP true
+set gameLoadingString nope
+render
+
+# a client: the server's line, and the Steam port warning
+reset
+client true
+connected true
+enter
+set gameLoadingString queue
+render
+flag steam true
+render
+
+# the loading thread's run: a new game saves; both asset waits held for a while; then the click
+reset
+enter
+flag clothing true
+stall 2
+run
+reset
+enter
+debug true
+flag fsWork true
+stall 3
+fbo true
+clock 4200
+run
+update
+# a saved world of this version does not save; an older one saves under its message
+reset
+mapver
+enter
+run
+reset
+mapver
+savedWorldVersion 244
+enter
+run
+reset
+mapver
+savedWorldVersion 244
+enter
+fail chat
+run
+# a server does not save; a lost server, a wrong IP and a wrong world version stop after IsoWorld.init
+reset
+enter
+server true
+run
+reset
+enter
+serverDisconnected true
+run
+reset
+enter
+set playerWrongIP true
+run
+reset
+enter
+set worldVersionError true
+run
+# a client asks for the data first and reports its queue place done
+reset
+client true
+connected true
+enter
+clock 900
+run
+reset
+enter
+fbo true
+fail vehicles
+run
+reset
+client true
+connected true
+enter
+fbo true
+fail request
+run
+reset
+enter
+fbo true
+fail tutorial
+run
+reset
+enter
+fbo true
+fail gametime
+run
+reset
+enter
+fbo true
+fail climate
+run
+reset
+enter
+fbo true
+fail newworld
+run
+reset
+enter
+fbo true
+fail crash
+run
+reset
+enter
+fbo true
+fail world
+run
+reset
+enter
+fbo true
+fail sobjects
+run
+reset
+enter
+fbo true
+fail cobjects
+run
+reset
+enter
+fbo true
+fail picker
+run
+reset
+enter
+fbo true
+fail tutorialinit
+run
+reset
+enter
+fbo true
+fail save
+run
+reset
+enter
+fbo true
+fail icons
+run
+reset
+enter
+fbo true
+fail meshes
+run
+reset
+enter
+fbo true
+fail texture
+run
+reset
+enter
+fbo true
+fail fbo
+run
+reset
+enter
+fbo true
+fail physics
+run
+reset
+enter
+fbo true
+fail stories
+run
+reset
+enter
+fbo true
+fail players
+run

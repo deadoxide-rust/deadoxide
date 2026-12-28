@@ -2,8 +2,10 @@
 //! zone stories). A zone is a rectangle, a point, a polygon or a polyline with a width; the meta grid registers it in
 //! every 8x8 meta chunk it intersects.
 use super::zone_geometry_type::ZoneGeometryType;
-use crate::java_nio::ByteBuffer;
+use crate::java::JavaRandom;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 use crate::zombie::core::math::pz_math;
+use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::iso::vector2::Vector2;
 use crate::zombie::pathfind::liang_barsky;
 use crate::zombie::vehicles::clipper::{Clipper, JavaException};
@@ -25,7 +27,7 @@ const PREFERRED_ZONE_TYPES: [&str; 8] = [
 ];
 
 /// zombie.iso.zones.Zone. Strings are `None` where the original holds null (an index missing from the save's string
-/// map). The zone-story picks are not ported.
+/// map). The zone-story pick is `randomized_world::zone_story`'s.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Zone {
     pub name: Option<String>,
@@ -57,6 +59,13 @@ pub struct Zone {
     pub total_area: f32,
     /// zombie.iso.zones.Zone.triangulateFailed
     pub triangulate_failed: bool,
+    /// zombie.iso.zones.Zone.pickedXForZoneStory
+    pub picked_x_for_zone_story: i32,
+    /// zombie.iso.zones.Zone.pickedYForZoneStory
+    pub picked_y_for_zone_story: i32,
+    /// zombie.iso.zones.Zone.pickedRzStory: an index into IsoWorld's randomizedZoneList (the story objects live
+    /// there, `randomized_world::RandomizedWorldRegistry::randomized_zone_list`).
+    pub picked_rz_story: Option<usize>,
 }
 
 /// org.joml.Vector2f.length(float, float): `(float) Math.sqrt(x * x + y * y)`, the sum in float.
@@ -207,6 +216,40 @@ impl Zone {
         Ok(())
     }
 
+    /// zombie.iso.zones.Zone.save(ByteBuffer, Map): `index` gives a string's place in the file's table.
+    pub fn save(&self, w: &mut ByteBufferWriter, index: &dyn Fn(&Option<String>) -> i16) {
+        w.put_short(index(&self.name));
+        w.put_short(index(&self.type_));
+        self.save_data(w);
+        w.put_short(index(&self.original_name));
+        // GameWindow.WriteUUID
+        let (most, least) = self.id.unwrap_or_default();
+        w.put_long(most);
+        w.put_long(least);
+    }
+
+    /// zombie.iso.zones.Zone.saveData
+    fn save_data(&self, w: &mut ByteBufferWriter) {
+        w.put_int(self.x);
+        w.put_int(self.y);
+        w.put(self.z as i8);
+        w.put_int(self.w);
+        w.put_int(self.h);
+        w.put(self.geometry_type as i8);
+        if !self.is_rectangle() {
+            if self.is_polyline() {
+                w.put(self.polyline_width as i8);
+            }
+            w.put_short(self.points.len() as i16);
+            for &p in &self.points {
+                w.put_int(p);
+            }
+        }
+        w.put_int(self.hour_last_seen);
+        w.put(i8::from(self.have_construction));
+        w.put_int(self.last_action_timestamp);
+    }
+
     /// zombie.iso.zones.Zone.isPreferredZoneForSquare
     pub fn is_preferred_zone_for_square(type_: Option<&str>) -> bool {
         type_.is_some_and(|t| PREFERRED_ZONE_TYPES.contains(&t))
@@ -231,6 +274,12 @@ impl Zone {
 
     /// zombie.iso.zones.Zone.contains: the square's centre, for polygons and wide polylines by winding number.
     pub fn contains(&mut self, x: i32, y: i32, z: i32) -> bool {
+        self.check_polyline_outline();
+        self.contains_now(x, y, z)
+    }
+
+    /// `contains` of a zone that others read at the same time: an outline that is not made yet is made and let go
+    pub fn contains_now(&self, x: i32, y: i32, z: i32) -> bool {
         if z != self.z
             || x < self.x
             || x >= self.x + self.w
@@ -241,8 +290,13 @@ impl Zone {
             false
         } else if self.is_polyline() {
             if self.polyline_width > 0 {
-                self.check_polyline_outline();
-                self.is_point_in_polyline_winding_number(x as f32 + 0.5, y as f32 + 0.5)
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                if self.polyline_outline_points.is_none() {
+                    let mut own = self.clone();
+                    own.check_polyline_outline();
+                    return own.is_point_in_polyline_winding_number(px, py);
+                }
+                self.is_point_in_polyline_winding_number(px, py)
             } else {
                 false
             }
@@ -296,6 +350,80 @@ impl Zone {
         } else {
             true
         }
+    }
+
+    /// zombie.iso.zones.Zone.difference: the parts of the zone outside the box, or `None` (false) when they do not meet.
+    /// A rectangle leaves up to four rectangles, a polygon what the native Clipper makes of it (each piece with the
+    /// whole zone's box, its holes ignored), a point or polyline nothing. New zones get no preferred flag.
+    pub fn difference(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        w: i32,
+        h: i32,
+        clipper: &mut Clipper,
+    ) -> Result<Option<Vec<Zone>>, JavaException> {
+        if !self.intersects(x, y, z, w, h) {
+            return Ok(None);
+        }
+        let mut result = Vec::new();
+        let piece = |x: i32, y: i32, w: i32, h: i32| Zone {
+            name: self.name.clone(),
+            type_: self.type_.clone(),
+            original_name: self.name.clone(),
+            x,
+            y,
+            z: self.z,
+            w,
+            h,
+            ..Zone::default()
+        };
+        if self.is_rectangle() {
+            let (right, bottom) = (self.x + self.w, self.y + self.h);
+            let (cut_top, cut_bottom) = (y.max(self.y), (y + h).min(bottom));
+            if self.x < x {
+                result.push(piece(self.x, cut_top, x - self.x, cut_bottom - cut_top));
+            }
+            if x + w < right {
+                result.push(piece(x + w, cut_top, right - (x + w), cut_bottom - cut_top));
+            }
+            if self.y < y {
+                result.push(piece(self.x, self.y, self.w, y - self.y));
+            }
+            if y + h < bottom {
+                result.push(piece(self.x, y + h, self.w, bottom - (y + h)));
+            }
+        } else if self.is_polygon() {
+            if self.points.len() * 4 > CLIPPER_BUFFER_CAPACITY {
+                return Err(JavaException("java.nio.BufferOverflowException"));
+            }
+            let pts: Vec<(f32, f32)> = self
+                .points
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| (c[0] as f32, c[1] as f32))
+                .collect();
+            clipper.clear();
+            clipper.add_path(&pts, false, true);
+            clipper.clip_aabb(x as f32, y as f32, (x + w) as f32, (y + h) as f32);
+            clipper
+                .generate_polygons(3, 0.0, 0)
+                .map_err(|_| JavaException("not ported"))?;
+            for polygon in clipper.polygons().iter().filter(|p| p.outer.len() >= 3) {
+                let mut zone = piece(self.x, self.y, self.w, self.h);
+                zone.geometry_type = ZoneGeometryType::Polygon;
+                zone.points = polygon
+                    .outer
+                    .iter()
+                    .flat_map(|p| [p.x, p.y])
+                    .map(|v| (v as f32 / 1000.0) as i32)
+                    .collect();
+                result.push(zone);
+            }
+        }
+        Ok(Some(result))
     }
 
     /// zombie.iso.zones.Zone.getClippedSegmentOfPolyline: the first segment (offset by half a square for odd widths)
@@ -352,7 +480,9 @@ impl Zone {
         };
         let pts: Vec<(f32, f32)> = self
             .points
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0] as f32 + dxy, c[1] as f32 + dxy))
             .collect();
         self.polyline_outline_points =
@@ -527,9 +657,18 @@ impl Zone {
         }
         let pairs: Vec<(f32, f32)> = if self.is_clockwise() {
             // for (i = size - 1; i > 0; i -= 2) put(points[i - 1]), put(points[i])
-            pts.chunks_exact(2).rev().map(|c| (c[0], c[1])).collect()
+            pts.as_chunks::<2>()
+                .0
+                .iter()
+                .rev()
+                .map(|c| (c[0], c[1]))
+                .collect()
         } else {
-            pts.chunks_exact(2).map(|c| (c[0], c[1])).collect()
+            pts.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| (c[0], c[1]))
+                .collect()
         };
         clipper.clear();
         clipper.add_path(&pairs, false, true);
@@ -545,12 +684,84 @@ impl Zone {
         Ok(self.triangles.as_deref())
     }
 
+    /// zombie.iso.zones.Zone.pickRandomTriangle
+    fn pick_random_triangle(
+        &mut self,
+        rand: &mut RandAbstract<impl JavaRandom>,
+        clipper: &mut Clipper,
+    ) -> Result<Option<usize>, JavaException> {
+        let triangles = if self.is_polygon() {
+            self.get_polygon_triangles(clipper)?
+        } else {
+            self.get_polyline_outline_triangles(clipper)?
+        };
+        let Some(triangles) = triangles.map(|t| t.len() / 6) else {
+            return Ok(None);
+        };
+        let r = rand.next_float(0.0, self.total_area);
+        let mut total_area = 0.0f32;
+        for (i, area) in self.triangle_areas.iter().flatten().enumerate() {
+            total_area += area;
+            if total_area >= r {
+                return Ok(Some(i));
+            }
+        }
+        Ok(Some(rand.next(triangles as i32) as usize))
+    }
+
+    /// zombie.iso.zones.Zone.pickRandomPointInTriangle
+    fn pick_random_point_in_triangle(
+        &self,
+        triangle: usize,
+        rand: &mut RandAbstract<impl JavaRandom>,
+    ) -> (f32, f32) {
+        let t = self.triangles.as_deref().unwrap_or(&[]);
+        let at = |i: usize| t.get(triangle * 6 + i).copied().unwrap_or(0.0);
+        let (ax, ay, bx, by, cx, cy) = (at(0), at(1), at(2), at(3), at(4), at(5));
+        let s = rand.next_float(0.0, 1.0);
+        let t = rand.next_float(0.0, 1.0);
+        let (s, t) = if s + t <= 1.0 {
+            (s, t)
+        } else {
+            (1.0 - s, 1.0 - t)
+        };
+        let px = s * (bx - ax) + t * (cx - ax);
+        let py = s * (by - ay) + t * (cy - ay);
+        (px + ax, py + ay)
+    }
+
+    /// zombie.iso.zones.Zone.pickRandomLocation
+    pub fn pick_random_location(
+        &mut self,
+        rand: &mut RandAbstract<impl JavaRandom>,
+        clipper: &mut Clipper,
+    ) -> Result<Option<[i32; 3]>, JavaException> {
+        if self.is_polygon() || self.is_polyline() && self.polyline_width > 0 {
+            let Some(triangle) = self.pick_random_triangle(rand, clipper)? else {
+                return Ok(None);
+            };
+            for _ in 0..20 {
+                let (x, y) = self.pick_random_point_in_triangle(triangle, rand);
+                if self.contains(x as i32, y as i32, self.z) {
+                    return Ok(Some([x as i32, y as i32, self.z]));
+                }
+            }
+            return Ok(None);
+        }
+        if self.is_point() || self.is_polyline() {
+            return Ok(None);
+        }
+        let x = rand.next_range(self.x, self.x + self.w);
+        let y = rand.next_range(self.y, self.y + self.h);
+        Ok(Some([x, y, self.z]))
+    }
+
     /// zombie.iso.zones.Zone.initTriangleAreas
     fn init_triangle_areas(&mut self) {
         let t = self.triangles.as_deref().unwrap_or(&[]);
         let mut areas = vec![0.0f32; t.len() / 6];
         let mut total = 0.0f32;
-        for (k, c) in t.chunks_exact(6).enumerate() {
+        for (k, c) in t.as_chunks::<6>().0.iter().enumerate() {
             let area = triangle_area(c[0], c[1], c[2], c[3], c[4], c[5]);
             areas[k] = area;
             total += area;
@@ -589,6 +800,25 @@ mod tests {
         z.geometry_type = ZoneGeometryType::Polygon;
         z.points = points.to_vec();
         z
+    }
+
+    #[test]
+    fn random_location_is_inside() {
+        let mut rand = RandAbstract::new(crate::java::Random::new(7));
+        let clipper = &mut Clipper::default();
+        let mut rectangle = Zone::new("", "Forest", 10, 20, 0, 5, 3);
+        let mut triangle = polygon(&[0, 0, 16, 0, 0, 16]);
+        for _ in 0..200 {
+            for z in [&mut rectangle, &mut triangle] {
+                let p = z.pick_random_location(&mut rand, clipper);
+                let [x, y, level] = p.expect("no exception").expect("a place");
+                assert!(z.contains(x, y, level), "{x} {y}");
+            }
+        }
+        let mut point = Zone::new("", "Forest", 10, 20, 0, 1, 1);
+        point.geometry_type = ZoneGeometryType::Point;
+        let p = point.pick_random_location(&mut rand, clipper);
+        assert_eq!(p.expect("no exception"), None);
     }
 
     /// A right triangle with legs of 16 along the axes: the 8x8 chunk at its right angle and the one on the

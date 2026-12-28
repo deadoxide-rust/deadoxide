@@ -97,7 +97,10 @@ pub fn roll_wall_climb<R: JavaRandom>(
     rand: &mut RandAbstract<R>,
 ) -> WallClimbRoll {
     if easy_climbing {
-        return WallClimbRoll { success: true, struggle: false };
+        return WallClimbRoll {
+            success: true,
+            struggle: false,
+        };
     }
     let mut struggle = rand.next_bool(chance / 2);
     if tutorial {
@@ -159,12 +162,20 @@ impl WallClimb {
         inputs: WallClimbInputs,
         rand: &mut RandAbstract<R>,
     ) -> Result<Self, String> {
-        let dir = match (end.0.checked_sub(start.0), end.1.checked_sub(start.1), start.2 == end.2) {
+        let dir = match (
+            end.0.checked_sub(start.0),
+            end.1.checked_sub(start.1),
+            start.2 == end.2,
+        ) {
             (Some(0), Some(-1), true) => IsoDirections::N,
             (Some(0), Some(1), true) => IsoDirections::S,
             (Some(-1), Some(0), true) => IsoDirections::W,
             (Some(1), Some(0), true) => IsoDirections::E,
-            _ => return Err("wall climb requires adjacent cardinal squares on the same level".into()),
+            _ => {
+                return Err(
+                    "wall climb requires adjacent cardinal squares on the same level".into(),
+                )
+            }
         };
         if !inputs.nearby_zombie_penalty.is_finite() || inputs.nearby_zombie_penalty < 0.0 {
             return Err("invalid wall climb zombie penalty".into());
@@ -178,25 +189,42 @@ impl WallClimb {
             rand,
         );
         Ok(Self {
-            start, end, dir, success: roll.success,
-            struggle: roll.struggle, initial_struggle: roll.struggle,
-            started: false, finished: false, ready_to_run: false,
-            voice_played: false, strain: 0.0,
+            start,
+            end,
+            dir,
+            success: roll.success,
+            struggle: roll.struggle,
+            initial_struggle: roll.struggle,
+            started: false,
+            finished: false,
+            ready_to_run: false,
+            voice_played: false,
+            strain: 0.0,
         })
     }
 
     /// The source uses the local success result to set the animation outcome.
     pub fn outcome(self) -> &'static str {
-        if self.success { "success" } else { "fail" }
+        if self.success {
+            "success"
+        } else {
+            "fail"
+        }
     }
 
     /// zombie.ai.states.ClimbOverWallState.enter: no bClimbing flag.
     /// The adapter hides the weapon model and reports the local music event.
     pub fn enter(&mut self, player: &mut LocalPlayer, running_endurance_reduce: f64) {
         player.ignore_movement = true;
-        player.stats.remove(CharacterStat::Endurance, (running_endurance_reduce * 1200.0) as f32);
+        player.stats.remove(
+            CharacterStat::Endurance,
+            (running_endurance_reduce * 1200.0) as f32,
+        );
         if self.initial_struggle {
-            player.stats.remove(CharacterStat::Endurance, (running_endurance_reduce * 500.0) as f32);
+            player.stats.remove(
+                CharacterStat::Endurance,
+                (running_endurance_reduce * 500.0) as f32,
+            );
         }
         self.started = false;
         self.finished = false;
@@ -333,7 +361,11 @@ pub fn wall_climb_pain_factor(nimble: i32, strength: i32, heavy_load: i32, multi
 
 /// zombie.characters.IsoGameCharacter.addBothArmMuscleStrain:
 /// right arm then left, each with the same 2.5 and sandbox factor.
-pub(super) fn add_both_arm_strain(player: &mut LocalPlayer, mut pain_factor: f32, factor: f64) -> Result<(), String> {
+pub(super) fn add_both_arm_strain(
+    player: &mut LocalPlayer,
+    mut pain_factor: f32,
+    factor: f64,
+) -> Result<(), String> {
     if factor > 0.0 {
         if player.body_damage.body_parts.len() != body_part_type::MAX {
             return Err("invalid wall climb body parts".into());
@@ -350,9 +382,9 @@ pub(super) fn add_both_arm_strain(player: &mut LocalPlayer, mut pain_factor: f32
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::player_runtime::{BareHandsIdentity, LocalPlayerSpawn};
     use super::super::survivor_desc::SurvivorDesc;
+    use super::*;
     use crate::java::Random;
     use crate::zombie::core::skinnedmodel::visual::human_visual::HumanVisual;
     use crate::zombie::scripting::objects::resource_location::ResourceLocation;
@@ -362,7 +394,9 @@ mod tests {
         LocalPlayer::new(
             &mut rand,
             LocalPlayerSpawn {
-                x: 10, y: 20, z: 1,
+                x: 10,
+                y: 20,
+                z: 1,
                 descriptor: Some(SurvivorDesc::default()),
                 last_stand: false,
             },
@@ -370,7 +404,8 @@ mod tests {
             |r| BareHandsIdentity::create_plain(r, 7, None),
             |_, _| Ok(HumanVisual::default()),
             |_, _| Ok(()),
-        ).expect("local player fixture")
+        )
+        .expect("local player fixture")
     }
 
     fn state(success: bool, dir: IsoDirections) -> WallClimb {
@@ -382,21 +417,44 @@ mod tests {
             _ => unreachable!(),
         };
         WallClimb {
-            start: (10, 20, 1), end, dir, success,
-            struggle: false, initial_struggle: false, started: false,
-            finished: false, ready_to_run: false, voice_played: false, strain: 0.0,
+            start: (10, 20, 1),
+            end,
+            dir,
+            success,
+            struggle: false,
+            initial_struggle: false,
+            started: false,
+            finished: false,
+            ready_to_run: false,
+            voice_played: false,
+            strain: 0.0,
         }
     }
 
     #[test]
     fn easy_and_encumbered_zero_chance_consume_no_generator_draws() {
         let mut rand = RandAbstract::new(Random::new(42));
-        assert_eq!(roll_wall_climb(0, 0, 4, true, false, &mut rand),
-            WallClimbRoll { success: true, struggle: false });
-        assert_eq!(roll_wall_climb(0, 10, 1, false, false, &mut rand),
-            WallClimbRoll { success: false, struggle: true });
-        assert_eq!(roll_wall_climb(0, 10, 1, false, true, &mut rand),
-            WallClimbRoll { success: false, struggle: false });
+        assert_eq!(
+            roll_wall_climb(0, 0, 4, true, false, &mut rand),
+            WallClimbRoll {
+                success: true,
+                struggle: false
+            }
+        );
+        assert_eq!(
+            roll_wall_climb(0, 10, 1, false, false, &mut rand),
+            WallClimbRoll {
+                success: false,
+                struggle: true
+            }
+        );
+        assert_eq!(
+            roll_wall_climb(0, 10, 1, false, true, &mut rand),
+            WallClimbRoll {
+                success: false,
+                struggle: false
+            }
+        );
         assert_eq!(rand.id(), 0);
     }
 
@@ -404,18 +462,33 @@ mod tests {
     fn zero_chance_bonus_and_positive_chance_preserve_draw_order() {
         // java.util.Random(42).nextInt(100) = 30: bonus max(1,10) fails.
         let mut rand = RandAbstract::new(Random::new(42));
-        assert_eq!(roll_wall_climb(0, 10, 0, false, false, &mut rand),
-            WallClimbRoll { success: false, struggle: true });
+        assert_eq!(
+            roll_wall_climb(0, 10, 0, false, false, &mut rand),
+            WallClimbRoll {
+                success: false,
+                struggle: true
+            }
+        );
         assert_eq!(rand.id(), 1);
         // Java seed 42: nextInt(2) = 1, nextInt(4) = 0.
         let mut rand = RandAbstract::new(Random::new(42));
-        assert_eq!(roll_wall_climb(4, 5, 0, false, false, &mut rand),
-            WallClimbRoll { success: false, struggle: false });
+        assert_eq!(
+            roll_wall_climb(4, 5, 0, false, false, &mut rand),
+            WallClimbRoll {
+                success: false,
+                struggle: false
+            }
+        );
         assert_eq!(rand.id(), 2);
         // NextBool(0) has no draw, but NextBool(1) does.
         let mut rand = RandAbstract::new(Random::new(42));
-        assert_eq!(roll_wall_climb(1, 5, 0, false, false, &mut rand),
-            WallClimbRoll { success: false, struggle: true });
+        assert_eq!(
+            roll_wall_climb(1, 5, 0, false, false, &mut rand),
+            WallClimbRoll {
+                success: false,
+                struggle: true
+            }
+        );
         assert_eq!(rand.id(), 1);
     }
 
@@ -439,7 +512,12 @@ mod tests {
 
     #[test]
     fn success_collision_exception_is_bounded_and_failure_has_none() {
-        for dir in [IsoDirections::N, IsoDirections::S, IsoDirections::W, IsoDirections::E] {
+        for dir in [
+            IsoDirections::N,
+            IsoDirections::S,
+            IsoDirections::W,
+            IsoDirections::E,
+        ] {
             let mut s = state(true, dir);
             assert!(s.ignore_collide(s.start, s.end));
             assert!(s.ignore_collide(s.end, s.start));
@@ -484,10 +562,13 @@ mod tests {
         p.moodles.moodles[MoodleType::Endurance as usize].level = 1;
         p.moodles.moodles[MoodleType::HeavyLoad as usize].level = 1;
         for trait_id in ["Overweight", "Clumsy", "Dextrous", "Burglar", "Gymnast"] {
-            p.traits.set(ResourceLocation::of(trait_id).expect("trait id"), true);
+            p.traits
+                .set(ResourceLocation::of(trait_id).expect("trait id"), true);
         }
         let facts = WallClimbInputs {
-            easy_climbing: false, nearby_zombie_penalty: 7.0, gloves: WallClimbGloves::Awkward,
+            easy_climbing: false,
+            nearby_zombie_penalty: 7.0,
+            gloves: WallClimbGloves::Awkward,
         };
         // (((60 - 5 - 8 - 15) / 2) / 2) + 4 + 4 + 4 + 7 = 27.
         assert_eq!(climbing_fail_chance(&p, facts), 5);

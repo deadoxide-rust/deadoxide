@@ -7,6 +7,12 @@
 //! (squared distance `<= 1e-5f * 1e-5f`). The map is reserved for `mNumVertices` buckets, so it never rehashes, and a
 //! new node goes to the front of its bucket: of the unique vertices with an equal hash the newest is tried first.
 //! Vertices that no face uses are not visited and disappear.
+//!
+//! On Windows the library (`jassimp64.dll`) is built with MSVC's STL, and the table differs (microsoft/STL `xhash`):
+//! `std::hash<float>` is 64-bit FNV-1a over the float's bytes (`-0.0` as `0.0`); `reserve(mNumVertices)` gives a power
+//! of two of at least `max(8, mNumVertices)` buckets, indexed by `hash & (buckets - 1)`; and `_Find_last` walks the whole
+//! bucket from its oldest element (`hi`) to its newest (`lo`) comparing with `equal_to` alone, without comparing hashes,
+//! so a vertex within the epsilon of an earlier one in the same bucket is joined to it even when their hashes differ.
 use crate::native::assimp::scene::{Mesh, Scene, Vec3, VertexWeight};
 use std::collections::HashMap;
 
@@ -67,11 +73,12 @@ impl Vertex {
         v
     }
 
-    /// `std::hash<Vertex>`: `hash<float>` of x, y, z combined boost-style (`hash<float>` is 0 for either zero).
+    /// `std::hash<Vertex>`: `hash<float>` of x, y, z combined boost-style (libc++'s `hash<float>`: the bits, 0 for
+    /// either zero; MSVC's: FNV-1a of the bytes of the float, `-0.0` hashed as `0.0`).
     fn hash(&self) -> u64 {
         let mut seed = 0u64;
         for f in [self.position.x, self.position.y, self.position.z] {
-            let h = if f == 0.0 { 0 } else { u64::from(f.to_bits()) };
+            let h = hash_float(f);
             let mixed = h
                 .wrapping_add(0x9e37_79b9)
                 .wrapping_add(seed << 6)
@@ -110,6 +117,79 @@ impl Vertex {
     }
 }
 
+/// libc++'s `std::hash<float>` (the Linux library)
+#[cfg(not(windows))]
+fn hash_float(f: f32) -> u64 {
+    if f == 0.0 {
+        0
+    } else {
+        u64::from(f.to_bits())
+    }
+}
+
+/// MSVC's `std::hash<float>` (the Windows library): `_Hash_representation(_Keyval == 0.0F ? 0.0F : _Keyval)`
+#[cfg(windows)]
+fn hash_float(f: f32) -> u64 {
+    let f = if f == 0.0 { 0.0f32 } else { f };
+    let mut h: u64 = 14_695_981_039_346_656_037;
+    for b in f.to_le_bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(1_099_511_628_211);
+    }
+    h
+}
+
+/// The unique vertex `v` is joined to, if any: libc++ (the Linux library) tries the unique vertices of an equal hash,
+/// newest first.
+#[cfg(not(windows))]
+fn find_joined(
+    buckets: &HashMap<u64, Vec<usize>>,
+    unique: &[Vertex],
+    hash: u64,
+    _mask: u64,
+    v: &Vertex,
+    num_uv: usize,
+    num_col: usize,
+) -> Option<usize> {
+    buckets.get(&hash).and_then(|chain| {
+        chain
+            .iter()
+            .rev()
+            .find(|&&u| unique[u].equals(v, num_uv, num_col))
+            .copied()
+    })
+}
+
+/// The unique vertex `v` is joined to, if any: MSVC (the Windows library) walks every element of the bucket, oldest
+/// first, with `equal_to` alone.
+#[cfg(windows)]
+fn find_joined(
+    buckets: &HashMap<u64, Vec<usize>>,
+    unique: &[Vertex],
+    hash: u64,
+    mask: u64,
+    v: &Vertex,
+    num_uv: usize,
+    num_col: usize,
+) -> Option<usize> {
+    buckets.get(&(hash & mask)).and_then(|chain| {
+        chain
+            .iter()
+            .find(|&&u| unique[u].equals(v, num_uv, num_col))
+            .copied()
+    })
+}
+
+/// The key `buckets` groups the unique vertices by: the full hash (libc++ compares it before `equal_to`), or the
+/// bucket index (MSVC does not).
+fn bucket_key(hash: u64, mask: u64) -> u64 {
+    if cfg!(windows) {
+        hash & mask
+    } else {
+        hash
+    }
+}
+
 /// JoinVerticesProcess::ProcessMesh
 fn process_mesh(mesh: &mut Mesh) -> Result<(), String> {
     if mesh.vertices.is_empty() || mesh.faces.is_empty() {
@@ -137,24 +217,23 @@ fn process_mesh(mesh: &mut Mesh) -> Result<(), String> {
     let mut replace_index: Vec<u32> = vec![0xffff_ffff; n];
     // hash -> unique indices in insertion order (the libc++ bucket is walked newest first)
     let mut buckets: HashMap<u64, Vec<usize>> = HashMap::new();
+    // MSVC: `reserve(mNumVertices)` = `rehash(ceilf(n / 1.0f))`, rounded up to a power of two, at least `_Min_buckets` 8
+    let mask = ((n as f32).ceil() as u64).max(8).next_power_of_two() - 1;
     for a in 0..n {
         if !used[a] {
             continue;
         }
         let v = Vertex::new(mesh, a);
         let hash = v.hash();
-        let found = buckets.get(&hash).and_then(|chain| {
-            chain
-                .iter()
-                .rev()
-                .find(|&&u| unique[u].equals(&v, num_uv, num_col))
-                .copied()
-        });
+        let found = find_joined(&buckets, &unique, hash, mask, &v, num_uv, num_col);
         match found {
             Some(u) => replace_index[a] = (u as u32) | 0x8000_0000,
             None => {
                 replace_index[a] = unique.len() as u32;
-                buckets.entry(hash).or_default().push(unique.len());
+                buckets
+                    .entry(bucket_key(hash, mask))
+                    .or_default()
+                    .push(unique.len());
                 unique.push(v);
             }
         }

@@ -1,6 +1,6 @@
 //! zombie.characters.Stats with zombie.characters.CharacterStat: hunger, thirst, fatigue, panic and the other
 //! character stats, as a save stores them.
-use crate::java_nio::ByteBuffer;
+use crate::java_nio::{ByteBuffer, ByteBufferWriter};
 use crate::zombie::core::math::pz_math;
 
 /// zombie.characters.CharacterStat.ORDERED_STATS: (id, minimum, maximum, default) in save order.
@@ -45,9 +45,19 @@ pub struct Stats {
     pub last_num_chasing_zombies: i32,
     /// `numVisibleZombies`
     pub num_visible_zombies: i32,
+    /// `musicZombiesTargetingNearbyNotMoving` and `...Moving`
+    pub music_zombies_targeting_nearby_not_moving: i32,
+    pub music_zombies_targeting_nearby_moving: i32,
 }
 
 impl Stats {
+    /// zombie.characters.Stats.save(ByteBuffer): write each CharacterStat.ORDERED_STATS value in registry order.
+    pub fn save(&self, output: &mut ByteBufferWriter) {
+        for value in self.values {
+            output.put_float(value);
+        }
+    }
+
     /// zombie.characters.Stats.load: one float per stat, through `set` (`CharacterStat.clamp`).
     pub fn load(b: &mut ByteBuffer) -> Result<Self, String> {
         let mut values = [0.0; 24];
@@ -180,6 +190,8 @@ impl Default for Stats {
             last_very_close_zombies: 0,
             last_num_chasing_zombies: 0,
             num_visible_zombies: 0,
+            music_zombies_targeting_nearby_not_moving: 0,
+            music_zombies_targeting_nearby_moving: 0,
         }
     }
 }

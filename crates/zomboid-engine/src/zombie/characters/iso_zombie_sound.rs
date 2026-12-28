@@ -18,7 +18,7 @@ pub enum SoundRoom {
     Room(usize),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WorldSound {
     pub source: u64,
     pub position: [i32; 3],
@@ -26,6 +26,10 @@ pub struct WorldSound {
     pub volume: i32,
     pub life: i32,
     pub source_is_player: bool,
+    /// `zombieIgnoreDist`: a zombie this near on the same level does not go to it
+    pub zombie_ignore_dist: f32,
+    /// `stressMod` of a sound with `stresshumans`
+    pub stress_mod: Option<f32>,
     chunks: [i32; 4],
 }
 
@@ -33,7 +37,7 @@ pub struct WorldSound {
 pub struct WorldSounds {
     sounds: Vec<WorldSound>,
     population_forwarding: bool,
-    population_events: Vec<[i32;4]>,
+    population_events: Vec<[i32; 4]>,
 }
 
 /// WorldSoundManager.getHearingMultiplier(int).
@@ -48,8 +52,12 @@ pub fn hearing_multiplier(hearing: i32) -> f32 {
 impl WorldSounds {
     /// ZombiePopulationManager.addWorldSound consumes each qualifying event
     /// exactly once, independently of the resident sound's 16-update life.
-    pub fn enable_population_forwarding(&mut self) {self.population_forwarding=true;}
-    pub fn take_population_events(&mut self)->Vec<[i32;4]>{std::mem::take(&mut self.population_events)}
+    pub fn enable_population_forwarding(&mut self) {
+        self.population_forwarding = true;
+    }
+    pub fn take_population_events(&mut self) -> Vec<[i32; 4]> {
+        std::mem::take(&mut self.population_events)
+    }
 
     /// Ordinary local player sound (non-repeating, stressZombies flag).
     /// source is the stable identity of the local player, not the event ID.
@@ -61,6 +69,19 @@ impl WorldSounds {
         volume: i32,
         lore_hearing: i32,
     ) {
+        self.add_sound(source, position, radius, volume, lore_hearing, true);
+    }
+
+    /// WorldSoundManager.addSound(source, x, y, z, radius, volume); `source_is_player`: the source is an IsoPlayer.
+    pub fn add_sound(
+        &mut self,
+        source: u64,
+        position: [i32; 3],
+        radius: i32,
+        volume: i32,
+        lore_hearing: i32,
+        source_is_player: bool,
+    ) {
         if radius <= 0 {
             return;
         }
@@ -71,9 +92,17 @@ impl WorldSounds {
         };
         let r = (radius as f32 * hearing_multiplier(h).max(1.0)).ceil() as i32;
         let [x, y, _] = position;
-        if self.population_forwarding&&radius>=50 {
-            let native_hearing=match lore_hearing {4|5=>2,h=>h};
-            self.population_events.push([x,y,(radius as f32*hearing_multiplier(native_hearing)).ceil() as i32,volume]);
+        if self.population_forwarding && radius >= 50 {
+            let native_hearing = match lore_hearing {
+                4 | 5 => 2,
+                h => h,
+            };
+            self.population_events.push([
+                x,
+                y,
+                (radius as f32 * hearing_multiplier(native_hearing)).ceil() as i32,
+                volume,
+            ]);
         }
         // Java integer division truncates toward zero. End bounds exclusive.
         let chunks = [
@@ -88,9 +117,42 @@ impl WorldSounds {
             radius,
             volume,
             life: 16,
-            source_is_player: true,
+            source_is_player,
+            zombie_ignore_dist: 0.0,
+            stress_mod: None,
             chunks,
         });
+    }
+    /// WorldSoundManager.addSound(source, x, y, z, radius, volume, true, zombieIgnoreDist, stressMod)
+    pub fn add_stressing_sound(
+        &mut self,
+        (source, position): (u64, [i32; 3]),
+        (radius, volume): (i32, i32),
+        (zombie_ignore_dist, stress_mod): (f32, f32),
+        lore_hearing: i32,
+    ) {
+        self.add_sound(source, position, radius, volume, lore_hearing, false);
+        if let Some(s) = self.sounds.last_mut().filter(|_| radius > 0) {
+            s.zombie_ignore_dist = zombie_ignore_dist;
+            s.stress_mod = Some(stress_mod);
+        }
+    }
+    /// zombie.WorldSoundManager.getStressFromSounds(int, int, int)
+    pub fn stress_from_sounds(&self, x: i32, y: i32) -> f32 {
+        let mut ret = 0.0f32;
+        for s in &self.sounds {
+            let Some(stress_mod) = s.stress_mod else {
+                continue;
+            };
+            // IsoUtils.DistanceManhatten
+            let dist =
+                (x as f32 - s.position[0] as f32).abs() + (y as f32 - s.position[1] as f32).abs();
+            let delta = 1.0f32 - dist / s.radius as f32;
+            if delta > 0.0f32 {
+                ret += delta.min(1.0f32) * stress_mod;
+            }
+        }
+        ret
     }
 
     pub fn add_footstep(&mut self, event: &PlayerFootstep, lore_hearing: i32) {
@@ -185,6 +247,9 @@ fn attraction(
         s.radius as f32 * (hearing_multiplier(f.hearing) * f.worn_hearing_multiplier * weather);
     let r2 = radius * radius;
     if r2 == 0.0 || dist > r2 {
+        return 0.0;
+    }
+    if dist < s.zombie_ignore_dist * s.zombie_ignore_dist && pos[2] == s.position[2] as f32 {
         return 0.0;
     }
     let mut delta = dist / r2;

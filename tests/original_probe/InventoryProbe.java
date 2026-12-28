@@ -66,8 +66,8 @@ import zombie.scripting.objects.ResourceLocation;
 //   cload <container> <newcontainer>   a new container that loads those bytes, then its items and its bytes again
 //   createsave                   every modelled script made, saved, loaded and saved again
 //   recordedmedia <hex of a save dir>   the media ids of that save's recorded_media.bin become the indexes of the world's RecordedMedia (no output)
-//   rawitem <name> <hex>         a block of a real save (InventoryItem.saveWithSize format): loadItem, the state, saved again, equal or not
-//   rawcont <name> <hex>         the bytes of an ItemContainer.save of a real save: load, the items' state, save again, equal or not
+//   rawitem <name> <hex> [seed]         a block of a real save (InventoryItem.saveWithSize format): loadItem, the state, saved again, equal or not
+//   rawcont <name> <hex> [seed]         the bytes of an ItemContainer.save of a real save: load, the items' state, save again, equal or not
 //                                (both print SKIPPED when an item is of a class, script or kind this probe does not model)
 // The server flag is cleared while the probe runs, so that the items' update() reads the game clock and not the wall
 // clock (InventoryItem.calculateTimeMultiplier).
@@ -846,6 +846,7 @@ public class InventoryProbe {
                 idx.addAll(ids);
             }
             case "rawitem" -> {
+                if (p.length == 4) swapRand(Long.parseLong(p[3]));
                 // a block of a real save (the length, the registry id, the save type, the body): loaded, its state, saved again
                 byte[] raw = unhex(p[2]);
                 ByteBuffer in = ByteBuffer.wrap(raw);
@@ -859,6 +860,7 @@ public class InventoryProbe {
                     + (same ? "" : " again=" + bits(again)));
             }
             case "rawcont" -> {
+                if (p.length == 4) swapRand(Long.parseLong(p[3]));
                 // the bytes of an ItemContainer.save of a real save: loaded, every item's state, saved again
                 byte[] raw = unhex(p[2]);
                 ByteBuffer in = ByteBuffer.wrap(raw);
@@ -891,7 +893,14 @@ public class InventoryProbe {
                 for (Item it : all) out.println("REG " + it.getFullName() + " " + zombie.world.WorldDictionary.getItemRegistryID(it.getFullName()) + " " + it.getRegistry_id());
             }
             case "ageupdate" -> {
-                ((Food) item(p[1])).updateAge(false);
+                Food food = (Food) item(p[1]);
+                // 42.23 checks the parent appliance's power state on every fridge/freezer tick.
+                ItemContainer container = food.getOutermostContainer();
+                if (container != null && container.getParent() == null &&
+                        ("fridge".equals(container.getType()) || "freezer".equals(container.getType()))) {
+                    container.setParent(new zombie.iso.IsoObject());
+                }
+                food.updateAge(false);
                 out.println("AGEUPDATE " + p[1] + " -> " + show(item(p[1])));
             }
             default -> throw new IllegalArgumentException("case " + String.join(" ", p));
@@ -900,7 +909,10 @@ public class InventoryProbe {
 
     public static void main(String[] a) throws Exception {
         List<String> cases = Files.readAllLines(Paths.get(a[1]));
-        ServerHarness.run(a[0], out -> {
+        java.io.File[] seed = a.length > 2
+            ? new java.io.File[]{new java.io.File(a[2], "WorldDictionary.bin")}
+            : new java.io.File[0];
+        ServerHarness.run(a[0], seed, out -> {
             // the items' update() reads the wall clock on a server: run as the single-player game does
             zombie.network.GameServer.server = false;
             for (String line : cases) {

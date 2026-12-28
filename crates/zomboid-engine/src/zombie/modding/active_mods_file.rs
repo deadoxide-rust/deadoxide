@@ -1,5 +1,4 @@
-//! zombie.modding.ActiveModsFile: an ActiveMods list as a script block file (`mods/default.txt`). Only reading is
-//! ported (`write` needs `ScriptParser.Block.prettyPrintElements`).
+//! zombie.modding.ActiveModsFile: an ActiveMods list as a script block file (`mods/default.txt`), read and written.
 use super::active_mods::ActiveMods;
 use crate::java;
 use crate::zombie::core::math::pz_math::try_parse_int;
@@ -18,6 +17,46 @@ pub fn read(path: &str, active_mods: &mut ActiveMods) -> bool {
     let joined: String = java::buffered_reader_lines(&text).concat();
     from_string(&joined, active_mods);
     true
+}
+
+/// zombie.modding.ActiveModsFile.write (with `Core.isNoSave()` false): the file at `path` replaced by `toString`
+/// (FileWriter, the default charset UTF-8). `false` when it cannot be written (the original logs the exception).
+pub fn write(path: &str, active_mods: &ActiveMods) -> bool {
+    std::fs::write(path, to_string(active_mods)).is_ok()
+}
+
+/// zombie.modding.ActiveModsFile.toString: a block with `VERSION = 1`, a `mods` block of `mod = <id>` and a `maps`
+/// block of `map = <folder>`, printed by ScriptParser.Block.prettyPrintElements(0, sb, System.lineSeparator(),
+/// "    "): a value is `<indent><string.trim()>,<eol>`, a block `<indent><type><eol><indent>{<eol>` its elements one
+/// indent deeper `<indent>}<eol>`; an eol goes before a block that follows anything and before a value that follows
+/// a block.
+pub fn to_string(active_mods: &ActiveMods) -> String {
+    let eol = java::line_separator();
+    let indentation = "    ";
+    let mut sb = String::new();
+    // VERSION = 1 (the first element: nothing before it)
+    sb.push_str("VERSION = 1,");
+    sb.push_str(eol);
+    for (r#type, key, values) in [
+        ("mods", "mod", active_mods.get_mods()),
+        ("maps", "map", active_mods.get_map_order()),
+    ] {
+        // a block after another element
+        sb.push_str(eol);
+        sb.push_str(r#type);
+        sb.push_str(eol);
+        sb.push('{');
+        sb.push_str(eol);
+        for v in values {
+            sb.push_str(indentation);
+            sb.push_str(java::trim(&format!("{key} = {v}")));
+            sb.push(',');
+            sb.push_str(eol);
+        }
+        sb.push('}');
+        sb.push_str(eol);
+    }
+    sb
 }
 
 /// zombie.scripting.ScriptParser.Block.getBlock(type, null): the first child of that type without an id.

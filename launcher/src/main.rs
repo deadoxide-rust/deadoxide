@@ -1,3 +1,4 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #![recursion_limit = "1024"]
 //! DeadOxide launcher on GPUI Fast, laid out like Horizon's: an instance sidebar, a top nav (Home / Mods / Progress / Patch notes),
 //! a hero with Play, and an overview with screenshots and the patch log.
@@ -28,11 +29,11 @@ const SHOTS: [(&str, &[u8]); 3] = [
         include_bytes!("../../site/assets/gallery/game_clean2.png"),
     ),
     (
-        "Port: the same frame",
+        "DeadOxide: the same place",
         include_bytes!("../../site/assets/gallery/port_lit_room.png"),
     ),
     (
-        "Port: cell 41_39 on the GPU",
+        "DeadOxide: a neighborhood",
         include_bytes!("../../site/assets/gallery/port_gpu_cell41_39.png"),
     ),
 ];
@@ -42,6 +43,8 @@ enum Msg {
     Progress(Result<Progress, String>),
     Changelog(Result<Vec<Release>, String>),
     Installed(String, Result<PathBuf, String>),
+    Update(Result<Option<Update>, String>),
+    Updated(Result<(), String>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -61,6 +64,8 @@ struct Launcher {
     page: Page,
     mode: Mode,
     game: Option<PathBuf>,
+    /// the version read from the game, when it could be read
+    version: Option<String>,
     profile: PathBuf,
     client: Option<PathBuf>,
     child: Option<Child>,
@@ -71,6 +76,12 @@ struct Launcher {
     prog_err: Option<String>,
     notes: Vec<Release>,
     busy: Vec<String>,
+    /// the newer release, once found
+    update: Option<Update>,
+    update_err: Option<String>,
+    updating: bool,
+    /// this launcher's file, asked before an update renames it
+    exe: Option<PathBuf>,
     base: String,
     icon: Arc<Image>,
     shots: Vec<Arc<Image>>,
@@ -83,10 +94,8 @@ impl Launcher {
         let (tx, rx) = mpsc::channel();
         let base = std::env::var("DEADOXIDE_SITE").unwrap_or_else(|_| SITE.to_string());
         let game = find_game();
-        let profile = game
-            .as_ref()
-            .map(|g| g.join("zomboid-rs/profile"))
-            .unwrap_or_else(|| PathBuf::from("profile"));
+        let version = game.as_deref().and_then(game_version);
+        let profile = profile_dir(game.as_deref());
         let page = match std::env::var("DEADOXIDE_TAB").ok().as_deref() {
             Some("1") => Page::Mods,
             Some("2") => Page::Progress,
@@ -97,6 +106,7 @@ impl Launcher {
             page,
             mode: Mode::Port,
             game,
+            version,
             profile,
             client: find_client(),
             child: None,
@@ -107,6 +117,10 @@ impl Launcher {
             prog_err: None,
             notes: vec![],
             busy: vec![],
+            update: None,
+            update_err: None,
+            updating: false,
+            exe: std::env::current_exe().ok(),
             base,
             icon: Arc::new(Image::from_bytes(ImageFormat::Png, ICON.to_vec())),
             shots: SHOTS
@@ -143,6 +157,11 @@ impl Launcher {
                 .and_then(|b| serde_json::from_slice::<Changelog>(&b).map_err(|e| e.to_string()))
                 .map(|c| c.releases);
             let _ = tx.send(Msg::Changelog(c));
+            if let Some(dir) = package_dir() {
+                clean_update(&dir);
+                let latest = std::env::var("DEADOXIDE_LATEST").unwrap_or_else(|_| LATEST.into());
+                let _ = tx.send(Msg::Update(check_update(&latest, VERSION)));
+            }
         });
     }
     fn poll(&mut self, cx: &mut Context<Self>) {
@@ -159,6 +178,19 @@ impl Launcher {
                 Msg::Progress(Err(e)) => self.prog_err = Some(e),
                 Msg::Changelog(Ok(v)) => self.notes = v,
                 Msg::Changelog(Err(_)) => {}
+                Msg::Update(Ok(u)) => self.update = u,
+                Msg::Update(Err(e)) => self.update_err = Some(e),
+                Msg::Updated(Ok(())) => {
+                    let started = self.exe.as_ref().map(|e| Command::new(e).spawn());
+                    match started {
+                        Some(Ok(_)) => cx.quit(),
+                        _ => self.status = "Updated: open the launcher again".into(),
+                    }
+                }
+                Msg::Updated(Err(e)) => {
+                    self.updating = false;
+                    self.status = format!("The update failed: {e}");
+                }
                 Msg::Installed(id, r) => {
                     self.busy.retain(|b| *b != id);
                     self.status = match r {
@@ -183,11 +215,73 @@ impl Launcher {
     }
     fn can_play(&self) -> bool {
         self.child.is_none()
+            && !self.updating
             && self.game.is_some()
             && match self.mode {
-                Mode::Port => self.client.is_some(),
+                Mode::Port => self.client.is_some() && !self.other_version(),
                 Mode::Original => true,
             }
+    }
+    fn start_update(&mut self) {
+        let (Some(u), Some(dir), false) = (self.update.clone(), package_dir(), self.updating)
+        else {
+            return;
+        };
+        self.updating = true;
+        self.status = format!("Downloading {}...", u.version);
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Updated(apply_update(&u, &dir)));
+        });
+    }
+    /// The game is known to be another version than the one the port reproduces.
+    fn other_version(&self) -> bool {
+        (self.version.as_deref()).is_some_and(|v| v != port_version())
+    }
+    /// The saves of the chosen edition: the port writes into its own folder, next to the original's isolated profile.
+    fn saves(&self) -> PathBuf {
+        match self.mode {
+            Mode::Port => self.profile.with_file_name("profile-port"),
+            Mode::Original => self.profile.clone(),
+        }
+    }
+    fn choose_game(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Use this folder".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let picked = picked.await;
+            let _ = this.update(cx, |t, cx| {
+                match picked {
+                    Ok(Ok(Some(dirs))) => {
+                        if let Some(dir) = dirs.first() {
+                            t.set_game(dir);
+                        }
+                    }
+                    Ok(Err(e)) => t.status = format!("Could not open the folder picker: {e}"),
+                    // cancelled
+                    _ => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn set_game(&mut self, dir: &std::path::Path) {
+        let Some(game) = game_in(dir) else {
+            self.status = format!("No Project Zomboid in {}", dir.display());
+            return;
+        };
+        self.status = match save_choice(&game) {
+            Ok(()) => "Game folder saved".into(),
+            Err(e) => format!("Using this folder now, but it could not be saved: {e}"),
+        };
+        self.version = game_version(&game);
+        self.profile = profile_dir(Some(&game));
+        self.game = Some(game);
     }
     fn play(&mut self) {
         if !self.can_play() {
@@ -202,17 +296,16 @@ impl Launcher {
         let (Some(g), Some(c)) = (&self.game, &self.client) else {
             return;
         };
+        // The ported main menu (its Lua writes options and Lua/ files into its own cache, next to the original's
+        // isolated profile). The experimental map stays reachable as `zomboid-client <game> 32_45`.
         let mut cmd = Command::new(c);
-        cmd.arg(g).arg("32_45");
-        if let Some(db) = find_players_db(&self.profile.join("Saves")) {
-            cmd.arg("--save").arg(db);
-        }
-        self.status = match cmd.spawn() {
+        cmd.arg(g).arg("--menu").arg("--cachedir").arg(self.saves());
+        self.status = match no_console(&mut cmd).spawn() {
             Ok(ch) => {
                 self.child = Some(ch);
-                "Port client started".into()
+                "DeadOxide started".into()
             }
-            Err(e) => format!("Could not start the client: {e}"),
+            Err(e) => format!("Could not start DeadOxide: {e}"),
         };
     }
     fn play_original(&mut self) {
@@ -232,25 +325,27 @@ impl Launcher {
                 ".:projectzomboid.jar",
             )
         };
-        let r = Command::new(g.join(java))
-            .current_dir(g)
+        let mut cmd = Command::new(g.join(java));
+        cmd.current_dir(g)
             .args([
+                "-Djava.awt.headless=true",
                 "--enable-native-access=ALL-UNNAMED",
                 "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
                 "-Xmx3072m",
-                "-XX:+UseZGC",
                 library_path,
+                "-Djava.security.egd=file:/dev/./urandom",
+                "-XX:+UseZGC",
+                "-XX:-OmitStackTraceInFastThrow",
                 "-cp",
                 classpath,
                 "zombie.gameStates.MainScreenState",
                 "-nosteam",
             ])
-            .arg(format!("-cachedir={}", self.profile.display()))
-            .spawn();
-        self.status = match r {
+            .arg(format!("-cachedir={}", self.profile.display()));
+        self.status = match no_console(&mut cmd).spawn() {
             Ok(ch) => {
                 self.child = Some(ch);
-                "Original game started with a separate profile".into()
+                "Original game started".into()
             }
             Err(e) => format!("Could not start the game: {e}"),
         };
@@ -262,9 +357,15 @@ impl Launcher {
         }
     }
     fn open_profile(&mut self) {
-        let _ = std::fs::create_dir_all(&self.profile);
-        self.status = match Command::new("explorer").arg(&self.profile).spawn() {
-            Ok(_) => format!("Opened {}", self.profile.display()),
+        let saves = self.saves();
+        let _ = std::fs::create_dir_all(&saves);
+        let files = if cfg!(windows) {
+            "explorer"
+        } else {
+            "xdg-open"
+        };
+        self.status = match Command::new(files).arg(&saves).spawn() {
+            Ok(_) => format!("Opened {}", saves.display()),
             Err(e) => format!("Could not open the folder: {e}"),
         };
     }
@@ -310,6 +411,17 @@ fn bar(pct: f32) -> impl IntoElement {
     )
 }
 
+/// Both games are console programs: without this Windows opens a terminal beside them.
+fn no_console(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 fn panel() -> Div {
     div()
         .rounded_xl()
@@ -320,9 +432,11 @@ fn panel() -> Div {
 
 impl Render for Launcher {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let port = self.mode == Mode::Port;
         let (dot, state) = match (&self.game, &self.client) {
             (None, _) => (BAD, "Game not found"),
-            (Some(_), None) => (RUST2, "Client not built"),
+            _ if port && self.other_version() => (BAD, "Other game version"),
+            (Some(_), None) if port => (BAD, "A file is missing"),
             _ if self.child.is_some() => (OK, "Running"),
             _ => (OK, "Ready"),
         };
@@ -393,19 +507,27 @@ impl Render for Launcher {
             .child(
                 div()
                     .text_color(rgb(MUTED))
-                    .child("Source: deadoxide-rust/deadoxide"),
-            )
-            .child(
-                div()
-                    .text_color(rgb(MUTED))
-                    .child("Website: deadoxide-rust.github.io/deadoxide"),
+                    .child("Source: github.com/deadoxide-rust/deadoxide"),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child(format!("Launcher {VERSION}")),
-            );
+                    .child(match &self.update_err {
+                        Some(_) => format!("Launcher {VERSION} (could not check for updates)"),
+                        None => format!("Launcher {VERSION}"),
+                    }),
+            )
+            .children(self.update.as_ref().map(|u| {
+                let ready = !self.updating && self.child.is_none();
+                let label = format!("Update to {}", u.version);
+                button("update", label, true, ready).on_click(cx.listener(|t, _, _, cx| {
+                    if t.child.is_none() {
+                        t.start_update();
+                        cx.notify();
+                    }
+                }))
+            }));
 
         // ---- top nav ----
         let nav = [
@@ -444,38 +566,45 @@ impl Render for Launcher {
         // ---- pages ----
         let body: AnyElement = match self.page {
             Page::Home => {
-                let steps = [
+                let mut steps = vec![
                     (
-                        "01",
-                        "Game install",
+                        "Project Zomboid",
                         match &self.game {
                             Some(g) => g.display().to_string(),
-                            None => "Not found. Set PZ_ROOT to your Project Zomboid folder.".into(),
+                            None => "Not found. Use \"Choose game folder\".".into(),
                         },
                         self.game.is_some(),
                     ),
                     (
-                        "02",
-                        "Port client",
-                        match &self.client {
-                            Some(c) => c.display().to_string(),
-                            None => {
-                                "Not built. Run: cargo build --release -p zomboid-client".into()
-                            }
+                        "Game version",
+                        match (&self.version, &self.game) {
+                            (Some(v), _) if port && self.other_version() => format!(
+                                "Your game is {v}, DeadOxide needs {}. The Java Edition still starts.",
+                                port_version()
+                            ),
+                            (Some(v), _) => v.clone(),
+                            (None, Some(_)) => "Could not be read.".into(),
+                            (None, None) => format!("DeadOxide needs {}.", port_version()),
                         },
-                        self.client.is_some(),
+                        self.version.is_some() && !(port && self.other_version()),
                     ),
                     (
-                        "03",
-                        "Profile",
-                        format!(
-                            "{} (kept apart from your own saves)",
-                            self.profile.display()
-                        ),
+                        "Saves",
+                        format!("{} (apart from your own saves)", self.saves().display()),
                         true,
                     ),
                 ];
-                let rows = steps.into_iter().map(|(n, t, d, ok)| {
+                if port && self.client.is_none() {
+                    steps.push((
+                        "A file is missing",
+                        format!(
+                            "zomboid-client{} is not beside the launcher. Extract the whole download into one folder, or download it again.",
+                            std::env::consts::EXE_SUFFIX
+                        ),
+                        false,
+                    ));
+                }
+                let rows = steps.into_iter().enumerate().map(|(i, (t, d, ok))| {
                     div()
                         .flex()
                         .items_center()
@@ -483,7 +612,12 @@ impl Render for Launcher {
                         .py_3()
                         .border_t_1()
                         .border_color(rgb(LINE))
-                        .child(div().w(px(28.)).text_color(rgb(MUTED)).child(n))
+                        .child(
+                            div()
+                                .w(px(28.))
+                                .text_color(rgb(MUTED))
+                                .child(format!("{:02}", i + 1)),
+                        )
                         .child(
                             div()
                                 .flex_1()
@@ -498,25 +632,25 @@ impl Render for Launcher {
                                 ),
                         )
                 });
-                let mode = |id: &'static str,
-                            label: &'static str,
-                            m: Mode,
-                            cur: Mode,
-                            cx: &mut Context<Self>| {
-                    div()
-                        .id(id)
-                        .px_4()
-                        .py_2()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .bg(rgb(if cur == m { TEXT } else { CARD }))
-                        .text_color(rgb(if cur == m { 0x1a0e07 } else { MUTED }))
-                        .child(label)
-                        .on_click(cx.listener(move |t, _, _, cx| {
-                            t.mode = m;
-                            cx.notify();
-                        }))
-                };
+                let edition =
+                    |id: &'static str, label: &'static str, m: Mode, cx: &mut Context<Self>| {
+                        let on = self.mode == m;
+                        div()
+                            .id(id)
+                            .px_3()
+                            .py_1()
+                            .rounded_lg()
+                            .cursor_pointer()
+                            .border_1()
+                            .border_color(rgb(if on { LINE } else { BG }))
+                            .bg(rgb(if on { CARD } else { BG }))
+                            .text_color(rgb(if on { TEXT } else { MUTED }))
+                            .child(label)
+                            .on_click(cx.listener(move |t, _, _, cx| {
+                                t.mode = m;
+                                cx.notify();
+                            }))
+                    };
                 let play_label = if self.child.is_some() { "Stop" } else { "Play" };
                 let hero = div()
                     .flex()
@@ -526,23 +660,8 @@ impl Render for Launcher {
                         div()
                             .flex()
                             .gap_2()
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_lg()
-                                    .bg(rgb(CARD))
-                                    .border_1()
-                                    .border_color(rgb(LINE))
-                                    .child("Rust Edition"),
-                            )
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .text_color(rgb(MUTED))
-                                    .child("Java Edition"),
-                            ),
+                            .child(edition("rust", "Rust Edition", Mode::Port, cx))
+                            .child(edition("java", "Java Edition", Mode::Original, cx)),
                     )
                     .child(
                         div()
@@ -558,15 +677,19 @@ impl Render for Launcher {
                             ),
                     )
                     .child(
-                        div()
-                            .text_color(rgb(MUTED))
-                            .child(match self.progress.as_ref() {
-                                Some(p) => format!(
-                                    "Project Zomboid in Rust. {:.1}% ported; not playable yet.",
+                        div().text_color(rgb(MUTED)).child(
+                            match (self.mode, self.progress.as_ref()) {
+                                (Mode::Original, _) => {
+                                    "The original game, as you bought it, with saves of its own."
+                                        .to_string()
+                                }
+                                (_, Some(p)) => format!(
+                                    "Project Zomboid in Rust. {:.1}% ported; an early test.",
                                     p.overall
                                 ),
-                                None => "Project Zomboid in Rust.".to_string(),
-                            }),
+                                _ => "Project Zomboid in Rust.".to_string(),
+                            },
+                        ),
                     )
                     .child(
                         div()
@@ -595,36 +718,19 @@ impl Render for Launcher {
                                 )),
                             )
                             .child(
-                                div()
-                                    .flex()
-                                    .p_1()
-                                    .rounded_full()
-                                    .bg(rgb(CARD))
-                                    .border_1()
-                                    .border_color(rgb(LINE))
-                                    .child(mode(
-                                        "mode-port",
-                                        "Port client",
-                                        Mode::Port,
-                                        self.mode,
-                                        cx,
-                                    ))
-                                    .child(mode(
-                                        "mode-orig",
-                                        "Original game",
-                                        Mode::Original,
-                                        self.mode,
-                                        cx,
-                                    )),
+                                button("choose", "Choose game folder", false, self.child.is_none())
+                                    .on_click(cx.listener(|t, _, _, cx| {
+                                        if t.child.is_none() {
+                                            t.choose_game(cx);
+                                        }
+                                    })),
                             )
-                            .child(
-                                button("folder", "Open profile folder", false, true).on_click(
-                                    cx.listener(|t, _, _, cx| {
-                                        t.open_profile();
-                                        cx.notify();
-                                    }),
-                                ),
-                            ),
+                            .child(button("folder", "Open saves folder", false, true).on_click(
+                                cx.listener(|t, _, _, cx| {
+                                    t.open_profile();
+                                    cx.notify();
+                                }),
+                            )),
                     );
                 let shots =
                     div()
@@ -950,11 +1056,28 @@ impl Render for Launcher {
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
+                            .gap_3()
                             .px_6()
                             .py_4()
                             .child(topbar)
-                            .child(div().text_sm().text_color(rgb(MUTED)).child(status)),
+                            // GNOME on Wayland gives GPUI windows no title bar: drag, minimize and close live here.
+                            .child(
+                                div()
+                                    .id("drag")
+                                    .flex_1()
+                                    .self_stretch()
+                                    .on_mouse_down(MouseButton::Left, |_, w, _| {
+                                        w.start_window_move()
+                                    }),
+                            )
+                            .child(div().text_sm().text_color(rgb(MUTED)).child(status))
+                            .child(
+                                button("min", "–", false, true)
+                                    .on_click(|_, w, _| w.minimize_window()),
+                            )
+                            .child(
+                                button("close", "✕", false, true).on_click(|_, _, cx| cx.quit()),
+                            ),
                     )
                     .child(
                         div()

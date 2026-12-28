@@ -1,7 +1,7 @@
 //! zombie.characters.Moodles.Moodle: one moodle and the rule that turns the character's state into its level.
 use super::moodle_stat::MoodleStat;
 use crate::zombie::characters::body_damage::body_damage::BodyDamage;
-use crate::zombie::characters::body_damage::body_sim::{BodyWorld, CharCtx};
+use crate::zombie::characters::body_damage::body_sim::CharCtx;
 use crate::zombie::characters::stats::{CharacterStat, Stats};
 use crate::zombie::scripting::objects::moodle_type::MoodleType;
 
@@ -40,7 +40,10 @@ pub struct MoodleCtx<'a> {
     pub stats: &'a Stats,
     pub body: &'a BodyDamage,
     pub ch: &'a mut CharCtx,
-    pub world: &'a BodyWorld,
+    /// `Temperature.getWindChillAmountForPlayer`
+    pub wind_chill: f32,
+    /// the sandbox's `DecayingCorpseHealthImpact`
+    pub corpse_health_impact: i32,
 }
 
 fn threshold(t: MoodleType) -> Result<MoodleStat, String> {
@@ -104,31 +107,53 @@ impl Moodle {
 
     /// zombie.characters.Moodles.Moodle.Update: endurance thresholds, with the
     /// same dead/zero-health gating as the complete moodle update.
-    pub(super) fn update_endurance(&mut self, stats: &Stats, body: &BodyDamage, dead: bool) -> Result<bool, String> {
+    pub(super) fn update_endurance(
+        &mut self,
+        stats: &Stats,
+        body: &BodyDamage,
+        dead: bool,
+    ) -> Result<bool, String> {
         let level = if dead || body.overall_body_health == 0.0 {
             MIN_LEVEL
         } else {
             let endurance = stats.get(CharacterStat::Endurance);
             let s = threshold(MoodleType::Endurance)?;
-            if endurance > s.minimum { MIN_LEVEL }
-            else if endurance > s.lowest { LOW_LEVEL }
-            else if endurance > s.moderate { MODERATE_LEVEL }
-            else if endurance > s.highest { HIGH_LEVEL }
-            else { MAX_LEVEL }
+            if endurance > s.minimum {
+                MIN_LEVEL
+            } else if endurance > s.lowest {
+                LOW_LEVEL
+            } else if endurance > s.moderate {
+                MODERATE_LEVEL
+            } else if endurance > s.highest {
+                HIGH_LEVEL
+            } else {
+                MAX_LEVEL
+            }
         };
         Ok(self.update_moodle_level(level))
     }
 
     /// zombie.characters.Moodles.Moodle.Update: the HeavyLoad branch for a live character.
-    pub(super) fn update_heavy_load(&mut self, carried: f32, max_weight: i32, body: &BodyDamage, dead: bool) -> Result<bool, String> {
+    pub(super) fn update_heavy_load(
+        &mut self,
+        carried: f32,
+        max_weight: i32,
+        body: &BodyDamage,
+        dead: bool,
+    ) -> Result<bool, String> {
         let mut level = MIN_LEVEL;
         if !dead && body.overall_body_health != 0.0 {
             let ratio = carried / max_weight as f32;
             let s = threshold(MoodleType::HeavyLoad)?;
-            if ratio >= s.maximum { level = MAX_LEVEL; }
-            else if ratio >= s.highest { level = HIGH_LEVEL; }
-            else if ratio >= s.moderate { level = MODERATE_LEVEL; }
-            else if ratio > s.lowest { level = LOW_LEVEL; }
+            if ratio >= s.maximum {
+                level = MAX_LEVEL;
+            } else if ratio >= s.highest {
+                level = HIGH_LEVEL;
+            } else if ratio >= s.moderate {
+                level = MODERATE_LEVEL;
+            } else if ratio > s.lowest {
+                level = LOW_LEVEL;
+            }
         }
         Ok(self.update_moodle_level(level))
     }
@@ -144,11 +169,22 @@ impl Moodle {
         if !alive && self.moodle_type != MoodleType::Thirst {
             return Ok(Some(MIN_LEVEL));
         }
-        Ok(Some(rising(stats.get(stat), &threshold(self.moodle_type)?, MIN_LEVEL)))
+        Ok(Some(rising(
+            stats.get(stat),
+            &threshold(self.moodle_type)?,
+            MIN_LEVEL,
+        )))
     }
 
-    pub(super) fn update_awake_need(&mut self, stats: &Stats, body: &BodyDamage, dead: bool) -> Result<bool, String> {
-        let level = if dead { MIN_LEVEL } else {
+    pub(super) fn update_awake_need(
+        &mut self,
+        stats: &Stats,
+        body: &BodyDamage,
+        dead: bool,
+    ) -> Result<bool, String> {
+        let level = if dead {
+            MIN_LEVEL
+        } else {
             self.awake_need_level(stats, body.overall_body_health != 0.0)?
                 .ok_or("not an awake needs moodle")?
         };
@@ -156,22 +192,47 @@ impl Moodle {
     }
 
     /// zombie.characters.Moodles.Moodle.Update: the live injury projection.
-    pub(super) fn update_injury(&mut self, stats: &Stats, body: &BodyDamage, dead: bool) -> Result<bool, String> {
+    pub(super) fn update_injury(
+        &mut self,
+        stats: &Stats,
+        body: &BodyDamage,
+        dead: bool,
+    ) -> Result<bool, String> {
         use MoodleType as T;
-        if dead { return Ok(self.update_moodle_level(MIN_LEVEL)); }
-        let alive=body.overall_body_health!=0.0;
-        let level=match self.moodle_type {
+        if dead {
+            return Ok(self.update_moodle_level(MIN_LEVEL));
+        }
+        let alive = body.overall_body_health != 0.0;
+        let level = match self.moodle_type {
             T::Bleeding if alive => {
-                if body.is_neck_bleeding(){MAX_LEVEL}else{body.get_num_parts_bleeding().min(MAX_LEVEL)}
+                if body.is_neck_bleeding() {
+                    MAX_LEVEL
+                } else {
+                    body.get_num_parts_bleeding().min(MAX_LEVEL)
+                }
             }
-            T::Injured if alive => rising(100.0-body.overall_body_health,&threshold(T::Injured)?,MIN_LEVEL),
+            T::Injured if alive => rising(
+                100.0 - body.overall_body_health,
+                &threshold(T::Injured)?,
+                MIN_LEVEL,
+            ),
             T::Pain => {
-                self.pain_timer+=1;
-                if self.pain_timer<PAIN_TIMER_DURATION {return Ok(false);}
-                self.pain_timer=0;
-                if alive {rising(stats.get(CharacterStat::Pain),&threshold(T::Pain)?,MIN_LEVEL)}else{MIN_LEVEL}
+                self.pain_timer += 1;
+                if self.pain_timer < PAIN_TIMER_DURATION {
+                    return Ok(false);
+                }
+                self.pain_timer = 0;
+                if alive {
+                    rising(
+                        stats.get(CharacterStat::Pain),
+                        &threshold(T::Pain)?,
+                        MIN_LEVEL,
+                    )
+                } else {
+                    MIN_LEVEL
+                }
             }
-            _=>MIN_LEVEL,
+            _ => MIN_LEVEL,
         };
         Ok(self.update_moodle_level(level))
     }
@@ -180,21 +241,30 @@ impl Moodle {
     fn food_eaten_level(body: &BodyDamage) -> i32 {
         let timer = body.health_from_food_timer;
         let standard = body.standard_health_from_food_time as f32;
-        if timer > standard * 3.0 { MAX_LEVEL }
-        else if timer > standard * 2.0 { HIGH_LEVEL }
-        else if timer > standard { MODERATE_LEVEL }
-        else if timer > 0.0 { LOW_LEVEL }
-        else { MIN_LEVEL }
+        if timer > standard * 3.0 {
+            MAX_LEVEL
+        } else if timer > standard * 2.0 {
+            HIGH_LEVEL
+        } else if timer > standard {
+            MODERATE_LEVEL
+        } else if timer > 0.0 {
+            LOW_LEVEL
+        } else {
+            MIN_LEVEL
+        }
     }
 
     pub(super) fn update_food_eaten(&mut self, body: &BodyDamage, dead: bool) -> bool {
-        let level = if dead || body.overall_body_health == 0.0 { MIN_LEVEL }
-            else { Self::food_eaten_level(body) };
+        let level = if dead || body.overall_body_health == 0.0 {
+            MIN_LEVEL
+        } else {
+            Self::food_eaten_level(body)
+        };
         self.update_moodle_level(level)
     }
 
     /// zombie.characters.Moodles.Moodle.Update: true when the level changed. The paths that need the thermoregulator's
-    /// chevrons, a building or a toxic-air protection answer `Err("not ported: ...")` when reached.
+    /// chevrons answer `Err("not ported: ...")` when reached.
     pub fn update(&mut self, c: &mut MoodleCtx) -> Result<bool, String> {
         use MoodleType as T;
         let mut level = MIN_LEVEL;
@@ -412,7 +482,7 @@ impl Moodle {
             }
         }
         if t == T::Windchill {
-            let amount = c.ch.wind_chill_amount(c.world);
+            let amount = c.wind_chill;
             let s = threshold(T::Windchill)?;
             if amount > s.highest {
                 level = LOW_LEVEL;
@@ -441,12 +511,9 @@ impl Moodle {
             }
         }
         if t == T::NoxiousSmell && alive {
-            if c.ch.in_toxic_building {
-                return Err(
-                    "not ported: Moodle NOXIOUS_SMELL in a toxic building (isProtectedFromToxic)"
-                        .into(),
-                );
-            } else if c.world.sandbox_int("DecayingCorpseHealthImpact") != 1 {
+            if c.ch.in_toxic_building && !c.ch.protected_from_toxic {
+                level = MAX_LEVEL;
+            } else if c.corpse_health_impact != 1 {
                 let rate = c.ch.corpse_sickness_rate;
                 if rate > 0.0 {
                     let s = threshold(T::NoxiousSmell)?;

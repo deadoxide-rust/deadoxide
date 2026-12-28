@@ -32,7 +32,7 @@ pub struct EventMetadata {
     pub stream: Option<StreamMetadata>,
 }
 
-/// Case-insensitive index of FMOD Studio events and FSB5 streams loaded from `media/sound/banks/Desktop`.
+/// Case-insensitive index of FMOD Studio events and FSB5 streams loaded from `media/sound/banks`.
 #[derive(Clone, Debug, Default)]
 pub struct BankIndex {
     events: HashMap<String, EventMetadata>,
@@ -42,7 +42,7 @@ pub struct BankIndex {
 }
 
 impl BankIndex {
-    /// Scans `game_root/media/sound/banks/Desktop` and indexes all FMOD Studio events and FSB5
+    /// Scans `game_root/media/sound/banks` and indexes all FMOD Studio events and FSB5
     /// stream headers. Missing bank directories are handled gracefully (returning an empty index).
     pub fn load(game_root: &Path) -> Result<Self> {
         let bank_dir = game_root.join(BANK_DIR);
@@ -52,7 +52,7 @@ impl BankIndex {
 
         let mut system = StudioSystem::init_banks(game_root).map_err(|e| anyhow!("{e}"))?;
 
-        // Also pick up any additional `.bank` files in `media/sound/banks/Desktop` (e.g. `radio.bank`)
+        // Also pick up any additional `.bank` files in `media/sound/banks` (e.g. `radio.bank`)
         // that are not in `INIT_BANKS`, sorted deterministically by file name.
         let loaded_paths: HashSet<PathBuf> = system.paths.iter().cloned().collect();
         let mut extra_banks: Vec<PathBuf> = Vec::new();

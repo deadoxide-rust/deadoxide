@@ -1,5 +1,5 @@
 //! zombie.inventory.types.Moveable: a picked-up furniture item (its world sprite and lamp state).
-use crate::java_nio::{read_string, ByteBuffer};
+use crate::java_nio::{read_string, write_string, ByteBuffer, ByteBufferWriter};
 
 /// The lamp fields of zombie.inventory.types.Moveable, saved where `isLight`.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +24,23 @@ pub struct MoveableSave {
 }
 
 impl MoveableSave {
+    /// zombie.inventory.types.Moveable.save after `super.save`
+    pub fn save(&self, w: &mut ByteBufferWriter) {
+        write_string(w, Some(&self.world_sprite));
+        w.put(i8::from(self.light.is_some()));
+        if let Some(l) = &self.light {
+            w.put(i8::from(l.use_battery));
+            w.put(i8::from(l.has_battery));
+            w.put(i8::from(l.bulb_item.is_some()));
+            if let Some(bulb) = &l.bulb_item {
+                write_string(w, Some(bulb));
+            }
+            for v in [l.power, l.delta, l.r, l.g, l.b] {
+                w.put_float(v);
+            }
+        }
+    }
+
     /// zombie.inventory.types.Moveable.load after `super.load`.
     pub fn load(b: &mut ByteBuffer) -> Result<Self, String> {
         let world_sprite = read_string(b)?;

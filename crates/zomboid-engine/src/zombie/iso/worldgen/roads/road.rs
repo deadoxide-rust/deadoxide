@@ -27,7 +27,9 @@ impl Vector2i {
     /// org.joml.Vector2i.lengthSquared: int multiply and add before widening to long
     /// (verified with javap against the pinned jar).
     pub fn length_squared(&self) -> i32 {
-        self.x.wrapping_mul(self.x).wrapping_add(self.y.wrapping_mul(self.y))
+        self.x
+            .wrapping_mul(self.x)
+            .wrapping_add(self.y.wrapping_mul(self.y))
     }
 }
 
@@ -79,8 +81,14 @@ impl Road {
         let test = a.length_squared() > b.length_squared();
         let sa = if test { a } else { b };
         let sb = if test { b } else { a };
-        let ca = ChunkCoord::new(fastfloor(sa.x as f32 / 8.0f32), fastfloor(sa.y as f32 / 8.0f32));
-        let cb = ChunkCoord::new(fastfloor(sb.x as f32 / 8.0f32), fastfloor(sb.y as f32 / 8.0f32));
+        let ca = ChunkCoord::new(
+            fastfloor(sa.x as f32 / 8.0f32),
+            fastfloor(sa.y as f32 / 8.0f32),
+        );
+        let cb = ChunkCoord::new(
+            fastfloor(sb.x as f32 / 8.0f32),
+            fastfloor(sb.y as f32 / 8.0f32),
+        );
         let direction = if a.x == b.x {
             RoadDirection::NS
         } else {

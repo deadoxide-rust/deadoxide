@@ -10,5 +10,5 @@ PROBE Missing_Recipe=Missing_Recipe
 TEXT Missing_Recipe=null
 PROBE forge_tongs=forge_tongs
 TEXT forge_tongs=null
-PROBE AdvancedMakeshiftElectricBlowerForge=Advanced Makeshift Electric Blower Forge
+PROBE AdvancedMakeshiftElectricBlowerForge=Продвинутый импровизационный кузнечный горн
 TEXT AdvancedMakeshiftElectricBlowerForge=null

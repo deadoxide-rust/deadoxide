@@ -6,7 +6,7 @@ declared default. Branches that do more than that are listed in COMPLEX and are 
   python3 tools/gen_item_params.py"""
 import re, pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
-src = (root / "decompiled/zombie/scripting/objects/Item.java").read_text()
+src = (root / "decompiled/zombie/scripting/objects/Item.java").read_text(encoding="utf-8")
 a = src.index("   public void DoParam(String param, String val) {")
 body = src[a:src.index("\n   }\n", a)]
 parts = re.split(r'\} else if \(param(?:\.trim\(\))?\.equalsIgnoreCase\("([^"]+)"\)\) \{', body)
@@ -65,9 +65,13 @@ out += ["];", "", "/// Script parameter (lower case) -> (index into FIELDS, how 
 out += ['    ("%s", %d, Op::%s),' % (n, order.index(f), op) for n, f, op in params]
 out += ["];", "", "/// Parameters whose DoParam branch does more than a single assignment; not handled by this table.", "#[rustfmt::skip]", "pub const COMPLEX: [&str; %d] = [" % len(complex_)]
 out += ['    "%s",' % c.lower() for c in complex_] + ["];", ""]
-(root / "crates/zomboid-engine/src/zombie/scripting/item_params_table.rs").write_text("\n".join(out))
+table = root / "crates/zomboid-engine/src/zombie/scripting/item_params_table.rs"
+generated = "\n".join(out)
+# The oracle runs the generator too. Keep Cargo's input mtime stable on an unchanged install.
+if not table.exists() or table.read_text(encoding="utf-8") != generated:
+    table.write_text(generated, encoding="utf-8", newline="\n")
 (root / "target/oracle").mkdir(parents=True, exist_ok=True)
 # The fields the oracle compares. aimingMod is left out: Item.InstanceItem writes HandWeapon's constant 1.0 back into
 # the script, and the server's Lua (forageSystem.isItemScriptValid) instances every forage item before the probe runs.
-(root / "target/oracle/item_fields.txt").write_text("\n".join(f for f in order if f != "aimingMod") + "\n")
+(root / "target/oracle/item_fields.txt").write_text("\n".join(f for f in order if f != "aimingMod") + "\n", newline="\n")
 print(len(params), "params,", len(order), "fields,", len(complex_), "complex")

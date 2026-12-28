@@ -598,7 +598,7 @@ impl FormatSpecifier {
             }
             // System.lineSeparator()
             110 => {
-                out.extend(LINE_SEPARATOR.encode_utf16());
+                out.extend(crate::java::line_separator().encode_utf16());
                 Ok(())
             }
             _ => self.print_string(out, "%"),
@@ -732,9 +732,6 @@ impl FormatSpecifier {
         Ok(())
     }
 }
-
-/// System.lineSeparator().
-const LINE_SEPARATOR: &str = if cfg!(windows) { "\r\n" } else { "\n" };
 
 /// The decimal digits of a finite non-negative double and its exponent, as FloatingDecimal's converter gives them:
 /// value = 0.d1d2... x 10^exp (zero is the digit 0 with exponent 1).

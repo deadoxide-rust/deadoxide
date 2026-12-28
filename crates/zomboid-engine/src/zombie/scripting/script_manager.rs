@@ -5,10 +5,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use super::entity::components::crafting::craft_recipe::{CraftRecipe, LoadContext};
+use super::entity::components::crafting::craft_recipe::{CraftRecipe, LoadContext, VANILLA_ID};
 use super::item::{Item, Value};
 use super::model_script::ModelScript;
 use super::objects::base_script_object::ScriptObject;
+use super::objects::evolved_recipe::{link_items, EvolvedRecipe};
+use super::objects::fixing::Fixing;
 use super::objects::game_sound_script::GameSoundScript;
 use super::objects::sound_timeline_script::SoundTimelineScript;
 use super::objects::timed_action_script::TimedActionScript;
@@ -20,11 +22,13 @@ use super::objects::xui_layout_script::XuiLayoutScript;
 use super::objects::xui_skin_script::XuiSkinScript;
 use super::script_parser::{self, Block};
 use super::sprite_config::SpriteConfigScript;
+use super::sprite_overlay_config::SpriteOverlayConfigScript;
 use super::ui::xui_manager::{XuiManager, XuiScripts};
 use super::ui::xui_script_type::XuiScriptType;
-use crate::java;
+use crate::java::{self, JavaHashMap};
 use crate::zombie::core::colors::Colors;
 use crate::zombie::core::translator::Translator;
+use crate::zombie::entity::components::component_save::{Groups, ResourceIo, ResourceSave};
 use crate::zombie::entity::components::crafting::recipe::output_mapper::Lookups;
 use crate::zombie::game_sounds::GameSounds;
 use crate::zombie::util::string_utils;
@@ -34,9 +38,94 @@ use crate::zombie::vehicles::vehicle_engine_rpm::VehicleEngineRPM;
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct GameEntityScript {
     pub name: String,
+    /// BaseScriptObject.getModule().getName(): the module whose script file defined the entity.
+    pub module: String,
     pub enabled: bool,
     pub debug_only: bool,
     pub sprite_config: Option<SpriteConfigScript>,
+    pub sprite_overlay_config: Option<SpriteOverlayConfigScript>,
+    pub ui_config: Option<UiConfigScript>,
+    pub wall_covering: Option<WallCoveringConfigScript>,
+    /// CraftRecipeComponentScript.craftRecipe: its index for `ScriptManager::recipe`
+    pub craft_recipe: Option<usize>,
+    /// `componentScripts`: the names of the component types, in the order they were first loaded
+    pub components: Vec<String>,
+    pub craft_bench: Option<CraftBenchScript>,
+    pub resources: Option<ResourcesScript>,
+    /// The DryingCraftLogic's
+    pub craft_logic: Option<CraftLogicScript>,
+    /// `CraftBenchSoundsScript.sounds`
+    pub craft_bench_sounds: Vec<CraftBenchSound>,
+    /// The FluidContainer's (None too when it could not be read)
+    pub fluid: Option<super::item::FluidScript>,
+    /// The last `component CraftRecipe` block: each load makes the recipe anew
+    recipe_block: Option<Block>,
+}
+
+/// zombie.scripting.entity.components.sound.CraftBenchSound, what is read of it
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct CraftBenchSound {
+    pub id: String,
+    pub game_sound: String,
+    pub param1: Option<String>,
+}
+
+/// zombie.scripting.entity.components.crafting.CraftBenchScript
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct CraftBenchScript {
+    /// `recipeTagQuery` as OnScriptsLoaded leaves it
+    pub recipe_tag_query: String,
+    /// The EnumBitStores of ResourceChannel
+    pub fluid_input_channels: i32,
+    pub energy_input_channels: i32,
+}
+
+/// zombie.scripting.entity.components.resources.ResourcesScript: `groupLines`
+#[derive(Clone, Debug, Default)]
+pub struct ResourcesScript(pub JavaHashMap<Vec<String>>);
+
+impl PartialEq for ResourcesScript {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.iter().eq(other.0.iter())
+    }
+}
+
+/// zombie.scripting.entity.components.crafting.CraftLogicScript
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct CraftLogicScript {
+    pub recipe_tag_query: Option<String>,
+    /// The constant of StartMode; None: `Manual`
+    pub start_mode: Option<String>,
+    pub inputs_group: Option<String>,
+    pub outputs_group: Option<String>,
+    pub action_anim: Option<String>,
+}
+
+/// zombie.scripting.entity.components.ui.UiConfigScript
+#[derive(Clone, Debug, PartialEq)]
+pub struct UiConfigScript {
+    pub xui_skin_name: Option<String>,
+    pub entity_style: Option<String>,
+    pub ui_enabled: bool,
+}
+
+impl Default for UiConfigScript {
+    fn default() -> Self {
+        UiConfigScript {
+            xui_skin_name: None,
+            entity_style: None,
+            ui_enabled: true,
+        }
+    }
+}
+
+/// zombie.scripting.entity.components.crafting.WallCoveringConfigScript
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct WallCoveringConfigScript {
+    /// The constant of WallCoveringType
+    pub r#type: Option<&'static str>,
+    /// SignType.getSpriteIndex
+    pub sign: Option<i32>,
 }
 
 /// zombie.scripting.objects.ScriptModule with its ScriptBucket load data: script bodies by (tag, name), in file order.
@@ -51,6 +140,19 @@ pub struct ScriptModule {
     /// (tag, name) -> index in `ScriptManager::load_file_names` of the file of the last body
     /// (`ScriptManager.currentFileName` when the bucket last ran `InitLoadPP`).
     pub last_file: HashMap<(String, String), usize>,
+    /// (tag, name) -> the mod id of each of its bodies, for the scripts a mod has a body of (the others' are all the
+    /// game's own)
+    pub body_mods: HashMap<(String, String), Vec<String>>,
+}
+
+impl ScriptModule {
+    /// The mod whose file body `i` of a script came from (ScriptManager.getCurrentLoadFileMod while it was parsed).
+    pub fn body_mod(&self, key: &(String, String), i: usize) -> &str {
+        self.body_mods
+            .get(key)
+            .and_then(|m| m.get(i))
+            .map_or(VANILLA_ID, String::as_str)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -66,10 +168,15 @@ pub struct ScriptManager {
     pub entities: Vec<GameEntityScript>,
     /// Item scripts that loaded, in module then script-name order (the original's list order is not reproduced).
     pub items: Vec<super::item::Item>,
+    /// `items` by full name, made at the first lookup (the list does not change after the load).
+    item_index: std::sync::OnceLock<HashMap<String, usize>>,
     /// Full names of the item scripts in the order `ScriptBucket.CreateFromTokenPP` first met them while the files were
     /// parsed (`InitLoadPP` -> `WorldDictionary.onLoadItem` fills its load list in this order): files in load order,
     /// definition order within a file.
     pub item_parse_order: Vec<String>,
+    /// zombie.scripting.entity.GameEntityScript.InitLoadPP: full entity names in the order the
+    /// entity bucket first discovered them while parsing files, before its per-name Load.
+    pub entity_parse_order: Vec<String>,
     /// Model scripts that loaded, per module (same order as `module_list`), in the order of the script names.
     pub models: Vec<Vec<ModelScript>>,
     /// zombie.core.Translator, which `Item.OnScriptsLoaded` asks for display names.
@@ -81,6 +188,8 @@ pub struct ScriptManager {
     /// zombie.scripting.ScriptManager.getAllCraftRecipes: the craftRecipe scripts that loaded, in the original's list
     /// order (per module, the HashMap order of their names).
     pub craft_recipes: Vec<CraftRecipe>,
+    /// The recipes of the entities' CraftRecipe components, in the entities' order.
+    pub entity_recipes: Vec<CraftRecipe>,
     /// craftRecipe scripts the original drops because a body failed to load (`RemoveLoadError`): (full type, error).
     pub craft_recipe_errors: Vec<(String, String)>,
     /// The exception that ended the craft recipes' OnScriptsLoaded loop (the later recipes are not processed).
@@ -121,6 +230,13 @@ pub struct ScriptManager {
     pub sounds: Vec<GameSoundScript>,
     /// `sound` scripts the original drops because a body threw (`RemoveLoadError`): (full type, error).
     pub sound_errors: Vec<(String, String)>,
+    /// zombie.scripting.ScriptManager.getAllFixing, and the scripts whose body threw
+    pub fixings: Vec<Fixing>,
+    pub fixing_errors: Vec<(String, String)>,
+    /// zombie.scripting.ScriptManager.getAllEvolvedRecipes, with the scripts whose body threw and the items whose
+    /// `EvolvedRecipe` names none
+    pub evolved_recipes: Vec<EvolvedRecipe>,
+    pub evolved_recipe_errors: Vec<(String, String)>,
     /// zombie.scripting.ScriptManager.getAllSoundTimelines: per module, the HashMap order of the names kept.
     pub sound_timelines: Vec<SoundTimelineScript>,
     /// zombie.scripting.ScriptManager.getAllVehicleEngineRPMs: per module, the HashMap order of the names kept.
@@ -214,22 +330,47 @@ fn token_name(tag: &str, token: &str) -> String {
 }
 
 impl ScriptManager {
-    /// zombie.scripting.ScriptManager.Load, the ported part: the vanilla script files in the original's order
-    /// (`template_*` files first, then by path), parsed into modules, then entity scripts loaded.
+    /// zombie.scripting.ScriptManager.Load, the ported part: the vanilla script files, then the loaded mods', both in the
+    /// original's order (`template_*` files first, then by path), each path once and read from the last mod that has it
+    /// (a mod's file of a vanilla path takes that one's place), parsed into modules, then entity scripts loaded.
     pub fn load(root: &Path) -> Result<Self, String> {
+        let mods = crate::zombie::modding::loaded_mods::of(root);
         let mut game_files = Vec::new();
         search_folders(root, &root.join("media").join("scripts"), &mut game_files);
         let file_name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
-        game_files.sort_by(|a, b| {
+        let order = |a: &str, b: &str| {
             let (t1, t2) = (
-                file_name(&a.0).starts_with("template_"),
-                file_name(&b.0).starts_with("template_"),
+                file_name(a).starts_with("template_"),
+                file_name(b).starts_with("template_"),
             );
             // java.lang.String.compareTo: UTF-16 code unit order.
             t2.cmp(&t1)
-                .then_with(|| a.0.encode_utf16().cmp(b.0.encode_utf16()))
-        });
+                .then_with(|| a.encode_utf16().cmp(b.encode_utf16()))
+        };
+        game_files.sort_by(|a, b| order(&a.0, &b.0));
         game_files.dedup_by(|a, b| a.0 == b.0);
+        if !mods.is_empty() {
+            let mut mod_files: Vec<&str> = mods
+                .files_by_mod("media/scripts/", ".txt")
+                .into_iter()
+                .flatten()
+                .filter(|f| !mods.file(f).is_some_and(|p| p.contains("tempNotWorking")))
+                .collect();
+            mod_files.sort_by(|a, b| order(a, b));
+            mod_files.dedup();
+            let known: std::collections::HashSet<String> =
+                game_files.iter().map(|f| f.0.clone()).collect();
+            for (rel, path) in &mut game_files {
+                if let Some(p) = mods.file(rel) {
+                    *path = p.into();
+                }
+            }
+            game_files.extend(
+                (mod_files.into_iter())
+                    .filter(|f| !known.contains(*f))
+                    .filter_map(|f| Some((f.to_string(), mods.file(f)?.into()))),
+            );
+        }
         let mut m = ScriptManager {
             game_root: Some(root.to_path_buf()),
             translator: Translator::start(root, "EN").map_err(|e| e.to_string())?,
@@ -249,8 +390,10 @@ impl ScriptManager {
             if text.ends_with('\n') {
                 buf.pop();
             }
+            // currentLoadFileMod
+            let file_mod = mods.file_mod(&rel).unwrap_or(VANILLA_ID);
             m.load_file_names.push(rel);
-            m.parse_script(&script_parser::strip_comments(&buf));
+            m.parse_script(&script_parser::strip_comments(&buf), file_mod);
         }
         m.load_entities();
         m.load_models();
@@ -260,6 +403,7 @@ impl ScriptManager {
         // ScriptManager.bucketCollectionList order: Item before CraftRecipe before TimedAction. CraftRecipe.Load only
         // looks items up, and the timed actions are looked up after every collection loaded.
         m.load_craft_recipes();
+        m.load_entity_recipes();
         m.load_timed_actions();
         // ScriptManager.loadScripts: XuiManager.setParseOnce(true), then the six XUI collections (after TimedAction)
         // load; the first one's PostLoadScripts runs XuiManager.ParseScripts, the other five find it parsed.
@@ -267,6 +411,8 @@ impl ScriptManager {
         m.load_xui();
         m.xui_post_load_scripts();
         m.load_sounds();
+        m.load_fixings();
+        m.load_evolved_recipes();
         m.on_items_loaded()?;
         m.craft_recipes_on_scripts_loaded();
         // ScriptManager.Load after loadScripts: ... RecipeManager.ScriptsLoaded, then GameSounds.ScriptsLoaded.
@@ -279,11 +425,13 @@ impl ScriptManager {
         }
         // ScriptManager.PostWorldDictionaryInit, which the server runs once the world dictionary is set up.
         m.craft_recipes_on_post_world_dictionary_init();
+        m.name_entity_recipes();
         Ok(m)
     }
 
     /// zombie.scripting.ScriptManager.ParseScript / CreateFromToken: top-level `module Name { ... }` tokens.
-    fn parse_script(&mut self, total_file: &str) {
+    /// `file_mod`: `currentLoadFileMod`.
+    fn parse_script(&mut self, total_file: &str, file_mod: &str) {
         for token in script_parser::parse_tokens(total_file) {
             let token = java::trim(&token);
             if !token.starts_with("module") {
@@ -361,13 +509,25 @@ impl ScriptManager {
                     if tag == "item" {
                         self.item_parse_order
                             .push(format!("{}.{name}", module.name));
+                    } else if tag == "entity" {
+                        self.entity_parse_order
+                            .push(format!("{}.{name}", module.name));
                     }
                 }
                 module.last_file.insert(
                     (tag.clone(), name.clone()),
                     self.load_file_names.len().saturating_sub(1),
                 );
-                module.bodies.entry((tag, name)).or_default().push(t);
+                let key = (tag, name);
+                let before = module.bodies.get(&key).map_or(0, Vec::len);
+                if file_mod != VANILLA_ID || module.body_mods.contains_key(&key) {
+                    module
+                        .body_mods
+                        .entry(key.clone())
+                        .or_insert_with(|| vec![VANILLA_ID.to_string(); before])
+                        .push(file_mod.to_string());
+                }
+                module.bodies.entry(key).or_default().push(t);
             }
         }
     }
@@ -386,9 +546,10 @@ impl ScriptManager {
                 let name = &names[k];
                 let mut script = GameEntityScript {
                     name: name.clone(),
+                    module: module.name.clone(),
                     enabled: true,
                     debug_only: false,
-                    sprite_config: None,
+                    ..GameEntityScript::default()
                 };
                 let mut ok = true;
                 // ScriptType.Flags.ResetExisting calls reset() before every later body, but GameEntityScript keeps
@@ -415,6 +576,16 @@ impl ScriptManager {
 }
 
 impl ScriptManager {
+    /// zombie.scripting.ScriptManager.getItem of a full type (`module.name`): the bucket's map.
+    pub fn item(&self, full_type: &str) -> Option<&super::item::Item> {
+        let index = self.item_index.get_or_init(|| {
+            (self.items.iter().enumerate())
+                .map(|(i, item)| (item.full_name(), i))
+                .collect()
+        });
+        self.items.get(*index.get(full_type)?)
+    }
+
     /// ScriptBucket.LoadScripts for the item buckets: every body of an item in file order, the script reset before
     /// each later body (`ScriptType.Flags.ResetExisting`: a later file replaces the item rather than amending it).
     /// A body that fails removes the item (`RemoveLoadError`); obsolete, disabled and debug-only items are left out.
@@ -445,6 +616,7 @@ impl ScriptManager {
                 }
             }
         }
+        self.items.shrink_to_fit();
     }
 }
 
@@ -482,7 +654,7 @@ impl ScriptManager {
     /// zombie.scripting.objects.ScriptModule.getModelScript -> ScriptBucket.get: the module's own model, else one
     /// from its imports (each import searched the same way; `seen` stops an import cycle, where the original would
     /// overflow its stack).
-    fn module_model_script(
+    pub(crate) fn module_model_script(
         &self,
         module: usize,
         name: &str,
@@ -508,6 +680,15 @@ impl ScriptManager {
             }
         }
         None
+    }
+
+    /// zombie.scripting.ScriptManager.getModelScript (ScriptBucketCollection.getScript): `Module.Name`, or a name of Base.
+    pub fn get_model_script(&self, name: &str) -> Option<&ModelScript> {
+        let module = self.get_module(if name.contains('.') { name } else { "Base" })?;
+        let short = name.split_once('.').map_or(name, |(_, n)| n);
+        self.models[module]
+            .iter()
+            .find(|m| m.script_object_name == short)
     }
 
     /// zombie.scripting.ScriptManager.resolveModelScript: `None` for a blank name, a dotted name unchanged, else the
@@ -615,6 +796,25 @@ impl ScriptManager {
         self.bucket_get(index, module, get_item_name(name), depth + 1)
     }
 
+    /// zombie.scripting.ScriptManager.getSpecificItem / getSpecificEntity: the full type of the script it finds for
+    /// the full type `name`. Unlike `get_script`, a module that does not exist is not Base (`getModule(module, false)`).
+    pub fn specific_script(&self, index: &BucketIndex, name: &str) -> Option<String> {
+        let (module, script) = name.split_once('.')?;
+        if index.full_types.contains(name) {
+            return Some(name.to_string());
+        }
+        let module = self.module_list.iter().position(|m| m.name == module)?;
+        self.bucket_get(index, module, script, 0)
+    }
+
+    /// The entity scripts' buckets.
+    pub fn entity_index(&self) -> BucketIndex {
+        let module = |name: &str| self.module_list.iter().position(|m| m.name == name);
+        let entities = (self.entities.iter())
+            .filter_map(|entity| Some((module(&entity.module)?, entity.name.as_str())));
+        BucketIndex::new(&self.module_list, entities)
+    }
+
     /// zombie.scripting.ScriptBucket.get: a dotted name that is not a script name of the module (`dotInName`) goes
     /// back to the manager (`getFromManager`); else the module's own script, else the first found in an import
     /// (`getFromModule`, which is the import's own `ScriptBucket.get`).
@@ -653,6 +853,29 @@ impl ScriptManager {
         }
         let module = self.get_module(name)?;
         self.bucket_get(index, module, get_item_name(name), 1)
+    }
+
+    /// zombie.scripting.ScriptManager.LoadedAfterLua: each bucket collection's `OnLoadedAfterLua`. BaseScriptObject's is
+    /// empty and so is what GameEntityScript's reaches (its craft recipe component's CraftRecipe has none); the two
+    /// that do something are the item filters' (`ItemFilterScript`) and, after the recipes, RecipeManager's. Both are
+    /// NOT PORTED, and the game's own scripts hold neither an `itemFilter` nor a `recipe`: returns the member for each
+    /// kind these scripts do hold.
+    pub fn loaded_after_lua(&self) -> Vec<&'static str> {
+        [
+            ("recipe", "inventory.RecipeManager.LoadedAfterLua"),
+            (
+                "itemFilter",
+                "scripting.objects.ItemFilterScript.OnLoadedAfterLua",
+            ),
+        ]
+        .into_iter()
+        .filter(|(tag, _)| {
+            self.module_list
+                .iter()
+                .any(|m| m.names.get(*tag).is_some_and(|n| !n.is_empty()))
+        })
+        .map(|(_, member)| member)
+        .collect()
     }
 
     /// The scripts of one bucket type as ScriptBucket.LoadScripts visits them: modules in `moduleList` order, in each
@@ -734,6 +957,20 @@ impl ScriptManager {
         )
     }
 
+    /// The lookup data of the sound collection (ScriptManager.getGameSound).
+    pub fn sound_index(&self) -> BucketIndex {
+        let module_of = |name: &str| self.module_list.iter().position(|m| m.name == name);
+        BucketIndex::new(
+            &self.module_list,
+            (self.sounds.iter()).filter_map(|r| {
+                Some((
+                    module_of(r.base.module.as_deref()?)?,
+                    r.base.script_object_name.as_deref()?,
+                ))
+            }),
+        )
+    }
+
     /// The lookup data of the timedAction collection (ScriptManager.getTimedActionScript).
     pub fn timed_action_index(&self) -> BucketIndex {
         BucketIndex::new(
@@ -800,14 +1037,15 @@ impl ScriptManager {
             let mut kept: Vec<CraftRecipe> = Vec::new();
             for k in java::hash_map_order(&refs) {
                 let name = &names[k];
+                let key = (tag.clone(), name.clone());
                 let bodies = module
                     .bodies
-                    .get(&(tag.clone(), name.clone()))
+                    .get(&key)
                     .map(Vec::as_slice)
                     .unwrap_or_default();
                 let mut recipe = CraftRecipe::new(&module.name);
-                for body in bodies {
-                    recipe.init_load_pp(name, body);
+                for (i, body) in bodies.iter().enumerate() {
+                    recipe.init_load_pp(name, body, module.body_mod(&key, i));
                 }
                 let mut error = None;
                 for body in bodies {
@@ -836,11 +1074,87 @@ impl ScriptManager {
         self.craft_recipe_errors = errors;
     }
 
+    /// zombie.scripting.entity.components.crafting.CraftRecipeComponentScript.load: the component's block as a recipe
+    /// with the `EntityRecipe` tag. The original does it while the entity loads, before the craftRecipe collection. A
+    /// recipe that throws would end the entity's load there; no script of the game does.
+    fn load_entity_recipes(&mut self) {
+        let items = self.item_index();
+        let get_item = |name: &str| self.get_script(&items, name);
+        let ctx = LoadContext {
+            translator: &self.translator,
+            get_item: &get_item,
+        };
+        let mut all = Vec::new();
+        let mut errors = Vec::new();
+        let mut at = Vec::new();
+        for e in &self.entities {
+            at.push(None);
+            let Some(block) = &e.recipe_block else {
+                continue;
+            };
+            let mut block = block.clone();
+            block.add_value("tags", "EntityRecipe");
+            let mut recipe = CraftRecipe::new(&e.module);
+            recipe.init_load_pp(&e.name, "", VANILLA_ID);
+            if let Err(error) = recipe.load_block(&e.name, &block, &ctx) {
+                errors.push((recipe.get_script_object_full_type(), error));
+                continue;
+            }
+            if let Some(slot) = at.last_mut() {
+                *slot = Some(self.craft_recipes.len() + all.len());
+            }
+            all.push(recipe);
+        }
+        self.entity_recipes = all;
+        self.craft_recipe_errors.extend(errors);
+        for (e, at) in self.entities.iter_mut().zip(at) {
+            e.craft_recipe = at;
+            e.recipe_block = None;
+        }
+    }
+
+    /// zombie.scripting.entity.components.crafting.CraftRecipeComponentScript.OnLoadedAfterLua: the recipe is called as
+    /// the entity's style is (getTranslationName).
+    fn name_entity_recipes(&mut self) {
+        let first = self.craft_recipes.len();
+        for i in 0..self.entities.len() {
+            let Some(at) = self.entities[i].craft_recipe else {
+                continue;
+            };
+            let Some(ui) = &self.entities[i].ui_config else {
+                continue;
+            };
+            let skin = self.xui_manager.get_skin(ui.xui_skin_name.as_deref());
+            let style = skin.map(|s| s.get_entity_ui_style(ui.entity_style.as_deref()));
+            let name = style.and_then(|s| s.display_name.clone());
+            let name = name.or_else(|| {
+                let mut translator = self.translator.clone();
+                translator
+                    .get_text("EC_Entity_DisplayName_Default", &[])
+                    .ok()
+            });
+            self.entity_recipes[at - first].translation_name = name;
+        }
+    }
+
+    /// A recipe by its index: `craft_recipes`, then the entities' own.
+    pub fn recipe(&self, i: usize) -> Option<&CraftRecipe> {
+        let of_entity = || self.entity_recipes.get(i - self.craft_recipes.len());
+        self.craft_recipes.get(i).or_else(of_entity)
+    }
+
+    /// The place in `entities` of the entity with this recipe.
+    pub fn entity_of_recipe(&self, recipe: usize) -> Option<usize> {
+        let mut all = self.entities.iter();
+        all.position(|e| e.craft_recipe == Some(recipe))
+    }
+
     /// ScriptBucketCollection.OnScriptsLoaded for the craft recipes: CraftRecipe.OnScriptsLoaded on every recipe in
     /// list order; the first exception ends the loop (ScriptManager.loadScripts catches it).
     fn craft_recipes_on_scripts_loaded(&mut self) {
         let timed = self.timed_action_index();
         let mut recipes = std::mem::take(&mut self.craft_recipes);
+        let mut of_entities = std::mem::take(&mut self.entity_recipes);
         let get_timed_action = |name: &str| self.get_script(&timed, name);
         let mut error = None;
         for r in &mut recipes {
@@ -849,6 +1163,14 @@ impl ScriptManager {
                 break;
             }
         }
+        // the entities' own collection
+        for r in &mut of_entities {
+            if let Err(e) = r.on_scripts_loaded(&get_timed_action) {
+                error = error.or(Some(e));
+                break;
+            }
+        }
+        self.entity_recipes = of_entities;
         self.craft_recipe_scripts_loaded_error = error;
         self.craft_recipes = recipes;
     }
@@ -861,6 +1183,7 @@ impl ScriptManager {
         let items = self.item_index();
         let recipes_index = self.craft_recipe_index();
         let mut recipes = std::mem::take(&mut self.craft_recipes);
+        let mut of_entities = std::mem::take(&mut self.entity_recipes);
         let by_full: HashMap<String, usize> = recipes
             .iter()
             .enumerate()
@@ -887,6 +1210,21 @@ impl ScriptManager {
                 break;
             }
         }
+        // the entities' own collection
+        for r in &mut of_entities {
+            let mut research = Vec::new();
+            let result = r.on_post_world_dictionary_init(&lookups, &mut research);
+            for name in research {
+                if let Some(&j) = find_recipe(&name).and_then(|f| by_full.get(&f)) {
+                    recipes[j].can_be_researched();
+                }
+            }
+            if let Err(e) = result {
+                error = error.or(Some(e));
+                break;
+            }
+        }
+        self.entity_recipes = of_entities;
         self.craft_recipe_post_init_error = error;
         self.craft_recipes = recipes;
     }
@@ -981,8 +1319,8 @@ impl ScriptManager {
                         .and_then(|i| self.load_file_names.get(*i))
                         .map_or("", String::as_str);
                     let mut script = VehicleScript::new(&module.name);
-                    for body in bodies {
-                        script.init_load_pp(name, file, body);
+                    for (i, body) in bodies.iter().enumerate() {
+                        script.init_load_pp(name, file, body, module.body_mod(&key, i));
                     }
                     let mut error = None;
                     for body in bodies {
@@ -1049,14 +1387,257 @@ impl GameEntityScript {
         true
     }
 
-    /// zombie.scripting.entity.GameEntityScript.LoadComponentBlock, for the one component type ported so far.
+    /// zombie.scripting.entity.GameEntityScript.LoadComponentBlock, for the component types ported so far
+    /// (SpriteConfig, SpriteOverlayConfig, UiConfig, WallCoveringConfig, CraftRecipe, CraftBench, Resources,
+    /// DryingCraftLogic and FluidContainer).
     fn load_component_block(&mut self, block: &Block) {
-        if java::equals_ignore_case(&block.r#type, "component")
-            && block.id.as_deref() == Some("SpriteConfig")
-        {
-            self.sprite_config
-                .get_or_insert_with(SpriteConfigScript::default)
-                .load(block);
+        if java::equals_ignore_case(&block.r#type, "component") {
+            if let Some(id) = &block.id {
+                if !self.components.contains(id) {
+                    self.components.push(id.clone());
+                }
+            }
+            match block.id.as_deref() {
+                Some("CraftBench") => self
+                    .craft_bench
+                    .get_or_insert_with(CraftBenchScript::default)
+                    .load(block),
+                Some("CraftBenchSounds") => {
+                    // CraftBenchSoundsScript.load
+                    let sounds = block.values.iter().filter_map(|value| {
+                        let key = java::trim(value.get_key());
+                        let mut parts = java::trim(value.get_value()).split_ascii_whitespace();
+                        Some(CraftBenchSound {
+                            id: Some(key).filter(|k| !k.is_empty())?.to_string(),
+                            game_sound: parts.next()?.to_string(),
+                            param1: parts.next().map(str::to_string),
+                        })
+                    });
+                    self.craft_bench_sounds.extend(sounds);
+                }
+                Some("SpriteConfig") => self
+                    .sprite_config
+                    .get_or_insert_with(SpriteConfigScript::default)
+                    .load(block),
+                Some("SpriteOverlayConfig") => self
+                    .sprite_overlay_config
+                    .get_or_insert_with(SpriteOverlayConfigScript::default)
+                    .load(block),
+                Some("UiConfig") => self
+                    .ui_config
+                    .get_or_insert_with(UiConfigScript::default)
+                    .load(block),
+                Some("WallCoveringConfig") => self
+                    .wall_covering
+                    .get_or_insert_with(WallCoveringConfigScript::default)
+                    .load(block),
+                Some("CraftRecipe") => self.recipe_block = Some(block.clone()),
+                Some("FluidContainer") => {
+                    self.fluid = super::item::FluidScript::load(block).ok();
+                }
+                Some("Resources") => self
+                    .resources
+                    .get_or_insert_with(ResourcesScript::default)
+                    .load(block),
+                Some("DryingCraftLogic") => self
+                    .craft_logic
+                    .get_or_insert_with(CraftLogicScript::default)
+                    .load(block),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl CraftBenchScript {
+    /// zombie.scripting.entity.components.crafting.CraftBenchScript.load, then the query of OnScriptsLoaded
+    fn load(&mut self, block: &Block) {
+        const CHANNELS: [&str; 8] = [
+            "Channel_Red",
+            "Channel_Yellow",
+            "Channel_Blue",
+            "Channel_Orange",
+            "Channel_Green",
+            "Channel_Purple",
+            "Channel_Cyan",
+            "Channel_Magenta",
+        ];
+        // ResourceChannel.getBits; NO_CHANNEL has none
+        let bits = |val: &str| {
+            let of = |c: &str| CHANNELS.iter().position(|n| *n == c);
+            let channels = java::split_char(val, ';').into_iter().filter_map(of);
+            channels.fold(0, |bits, i| bits | 1 << i)
+        };
+        for value in &block.values {
+            let (key, val) = (java::trim(value.get_key()), java::trim(value.get_value()));
+            if key.is_empty() || val.is_empty() {
+                continue;
+            }
+            if java::equals_ignore_case(key, "recipes") {
+                self.recipe_tag_query = format_query_string(val);
+            } else if java::equals_ignore_case(key, "fluidInputChannels") {
+                self.fluid_input_channels |= bits(val);
+            } else if java::equals_ignore_case(key, "energyInputChannels") {
+                self.energy_input_channels |= bits(val);
+            }
+        }
+    }
+}
+
+impl ResourcesScript {
+    /// zombie.scripting.entity.components.resources.ResourcesScript.load
+    fn load(&mut self, block: &Block) {
+        self.load_resource_block("resources", block);
+        for child in &block.children {
+            if java::equals_ignore_case(&child.r#type, "group") {
+                // a group without a name throws, and the entity is left out
+                let name = child.id.as_deref().filter(|n| !java::trim(n).is_empty());
+                if let Some(name) = name {
+                    self.load_resource_block(name, child);
+                }
+            }
+        }
+    }
+
+    /// ResourcesScript.loadResourceBlock
+    fn load_resource_block(&mut self, group: &str, block: &Block) {
+        if self.0.get(group).is_none() {
+            self.0.put(group.to_string(), Vec::new());
+        }
+        let Some(list) = self.0.get_mut(group) else {
+            return;
+        };
+        for value in &block.values {
+            let line = java::trim(&value.string);
+            if !line.contains('@') {
+                continue;
+            }
+            let (key, val) = (java::trim(value.get_key()), java::trim(value.get_value()));
+            list.push(if !key.is_empty() && !val.is_empty() {
+                format!("{key}@{val}")
+            } else {
+                format!("{group}_{}@{line}", list.len())
+            });
+        }
+    }
+
+    /// The new resources of each group that has any (Resources.readFromScript, ResourceBlueprint.Deserialize). An error
+    /// for what `ResourceSave` does not hold.
+    pub fn new_resources(&self) -> Result<Groups<()>, String> {
+        let mut groups: Groups<()> = Vec::new();
+        for (name, lines) in self.0.iter() {
+            let mut resources = Vec::new();
+            for line in lines {
+                let not_ported = || format!("the resource {line}");
+                let e = java::split_char(line, '@');
+                if !matches!(e.len(), 4 | 5) || e[1] != "Item" {
+                    return Err(not_ported());
+                }
+                resources.push(ResourceSave {
+                    id: e[0].to_string(),
+                    io: ResourceIo::from_name(e[2]).ok_or_else(not_ported)?,
+                    locked: false,
+                    progress: 0.0,
+                    capacity: e[3].parse::<i32>().map_err(|_| not_ported())? as f32,
+                    stack_any: e
+                        .get(4)
+                        .is_some_and(|v| java::equals_ignore_case(v, "StackAny")),
+                    items: (),
+                });
+            }
+            if !resources.is_empty() {
+                groups.push((name.to_string(), resources));
+            }
+        }
+        Ok(groups)
+    }
+}
+
+impl CraftLogicScript {
+    /// zombie.scripting.entity.components.crafting.CraftLogicScript.load
+    fn load(&mut self, block: &Block) {
+        for value in &block.values {
+            let (key, val) = (java::trim(value.get_key()), java::trim(value.get_value()));
+            if key.is_empty() || val.is_empty() {
+                continue;
+            }
+            if java::equals_ignore_case(key, "recipes") {
+                self.recipe_tag_query = Some(format_query_string(val));
+            } else if java::equals_ignore_case(key, "startMode") {
+                self.start_mode = Some(val.to_string());
+            } else if java::equals_ignore_case(key, "inputGroup") {
+                self.inputs_group = Some(val.to_string());
+            } else if java::equals_ignore_case(key, "outputGroup") {
+                self.outputs_group = Some(val.to_string());
+            } else if java::equals_ignore_case(key, "actionAnim") {
+                self.action_anim = Some(val.to_string());
+            }
+        }
+    }
+}
+
+/// zombie.util.TaggedObjectManager.formatQueryString: the tags wanted, then `-` and the tags refused, each part
+/// trimmed, in lower case and sorted.
+fn format_query_string(query: &str) -> String {
+    let tags = |part: &str| {
+        let mut tags: Vec<String> = java::split_char(part, ';')
+            .into_iter()
+            .map(|t| java::trim(t).to_lowercase())
+            .collect();
+        tags.sort();
+        tags.join(";")
+    };
+    match query.split_once('-') {
+        Some((wanted, refused)) => {
+            let wanted = if wanted.is_empty() {
+                String::new()
+            } else {
+                tags(wanted)
+            };
+            format!("{wanted}-{}", tags(refused))
+        }
+        None => tags(query),
+    }
+}
+
+impl UiConfigScript {
+    /// zombie.scripting.entity.components.ui.UiConfigScript.load
+    fn load(&mut self, block: &Block) {
+        for value in &block.values {
+            let (key, val) = (java::trim(value.get_key()), java::trim(value.get_value()));
+            if key.is_empty() || val.is_empty() {
+                continue;
+            }
+            if java::equals_ignore_case(key, "xuiSkin") {
+                self.xui_skin_name = Some(val.to_string());
+            } else if java::equals_ignore_case(key, "entityStyle") {
+                self.entity_style = Some(val.to_string());
+            } else if java::equals_ignore_case(key, "uiEnabled") {
+                self.ui_enabled = java::equals_ignore_case(val, "true");
+            }
+        }
+    }
+}
+
+impl WallCoveringConfigScript {
+    /// zombie.scripting.entity.components.crafting.WallCoveringConfigScript.load; an unknown type or sign, an exception
+    /// in the original, stays null
+    fn load(&mut self, block: &Block) {
+        const TYPES: [(&str, &str); 4] = [
+            ("paintThump", "PAINT_THUMP"),
+            ("paintSign", "PAINT_SIGN"),
+            ("plaster", "PLASTER"),
+            ("wallpaper", "WALLPAPER"),
+        ];
+        for value in &block.values {
+            let (key, val) = (java::trim(value.get_key()), java::trim(value.get_value()));
+            if java::equals_ignore_case(key, "type") {
+                let mut types = TYPES.iter();
+                let found = types.find(|t| java::equals_ignore_case(t.0, val));
+                self.r#type = found.map(|t| t.1);
+            } else if java::equals_ignore_case(key, "sign") {
+                self.sign = java::parse_int(val).filter(|v| (32..=36).contains(v));
+            }
         }
     }
 }
@@ -1084,14 +1665,16 @@ impl ScriptManager {
             let mut kept: Vec<S> = Vec::new();
             for k in java::hash_map_order(&refs) {
                 let name = &names[k];
+                let key = (tag.to_string(), name.clone());
                 let bodies = module
                     .bodies
-                    .get(&(tag.to_string(), name.clone()))
+                    .get(&key)
                     .map(Vec::as_slice)
                     .unwrap_or_default();
                 let mut script = new(&module.name);
-                for body in bodies {
-                    script.base_mut().init_load_pp(name, body);
+                for (i, body) in bodies.iter().enumerate() {
+                    let mod_id = module.body_mod(&key, i);
+                    script.base_mut().init_load_pp(name, body, mod_id);
                 }
                 let mut error = None;
                 for (index, body) in bodies.iter().enumerate() {
@@ -1164,6 +1747,26 @@ impl ScriptManager {
             &mut errors,
         );
         self.xui_errors = errors;
+    }
+
+    /// ScriptBucketCollection.LoadScripts of the `fixing` collection (the default flags; Fixing has no `reset`, so a
+    /// later body of the same name adds its fixers). The original loads it before the items, which it does not look at.
+    fn load_fixings(&mut self) {
+        let mut errors = Vec::new();
+        self.fixings = self.load_bucket("fixing", true, |m| Fixing::new(Some(m)), &mut errors);
+        self.fixing_errors = errors;
+    }
+
+    /// ScriptBucketCollection.LoadScripts of the `evolvedrecipe` collection, then the ingredients Item.OnScriptsLoaded
+    /// adds. The items' own order is not the original's (`items`): only the places inside one bucket of `itemsList`
+    /// (a java.util.HashMap) depend on it.
+    fn load_evolved_recipes(&mut self) {
+        let mut errors = Vec::new();
+        let new = |m: &str| EvolvedRecipe::new(Some(m));
+        let mut recipes = self.load_bucket("evolvedrecipe", true, new, &mut errors);
+        errors.extend(link_items(&mut recipes, &self.items));
+        self.evolved_recipes = recipes;
+        self.evolved_recipe_errors = errors;
     }
 
     /// ScriptBucketCollection.LoadScripts of the `sound`, `soundTimeline` and `vehicleEngineRPM` collections (the default

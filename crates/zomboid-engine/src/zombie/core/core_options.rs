@@ -733,6 +733,296 @@ impl CoreOptions {
     }
 }
 
+/// What `Core.loadOptions` reads and writes besides its options: Core's statics and fields and the singletons it
+/// calls. The caller keeps them between loads (they are statics in the original).
+#[derive(Clone, Debug)]
+pub struct LoadState {
+    /// `Core.loadedOptions` (`isDefaultOptions()` is its negation).
+    pub loaded_options: bool,
+    /// `Core.version` (1 until a file is read; then the file's `version=` line).
+    pub version: i32,
+    /// `Core.width` / `Core.height` (statics, 1280 x 720 at start).
+    pub width: i32,
+    pub height: i32,
+    /// The PerformanceSettings statics.
+    pub performance: PerformanceSettings,
+    /// `Core.iPerfSkybox`, `iPerfPuddles`, `perfReflections`.
+    pub perf_skybox: i32,
+    pub perf_puddles: i32,
+    pub perf_reflections: bool,
+    /// `Core.offscreenBuffer.autoZoom`.
+    pub offscreen_auto_zoom: [bool; 4],
+    /// `JoypadManager.instance.activeControllerGuids` (a HashSet<String>), in insertion order; `guids_in_set_order`
+    /// gives the set's iteration order.
+    pub active_controller_guids: Vec<String>,
+    /// `MovingObjectUpdateScheduler.instance.isEnabled()`.
+    pub tiered_zombie_updates: bool,
+    /// `TextManager.instance.currentCodeFont` (the UIFont name).
+    pub current_code_font: &'static str,
+    /// `System.getProperty("user.language")`.
+    pub user_language: String,
+    /// What the original prints with `System.out.println` meanwhile (PerformanceSettings.setLightingFPS).
+    pub stdout: Vec<String>,
+}
+
+impl LoadState {
+    /// The statics before any load: Core.width/height 1280 x 720, PerformanceSettings' initialisers, Core's
+    /// `iPerfSkybox = 1`, `iPerfPuddles = 0`, `perfReflections = true`, MovingObjectUpdateScheduler enabled,
+    /// TextManager's `currentCodeFont = UIFont.CodeSmall`.
+    pub fn new(user_language: &str) -> LoadState {
+        LoadState {
+            loaded_options: false,
+            version: 1,
+            width: 1280,
+            height: 720,
+            performance: PerformanceSettings::default(),
+            perf_skybox: 1,
+            perf_puddles: 0,
+            perf_reflections: true,
+            offscreen_auto_zoom: [false; 4],
+            active_controller_guids: Vec::new(),
+            tiered_zombie_updates: true,
+            current_code_font: "CodeSmall",
+            user_language: user_language.to_string(),
+            stdout: Vec::new(),
+        }
+    }
+
+    /// zombie.input.JoypadManager.setControllerActive(guid, true): `activeControllerGuids.add(guid)` (no connected
+    /// joypad here, so `syncActiveControllers` leaves `joypadList` empty).
+    fn set_controller_active(&mut self, guid: &str) {
+        if !self.active_controller_guids.iter().any(|g| g == guid) {
+            self.active_controller_guids.push(guid.to_string());
+        }
+    }
+
+    /// The iteration order of `activeControllerGuids` (java.util.HashSet over a HashMap).
+    pub fn guids_in_set_order(&self) -> Vec<String> {
+        let keys: Vec<&str> = self
+            .active_controller_guids
+            .iter()
+            .map(String::as_str)
+            .collect();
+        crate::java::hash_map_order(&keys)
+            .into_iter()
+            .map(|i| self.active_controller_guids[i].clone())
+            .collect()
+    }
+}
+
+impl CoreOptions {
+    /// Core.fakeOptionByName.get(name) (the last registration of a name wins).
+    pub fn fake_option_by_name_mut(&mut self, name: &str) -> Option<&mut Opt> {
+        self.items
+            .iter_mut()
+            .rev()
+            .find(|i| i.fake && i.opt.name() == name)
+            .map(|i| &mut i.opt)
+    }
+
+    /// Core.optionByName.get(name), mutable.
+    pub fn option_by_name_mut(&mut self, name: &str) -> Option<&mut Opt> {
+        self.items
+            .iter_mut()
+            .rev()
+            .find(|i| !i.fake && i.opt.name() == name)
+            .map(|i| &mut i.opt)
+    }
+
+    /// The `options` list then the `fakeOptions` list, in registration order.
+    pub fn options_then_fake(&self) -> Vec<&Opt> {
+        let mut v: Vec<&Opt> = self
+            .items
+            .iter()
+            .filter(|i| !i.fake)
+            .map(|i| &i.opt)
+            .collect();
+        v.extend(self.items.iter().filter(|i| i.fake).map(|i| &i.opt));
+        v
+    }
+
+    fn int_of(&self, field: &str) -> i32 {
+        self.get(field).int_value()
+    }
+
+    fn bool_of(&self, field: &str) -> bool {
+        self.get(field).bool_value()
+    }
+
+    fn set_int_field(&mut self, field: &str, v: i32, log: &mut Vec<String>) {
+        if let Opt::Int(x) = self.get_mut(field) {
+            x.set_value(v, log);
+        }
+    }
+
+    fn set_bool_field(&mut self, field: &str, v: bool) {
+        if let Opt::Bool(x) = self.get_mut(field) {
+            x.value = v;
+        }
+    }
+
+    fn set_str_field(&mut self, field: &str, v: &str, log: &mut Vec<String>) {
+        if let Opt::Str(x) = self.get_mut(field) {
+            x.set_value(Some(v), log);
+        }
+    }
+
+    /// zombie.core.Core.setAutoZoom: the `autoZoom` element and `offscreenBuffer.autoZoom[playerIndex]`.
+    fn set_auto_zoom(&mut self, st: &mut LoadState, player_index: usize, auto: bool) {
+        if let Opt::Array(a) = self.get_mut("autoZoom") {
+            if let Some(Opt::Bool(b)) = a.value.get_mut(player_index) {
+                b.value = auto;
+            }
+        }
+        st.offscreen_auto_zoom[player_index] = auto;
+    }
+
+    /// zombie.core.Core.getAutoZoom.
+    fn get_auto_zoom(&self, player_index: usize) -> bool {
+        match self.get("autoZoom") {
+            Opt::Array(a) => matches!(a.value.get(player_index), Some(Opt::Bool(b)) if b.value),
+            _ => false,
+        }
+    }
+
+    /// zombie.core.Core.setOptionCodeFontSize: the option, then `TextManager.currentCodeFont` (CodeSmall for an
+    /// unknown name).
+    fn set_option_code_font_size(&mut self, st: &mut LoadState, font: &str, log: &mut Vec<String>) {
+        self.set_str_field("optionCodeFontSize", font, log);
+        st.current_code_font = match font {
+            "Small" => "CodeSmall",
+            "Medium" => "CodeMedium",
+            "Large" => "CodeLarge",
+            _ => "CodeSmall",
+        };
+    }
+
+    /// zombie.core.Core.loadOptions over `<cache dir>/options.ini`, as far as a client with an options.ini goes:
+    /// false (and `initOptionsINI`, NOT PORTED: it asks GLFW for the display modes) when the file does not exist.
+    /// Every `name=value` of the file (`ConfigFile.read`, version key "version") is parsed into the option of that
+    /// name, else the fake option of that name; then the Core statics, PerformanceSettings, the auto-zoom of the
+    /// offscreen buffer, the active controllers, the tiered zombie updates and the code font follow the options;
+    /// an empty language becomes `user.language` upper-cased; the first load moves the old save folders
+    /// (`handleNewSaveFolderFormat`); then `saveOptions` writes the file back. The option change callbacks
+    /// (`controllerButtonStyle`, `gamepadBindingPreset`: Lua events) are NOT run here.
+    pub fn load_options(
+        &mut self,
+        st: &mut LoadState,
+        cache_dir: &Path,
+        os_x: bool,
+        log: &mut Vec<String>,
+    ) -> bool {
+        st.loaded_options = false;
+        let file = cache_dir.join("options.ini");
+        if !crate::vfs::exists(&file) {
+            return false;
+        }
+        st.loaded_options = true;
+        for n in 0..4 {
+            self.set_auto_zoom(st, n, false);
+        }
+        self.set_str_field("optionLanguageName", "", log);
+        for item in self.items.iter_mut().filter(|i| !i.fake) {
+            if let Opt::Array(a) = &mut item.opt {
+                if a.multi_line {
+                    a.value.clear();
+                }
+            }
+        }
+        let mut config_file = crate::zombie::config::config_file::ConfigFile {
+            version_string: "version".to_string(),
+            ..Default::default()
+        };
+        if config_file.read(&file.to_string_lossy()) {
+            let version = config_file.get_version();
+            st.version = version;
+            for option in config_file.get_options() {
+                let option_name = option.get_name();
+                let option_value =
+                    upgrade_option_value(option_name, option.get_value_as_string(), version);
+                let core_option = match self
+                    .items
+                    .iter()
+                    .rev()
+                    .any(|i| !i.fake && i.opt.name() == option_name)
+                {
+                    true => self.option_by_name_mut(option_name),
+                    false => self.fake_option_by_name_mut(option_name),
+                };
+                if let Some(o) = core_option {
+                    o.parse(option_value, log);
+                }
+            }
+            st.width = self.int_of("optionScreenWidth");
+            st.height = self.int_of("optionScreenHeight");
+            st.performance.fog_quality = self.int_of("optionFogQuality");
+            st.performance.view_cone_opacity = self.int_of("optionViewConeOpacity");
+            st.performance.lock_fps = self.int_of("optionLockFps");
+            st.performance.uncapped_fps = self.bool_of("optionUncappedFps");
+            st.performance.water_quality = self.int_of("optionWaterQuality");
+            st.performance.puddles_quality = self.int_of("optionPuddlesQuality");
+            // PerformanceSettings.setLightingFPS
+            let fps = self.int_of("optionLightingFps").clamp(1, 120);
+            st.performance.lighting_fps = fps;
+            st.stdout.push(format!("LightingFPS set to {fps}"));
+            if self.bool_of("optionUncappedFps") {
+                self.set_bool_field("optionUncappedFps", false);
+                self.set_int_field("optionLockFps", 60, log);
+                st.performance.lock_fps = self.int_of("optionLockFps");
+                st.performance.uncapped_fps = self.bool_of("optionUncappedFps");
+            }
+            st.perf_skybox = self.int_of("perfSkyboxNew");
+            st.perf_puddles = self.int_of("perfPuddlesNew");
+            st.perf_reflections = self.bool_of("perfReflectionsNew");
+            #[allow(clippy::needless_range_loop)]
+            // Core.loadOptions: `for (int i = 0; i < 4; i++)`, literal
+            for player_index in 0..4 {
+                st.offscreen_auto_zoom[player_index] = self.get_auto_zoom(player_index);
+            }
+            let guids: Vec<String> = self
+                .get("optionActiveControllerGuids")
+                .array_value()
+                .value
+                .iter()
+                .map(|e| crate::java::trim(&e.value_as_string()).to_string())
+                .collect();
+            for guid in guids {
+                if !guid.is_empty() {
+                    st.set_controller_active(&guid);
+                }
+            }
+            st.tiered_zombie_updates = self.bool_of("optionTieredZombieUpdates");
+            let font = self.get("optionCodeFontSize").str_value().to_string();
+            self.set_option_code_font_size(st, &font, log);
+        }
+        if self.get("optionLanguageName").str_value().is_empty() {
+            let lang = crate::java::to_upper_case(&st.user_language);
+            self.set_str_field("optionLanguageName", &lang, log);
+        }
+        let guids = st.guids_in_set_order();
+        let ctx = SaveContext {
+            file_version: 8,
+            screen_width: st.width,
+            screen_height: st.height,
+            performance: &st.performance,
+            os_x,
+            active_controller_guids: &guids,
+        };
+        self.save_options(&ctx, &file, log);
+        true
+    }
+}
+
+/// zombie.core.Core.upgradeOptionValue: before version 8, `textureCompression` and `doWindSpriteEffects` read
+/// "false" (`upgradeOptionName` returns the name unchanged).
+fn upgrade_option_value<'a>(option_name: &str, option_value: &'a str, version: i32) -> &'a str {
+    if version >= 8 || option_name != "textureCompression" && option_name != "doWindSpriteEffects" {
+        option_value
+    } else {
+        "false"
+    }
+}
+
 /// What `Core.saveOptions` reads besides its options.
 pub struct SaveContext<'a> {
     /// `Core.fileversion` (8).
@@ -807,7 +1097,7 @@ pub fn config_file_write(
     version: i32,
     options: &[&Opt],
 ) -> bool {
-    let sep = if cfg!(windows) { "\r\n" } else { "\n" };
+    let sep = crate::java::line_separator();
     let mut out = String::new();
     if version != 0 {
         out.push_str(&format!("{version_string}={version}{sep}"));

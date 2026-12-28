@@ -3,8 +3,7 @@
 pub mod registry;
 
 pub use registry::{
-    find_server_command, CommandSupportClass, ServerCommandKind, ServerCommandSpec,
-    SERVER_COMMANDS,
+    find_server_command, CommandSupportClass, ServerCommandKind, ServerCommandSpec, SERVER_COMMANDS,
 };
 
 /// Legacy access-level bitmask helper for server command dispatch.

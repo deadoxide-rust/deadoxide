@@ -1,0 +1,94 @@
+# LoadingQueueProbe / pz-dump loadingqueue. The host starts as single player: client, connection, connected false,
+# pad up, esc false, send ok.
+reset
+enter
+render
+update
+redirect
+# single player ignores keys and the joypad
+reset
+esc true
+pad down
+enter
+update
+redirect
+# queued: stays, shows the place, then the server lets the client in
+reset
+client true
+connection true
+connected true
+enter
+update
+render
+place 3 name=a
+render
+update
+place 0 name=b
+render
+place -1 name=c
+render
+immediate
+update
+redirect
+# escape cancels and disconnects
+reset
+client true
+connection true
+connected true
+enter
+esc true
+update
+redirect
+update
+# the joypad's A held at enter does nothing until it is released and pressed again
+reset
+client true
+connection true
+connected true
+pad down
+enter
+update
+update
+pad up
+update
+pad down
+update
+redirect
+# A pressed after enter
+reset
+client true
+connection true
+connected true
+enter
+pad down
+update
+# the request throws
+reset
+client true
+connection true
+connected true
+send throw
+enter
+update
+redirect
+# connection lost
+reset
+client true
+connected true
+enter
+update
+redirect
+# no longer connected, with a connection
+reset
+client true
+connection true
+enter
+update
+redirect
+# enter clears what the last run left
+reset
+immediate
+place 5 name=d
+enter
+render
+redirect

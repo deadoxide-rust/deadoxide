@@ -16,7 +16,7 @@ use super::climate_manager::{
 use super::climate_values::{ClimateValues, ValuesEnv};
 use super::simplex_noise;
 use crate::java::{math_max_f32, math_min_f32, JavaRandom, Random};
-use crate::java_nio::{read_string_stream, ByteBuffer};
+use crate::java_nio::{read_string_stream, write_string_stream, ByteBuffer, ByteBufferWriter};
 use crate::zombie::core::random::rand_abstract::RandAbstract;
 use crate::zombie::erosion::season::erosion_season::ErosionSeason;
 use crate::zombie::game_time::GameTime;
@@ -134,6 +134,30 @@ impl Default for WeatherStage {
 }
 
 impl WeatherStage {
+    /// zombie.iso.weather.WeatherPeriod.WeatherStage.save(DataOutputStream): stage state after id and duration.
+    pub fn save(&self, output: &mut ByteBufferWriter) -> Result<(), String> {
+        output.put_double(self.stage_start);
+        output.put_float(self.entry_strength);
+        output.put_float(self.exit_strength);
+        output.put_float(self.target_strength);
+        output.put_int(
+            self.lerp_mid_val
+                .ok_or("weather stage has no middle lerp")?
+                .value(),
+        );
+        output.put_int(
+            self.lerp_end_val
+                .ok_or("weather stage has no end lerp")?
+                .value(),
+        );
+        output.put(i8::from(self.has_started_cloud));
+        output.put(i8::from(self.mod_id.is_some()));
+        if let Some(id) = &self.mod_id {
+            write_string_stream(output, Some(id));
+        }
+        output.put_float(self.fog_strength);
+        Ok(())
+    }
     /// zombie.iso.weather.WeatherPeriod.WeatherStage.reset (target strength, times and stage id stay).
     pub fn reset(&mut self) {
         self.previous_stage = None;
@@ -337,6 +361,32 @@ impl Default for WeatherPeriod {
 }
 
 impl WeatherPeriod {
+    /// zombie.iso.weather.WeatherPeriod.save(DataOutputStream): active period and its ordered stages.
+    pub fn save(&self, output: &mut ByteBufferWriter, client_only: bool) -> Result<(), String> {
+        if client_only {
+            output.put(0);
+            return Ok(());
+        }
+        output.put(1);
+        output.put(i8::from(self.is_running));
+        if self.is_running {
+            output.put_int(self.weather_stage_index);
+            output.put_float(self.current_strength);
+            output.put_float(self.rain_threshold);
+            output.put(i8::from(self.is_thunder_storm));
+            output.put(i8::from(self.is_tropical_storm));
+            output.put(i8::from(self.is_blizzard));
+            self.front_cache.save(output);
+            output.put_int(self.weather_stages.len() as i32);
+            for stage in &self.weather_stages {
+                output.put_int(stage.stage_id);
+                output.put_double(stage.stage_duration);
+                stage.save(output)?;
+            }
+            self.cloud_color().save(output);
+        }
+        Ok(())
+    }
     /// zombie.iso.weather.WeatherPeriod(ClimateManager, ThunderStorm): 30 new stages in the pool, a `Random(1984)`
     /// and the manager's climate values copy (`getClimateValuesCopy()`).
     pub fn new(climate_values: ClimateValues) -> Self {

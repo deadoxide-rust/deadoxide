@@ -1,5 +1,6 @@
 //! zombie.erosion.ErosionData: the erosion state a chunk save carries per chunk and per square, with the category
 //! data of the erosion category classes (`ErosionRegions` decides which category a (region, category) pair is).
+use super::erosion_env::Rands;
 use crate::java_nio::{unpack_byte_to_float_unit, ByteBuffer};
 
 /// zombie.erosion.ErosionData.Chunk
@@ -432,10 +433,13 @@ impl Square {
         self.regions.clear();
     }
 
-    /// zombie.erosion.ErosionData.Square.rand on a server (`GameServer.server`): the table entry of the square, as a
-    /// share of `max` clamped to `max - 1`. The single-player branch (the square's `RandLocation`, else the global
-    /// `Rand`) is not ported.
-    pub fn rand(&self, rands: &[i32], x: i32, y: i32, max: i32) -> i32 {
+    /// zombie.erosion.ErosionData.Square.rand: in single player the next draw of the square's `RandLocation`; on a
+    /// server (`GameServer.server`) the table entry of the square, as a share of `max` clamped to `max - 1`.
+    pub fn rand(&self, rands: &Rands, x: i32, y: i32, max: i32) -> i32 {
+        let rands = match rands {
+            Rands::Table(t) => t,
+            Rands::Location(r) => return r.borrow_mut().next(max),
+        };
         let x = if x < 0 { x.wrapping_neg() } else { x };
         let y = if y < 0 { y.wrapping_neg() } else { y };
         let rand = rands[(x % 90 + y % 90 * 90) as usize] as f32 / 100.0;

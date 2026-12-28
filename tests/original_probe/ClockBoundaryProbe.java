@@ -9,7 +9,7 @@ import zombie.ZomboidFileSystem;
 public class ClockBoundaryProbe {
     public static void main(String[] args) throws Exception {
         ZomboidFileSystem.instance.setCacheDir("/tmp/pz-time-probe"); ZomboidFileSystem.instance.init();
-        RandStandard.INSTANCE.init(); LuaManager.init(); PerformanceSettings.setLockFPS(30);
+        LuaManager.init(); PerformanceSettings.setLockFPS(30);
         Method stamp = GameTime.class.getDeclaredMethod("setMinutesStamp"); stamp.setAccessible(true);
         Field prev = GameTime.class.getDeclaredField("previousMinuteStamp"); prev.setAccessible(true);
         Field mod = GameTime.class.getDeclaredField("minutesMod"); mod.setAccessible(true);

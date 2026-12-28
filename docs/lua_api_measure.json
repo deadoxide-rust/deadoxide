@@ -1,0 +1,31 @@
+{
+ "files": 1242,
+ "total": {
+  "called": 4649,
+  "some": 3995,
+  "all": 2785,
+  "callSites": 56259,
+  "callSitesSome": 54450
+ },
+ "global": {
+  "called": 500,
+  "some": 320,
+  "all": 320,
+  "callSites": 16679,
+  "callSitesSome": 16206
+ },
+ "static": {
+  "called": 396,
+  "some": 321,
+  "all": 321,
+  "callSites": 8130,
+  "callSitesSome": 7966
+ },
+ "method": {
+  "called": 3753,
+  "some": 3354,
+  "all": 2144,
+  "callSites": 31450,
+  "callSitesSome": 30278
+ }
+}

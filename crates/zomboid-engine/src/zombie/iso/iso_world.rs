@@ -18,15 +18,19 @@ use crate::zombie::util::string_utils;
 /// zombie.iso.IsoWorld.TDEF_FILE_MAGIC
 const TDEF_FILE_MAGIC: &[u8; 4] = b"tdef";
 
-/// The vanilla files in the order `IsoWorld.init` loads them, with their file numbers (-1 = patch file).
+/// zombie.iso.IsoWorld.TILE_DEFINITIONS_*: the vanilla files (under `media/`, in `tile_definitions/` since 42.23) in the
+/// order `IsoWorld.init` loads them, with their file numbers (-1 = patch file).
 pub const VANILLA_TILE_DEFINITION_FILES: [(&str, i32); 7] = [
-    ("newtiledefinitions.tiles", 1),
-    ("tiledefinitions_erosion.tiles", 2),
-    ("tiledefinitions_overlays.tiles", 4),
-    ("tiledefinitions_b42chunkcaching.tiles", 5),
-    ("tiledefinitions_noiseworks.patch.tiles", -1),
-    ("jumbo_trees_big.tiles", 6),
-    ("jumbo_trees.tiles", 8),
+    ("tile_definitions/newtiledefinitions.tiles", 1),
+    ("tile_definitions/tiledefinitions_erosion.tiles", 2),
+    ("tile_definitions/tiledefinitions_overlays.tiles", 4),
+    ("tile_definitions/tiledefinitions_b42chunkcaching.tiles", 5),
+    (
+        "tile_definitions/tiledefinitions_noiseworks.patch.tiles",
+        -1,
+    ),
+    ("tile_definitions/jumbo_trees_big.tiles", 6),
+    ("tile_definitions/jumbo_trees.tiles", 8),
 ];
 
 /// Byte cursor with the semantics of `IsoWorld.readInt(InputStream)` / `readString(InputStream, StringBuilder)`.
@@ -143,6 +147,8 @@ pub struct TileDefinitions {
     pub tile_images: Vec<Option<String>>,
     /// zombie.iso.CellLoader.glassRemovedWindowSpriteMap: glass-removed sprite -> intact window sprite.
     pub glass_removed_window_sprite_map: HashMap<SpriteRef, SpriteRef>,
+    /// zombie.iso.CellLoader.openWindowSpriteMap: open sprite -> closed window sprite.
+    pub open_window_sprite_map: HashMap<SpriteRef, SpriteRef>,
     /// zombie.iso.CellLoader.smashedWindowSpriteMap: smashed sprite -> intact window sprite.
     pub smashed_window_sprite_map: HashMap<SpriteRef, SpriteRef>,
 }
@@ -153,16 +159,28 @@ impl TileDefinitions {
     fn allocated_payload_bytes(&self) -> usize {
         use std::mem::size_of;
         size_of::<Self>()
-            + self.property_value_map.iter().map(|(k, values)| {
-                size_of::<(String, Vec<String>)>() + k.capacity()
-                    + values.capacity() * size_of::<String>()
-                    + values.iter().map(String::capacity).sum::<usize>()
-            }).sum::<usize>()
-            + self.seen.iter().map(|(k, v)| {
-                size_of::<(String, String)>() + k.capacity() + v.capacity()
-            }).sum::<usize>()
+            + self
+                .property_value_map
+                .iter()
+                .map(|(k, values)| {
+                    size_of::<(String, Vec<String>)>()
+                        + k.capacity()
+                        + values.capacity() * size_of::<String>()
+                        + values.iter().map(String::capacity).sum::<usize>()
+                })
+                .sum::<usize>()
+            + self
+                .seen
+                .iter()
+                .map(|(k, v)| size_of::<(String, String)>() + k.capacity() + v.capacity())
+                .sum::<usize>()
             + self.tile_images.capacity() * size_of::<Option<String>>()
-            + self.tile_images.iter().flatten().map(String::capacity).sum::<usize>()
+            + self
+                .tile_images
+                .iter()
+                .flatten()
+                .map(String::capacity)
+                .sum::<usize>()
             + (self.glass_removed_window_sprite_map.len() + self.smashed_window_sprite_map.len())
                 * size_of::<(SpriteRef, SpriteRef)>()
     }
@@ -260,14 +278,19 @@ impl TileDefinitions {
         has_texture: &dyn Fn(&str) -> bool,
     ) -> Result<(), String> {
         self.glass_removed_window_sprite_map.clear();
+        self.open_window_sprite_map.clear();
         self.smashed_window_sprite_map.clear();
         let all: Vec<SpriteRef> = spr_man.named_map.values().copied().collect();
         for sprite in all {
             let props = &spr_man.sprite(sprite).properties;
             if props.has(F::windowW) || props.has(F::windowN) {
-                for (key, glass) in [
-                    (pt::GLASS_REMOVED_OFFSET, true),
-                    (pt::SMASHED_TILE_OFFSET, false),
+                for (key, map) in [
+                    (
+                        pt::GLASS_REMOVED_OFFSET,
+                        &mut self.glass_removed_window_sprite_map,
+                    ),
+                    (pt::OPEN_TILE_OFFSET, &mut self.open_window_sprite_map),
+                    (pt::SMASHED_TILE_OFFSET, &mut self.smashed_window_sprite_map),
                 ] {
                     let Some(val) = spr_man.sprite(sprite).properties.get(alias, key) else {
                         continue;
@@ -277,11 +300,7 @@ impl TileDefinitions {
                         if let Some(sprite2) =
                             iso_sprite::get_sprite_offset(spr_man, sprite, offset)?
                         {
-                            if glass {
-                                self.glass_removed_window_sprite_map.insert(sprite2, sprite);
-                            } else {
-                                self.smashed_window_sprite_map.insert(sprite2, sprite);
-                            }
+                            map.insert(sprite2, sprite);
                         }
                     }
                 }
@@ -315,6 +334,128 @@ impl TileDefinitions {
             }
         }
         Ok(())
+    }
+}
+
+/// The tile-definition part of zombie.iso.IsoWorld.init, one method per step, in the original's order (what
+/// `loadedTileDefinitions` does after `ScriptManager.PostTileDefinitions` is `TileDefinitions::loaded_tile_definitions`).
+#[derive(Default)]
+pub struct TileDefinitionLoad {
+    pub sprites: IsoSpriteManager,
+    pub alias: TilePropertyAliasMap,
+    pub tile_definitions: TileDefinitions,
+    /// The exceptions the original logs and goes on
+    pub log: Vec<String>,
+}
+
+impl TileDefinitionLoad {
+    /// zombie.iso.sprite.IsoSpriteManager.Dispose: no sprite is left; IsoWorld's own tables are new.
+    pub fn new() -> Self {
+        TileDefinitionLoad {
+            sprites: IsoSpriteManager::new(),
+            ..Default::default()
+        }
+    }
+
+    /// The steps up to the missing-tile sprite with the game's own files and the loaded mods' (`loadModTileDefs`).
+    fn vanilla(
+        root: &std::path::Path,
+        scripts: &crate::zombie::scripting::script_manager::ScriptManager,
+    ) -> Result<Self, String> {
+        let mods = crate::zombie::modding::loaded_mods::of(root);
+        let mut files: Vec<_> = VANILLA_TILE_DEFINITION_FILES
+            .iter()
+            .map(|(f, n)| (mods.path(root, &format!("media/{f}")), *f, *n))
+            .collect();
+        let of_mods = mods.tile_defs.iter();
+        files.extend(of_mods.map(|(f, n)| (std::path::PathBuf::from(f), f.as_str(), *n)));
+        let mut t = Self::new();
+        for (path, name, n) in &files {
+            t.property_strings(path, name, *n)?;
+        }
+        t.set_custom_property_values()?;
+        t.generate_tile_property_lookup_tables(scripts);
+        for (path, name, n) in &files {
+            t.load_tile_definitions(path, name, *n)?;
+        }
+        t.register_fake_jumbo_tree();
+        t.sprites.add_sprite("media/ui/missing-tile.png");
+        Ok(t)
+    }
+
+    /// zombie.iso.IsoWorld.LoadTileDefinitionsPropertyStrings on a file. `Err`: the file cannot be read (which the
+    /// original logs like any other exception; the caller decides).
+    pub fn property_strings(
+        &mut self,
+        path: &std::path::Path,
+        name: &str,
+        file_number: i32,
+    ) -> Result<(), String> {
+        let data = crate::vfs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let r = self
+            .tile_definitions
+            .load_tile_definitions_property_strings(&data, name, file_number);
+        self.log.extend(r.err().map(|e| format!("{name}: {e}")));
+        Ok(())
+    }
+
+    /// zombie.iso.IsoWorld.SetCustomPropertyValues
+    pub fn set_custom_property_values(&mut self) -> Result<(), String> {
+        self.tile_definitions.set_custom_property_values()
+    }
+
+    /// zombie.iso.IsoWorld.GenerateTilePropertyLookupTables, with the entity names of the loaded scripts.
+    pub fn generate_tile_property_lookup_tables(
+        &mut self,
+        scripts: &crate::zombie::scripting::script_manager::ScriptManager,
+    ) {
+        let names: Vec<String> = scripts.entities.iter().map(|e| e.name.clone()).collect();
+        self.tile_definitions
+            .generate_tile_property_lookup_tables(&mut self.alias, &names);
+    }
+
+    /// zombie.iso.IsoWorld.LoadTileDefinitions on a file; `Err` as in `property_strings`.
+    pub fn load_tile_definitions(
+        &mut self,
+        path: &std::path::Path,
+        name: &str,
+        file_number: i32,
+    ) -> Result<(), String> {
+        let data = crate::vfs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let r = load_tile_definitions(&mut self.sprites, &self.alias, &data, name, file_number);
+        self.log.extend(r.err().map(|e| format!("{name}: {e}")));
+        Ok(())
+    }
+
+    /// zombie.iso.IsoWorld.registerFakeJumboTree(IsoSpriteManager.instance, 7)
+    pub fn register_fake_jumbo_tree(&mut self) {
+        register_fake_jumbo_tree(&mut self.sprites, &self.alias, 7);
+    }
+
+    /// zombie.scripting.ScriptManager.PostTileDefinitions: SpriteConfigManager.InitScriptsPostTileDef (the other
+    /// collections' are empty). Whether every entity's SpriteConfig could be applied.
+    pub fn post_tile_definitions(
+        &mut self,
+        scripts: &crate::zombie::scripting::script_manager::ScriptManager,
+    ) -> bool {
+        let entities: Vec<(
+            String,
+            Option<crate::zombie::scripting::sprite_config::SpriteConfigScript>,
+        )> = scripts
+            .entities
+            .iter()
+            .map(|e| (e.name.clone(), e.sprite_config.clone()))
+            .collect();
+        let failed = crate::zombie::scripting::sprite_config::init_scripts_post_tile_def(
+            &mut self.sprites,
+            &self.alias,
+            &entities,
+        );
+        for name in &failed {
+            self.log
+                .push(format!("SpriteConfig of entity {name} not applied"));
+        }
+        failed.is_empty()
     }
 }
 
@@ -926,7 +1067,10 @@ pub struct IsoWorld {
     pub alias: TilePropertyAliasMap,
     pub tile_definitions: Arc<TileDefinitions>,
     pub meta_grid: crate::zombie::iso::iso_meta_grid::IsoMetaGrid,
-    pub scripts: crate::zombie::scripting::script_manager::ScriptManager,
+    /// ScriptManager.instance, never changed after `ScriptManager.Load`.
+    pub scripts: Arc<crate::zombie::scripting::script_manager::ScriptManager>,
+    /// Basements.getInstance().basementPlacements: what the chunks made from now on are built with
+    pub basement_placements: Vec<crate::zombie::basements::BasementPlacement>,
     /// Problems the original would log and continue past.
     pub log: Vec<String>,
 }
@@ -939,8 +1083,9 @@ pub struct SharedWorldMetadata(Arc<Mutex<SharedWorldMetadataInner>>);
 
 #[derive(Default)]
 struct SharedWorldMetadataInner {
-    headers: HashMap<(usize, i32, i32), Weak<super::lot_header::LotHeader>>,
+    headers: HashMap<(Arc<str>, i32, i32), Weak<super::lot_header::LotHeader>>,
     tile_definitions: Weak<TileDefinitions>,
+    sprites: Vec<Weak<crate::zombie::iso::sprite::iso_sprite::IsoSprite>>,
     stats: SharedWorldMetadataStats,
 }
 
@@ -957,6 +1102,18 @@ pub struct SharedWorldMetadataStats {
 }
 
 impl SharedWorldMetadata {
+    /// Offers the headers and sprites of the menu session's load to the worlds that `IsoWorld::share_metadata` joins
+    /// later.
+    pub fn offer_menu(&self, load: &mut crate::zombie::lua::world_init_host::WorldLoad) {
+        let mut cache = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(grid) = &mut load.meta_grid {
+            grid.share_static_headers(&mut cache.headers);
+        }
+        if let Some(Ok(tables)) = load.chunk_tables.borrow_mut().as_mut() {
+            tables.sprites.share_sprites(&mut cache.sprites);
+        }
+    }
+
     pub fn stats(&self) -> SharedWorldMetadataStats {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).stats
     }
@@ -964,19 +1121,21 @@ impl SharedWorldMetadata {
 
 impl IsoWorld {
     /// Share only finalized static data between independently initialized
-    /// worlds. Sprites can be added/changed during generation, ScriptManager
-    /// owns non-Send translator state, and metagrid rooms/buildings/zones
-    /// are mutable. All those remain local to the originating world.
+    /// worlds, and the sprites that are equal (one a world changes later becomes
+    /// its own again). Metagrid rooms/buildings/zones are mutable: they remain
+    /// local to the originating world.
     pub fn share_metadata(&mut self, shared: &SharedWorldMetadata) {
         let mut cache = shared.0.lock().unwrap_or_else(|p| p.into_inner());
         let (count, bytes, mismatches) = self.meta_grid.share_static_headers(&mut cache.headers);
         cache.stats.shared_header_count += count;
         cache.stats.shared_header_bytes += bytes;
         cache.stats.header_mismatches += mismatches;
+        self.sprites.share_sprites(&mut cache.sprites);
         if let Some(existing) = cache.tile_definitions.upgrade() {
             if existing.as_ref() == self.tile_definitions.as_ref() {
                 if !Arc::ptr_eq(&existing, &self.tile_definitions) {
-                    cache.stats.shared_tile_definitions_bytes += self.tile_definitions.allocated_payload_bytes();
+                    cache.stats.shared_tile_definitions_bytes +=
+                        self.tile_definitions.allocated_payload_bytes();
                     self.tile_definitions = existing;
                 }
             } else {
@@ -999,8 +1158,16 @@ impl IsoWorld {
         world_seed: Option<i64>,
         rand: &mut crate::zombie::core::random::rand_abstract::RandAbstract<R>,
     ) -> Result<Self, String> {
-        Self::init_with_worldgen_bounds(root, game_map, has_texture, alarm, world_seed,
-            (-250, -250, 250, 250), rand)
+        Self::init_with_worldgen_bounds(
+            root,
+            game_map,
+            has_texture,
+            alarm,
+            world_seed,
+            (-250, -250, 250, 250),
+            None,
+            rand,
+        )
     }
 
     /// Load only the tile definitions (`IsoSpriteManager` + `TilePropertyAliasMap`) without building a meta grid.
@@ -1008,34 +1175,63 @@ impl IsoWorld {
         root: &std::path::Path,
         scripts: &crate::zombie::scripting::script_manager::ScriptManager,
     ) -> Result<(IsoSpriteManager, TilePropertyAliasMap), String> {
-        let media = root.join("media");
-        let mut files = Vec::new();
-        for (f, n) in VANILLA_TILE_DEFINITION_FILES {
-            let p = media.join(f);
-            files.push((
-                f,
-                n,
-                crate::vfs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?,
-            ));
-        }
-        let mut tile_definitions = TileDefinitions::default();
-        let mut alias = TilePropertyAliasMap::default();
-        let mut sprites = IsoSpriteManager::new();
-        for (f, n, data) in &files {
-            let _ = tile_definitions.load_tile_definitions_property_strings(data, f, *n);
-        }
-        tile_definitions.set_custom_property_values()?;
-        let entity_names: Vec<String> = scripts.entities.iter().map(|e| e.name.clone()).collect();
-        tile_definitions.generate_tile_property_lookup_tables(&mut alias, &entity_names);
-        for (f, n, data) in &files {
-            let _ = load_tile_definitions(&mut sprites, &alias, data, f, *n);
-        }
-        register_fake_jumbo_tree(&mut sprites, &alias, 7);
-        sprites.add_sprite("media/ui/missing-tile.png");
-        Ok((sprites, alias))
+        let t = TileDefinitionLoad::vanilla(root, scripts)?;
+        Ok((t.sprites, t.alias))
     }
 
-    /// zombie.iso.IsoMetaGrid.CreateStep1: extend authored map bounds with saved WorldGenParams.
+    /// zombie.iso.IsoWorld.init over a meta grid (and a ScriptManager, None: `ScriptManager.Load` runs here) an earlier
+    /// load of the same world already made (the menu session's GameLoadingState): the tile-definition part runs
+    /// (`load_tile_definition_tables`), the meta grid's steps do not.
+    pub fn from_loaded(
+        root: &std::path::Path,
+        scripts: Option<Arc<crate::zombie::scripting::script_manager::ScriptManager>>,
+        meta_grid: crate::zombie::iso::iso_meta_grid::IsoMetaGrid,
+        has_texture: &dyn Fn(&str) -> bool,
+    ) -> Result<Self, String> {
+        let scripts = match scripts {
+            Some(s) => s,
+            None => Arc::new(crate::zombie::scripting::script_manager::ScriptManager::load(root)?),
+        };
+        let (sprites, alias, tile_definitions, log) =
+            Self::load_tile_definition_tables(root, &scripts, has_texture)?;
+        Ok(IsoWorld {
+            sprites,
+            alias,
+            tile_definitions: Arc::new(tile_definitions),
+            meta_grid,
+            scripts,
+            basement_placements: Vec::new(),
+            log,
+        })
+    }
+
+    /// The tile-definition part of zombie.iso.IsoWorld.init (the same sequence as `init_with_worldgen_bounds`, without
+    /// the meta grid): property strings, `SetCustomPropertyValues`, the lookup tables (entity names of the already
+    /// loaded `scripts`), every file's sprites, the fake jumbo tree, the missing-tile sprite,
+    /// `ScriptManager.PostTileDefinitions` and `loadedTileDefinitions`. Returns what the original would log too.
+    pub fn load_tile_definition_tables(
+        root: &std::path::Path,
+        scripts: &crate::zombie::scripting::script_manager::ScriptManager,
+        has_texture: &dyn Fn(&str) -> bool,
+    ) -> Result<
+        (
+            IsoSpriteManager,
+            TilePropertyAliasMap,
+            TileDefinitions,
+            Vec<String>,
+        ),
+        String,
+    > {
+        let mut t = TileDefinitionLoad::vanilla(root, scripts)?;
+        t.post_tile_definitions(scripts);
+        t.tile_definitions
+            .loaded_tile_definitions(&mut t.sprites, &t.alias, has_texture)?;
+        Ok((t.sprites, t.alias, t.tile_definitions, t.log))
+    }
+
+    /// zombie.iso.IsoMetaGrid.CreateStep1: extend authored map bounds with saved WorldGenParams. `scripts`:
+    /// ScriptManager.instance when `ScriptManager.Load` already ran, else (None) it runs here.
+    #[allow(clippy::too_many_arguments)] // the state is passed explicitly (no globals)
     pub fn init_with_worldgen_bounds<R: crate::java::JavaRandom>(
         root: &std::path::Path,
         game_map: &str,
@@ -1043,57 +1239,18 @@ impl IsoWorld {
         alarm: &crate::zombie::iso::iso_meta_grid::AlarmSettings,
         world_seed: Option<i64>,
         world_gen_bounds: (i32, i32, i32, i32),
+        scripts: Option<Arc<crate::zombie::scripting::script_manager::ScriptManager>>,
         rand: &mut crate::zombie::core::random::rand_abstract::RandAbstract<R>,
     ) -> Result<Self, String> {
         use crate::zombie::iso::iso_meta_grid::IsoMetaGrid;
         let media = root.join("media");
-        let mut log = Vec::new();
-        let mut files = Vec::new();
-        for (f, n) in VANILLA_TILE_DEFINITION_FILES {
-            let p = media.join(f);
-            files.push((
-                f,
-                n,
-                crate::vfs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?,
-            ));
-        }
-        let mut tile_definitions = TileDefinitions::default();
-        let mut alias = TilePropertyAliasMap::default();
-        let mut sprites = IsoSpriteManager::new();
-        for (f, n, data) in &files {
-            if let Err(e) = tile_definitions.load_tile_definitions_property_strings(data, f, *n) {
-                log.push(format!("{f}: {e}"));
-            }
-        }
-        tile_definitions.set_custom_property_values()?;
         // ScriptManager.Load runs before the world loads; entity names become the values of "EntityScriptName".
-        let scripts = crate::zombie::scripting::script_manager::ScriptManager::load(root)?;
-        let entity_names: Vec<String> = scripts.entities.iter().map(|e| e.name.clone()).collect();
-        tile_definitions.generate_tile_property_lookup_tables(&mut alias, &entity_names);
-        for (f, n, data) in &files {
-            if let Err(e) = load_tile_definitions(&mut sprites, &alias, data, f, *n) {
-                log.push(format!("{f}: {e}"));
-            }
-        }
-        register_fake_jumbo_tree(&mut sprites, &alias, 7);
-        sprites.add_sprite("media/ui/missing-tile.png");
-        // ScriptManager.PostTileDefinitions
-        let entities: Vec<(
-            String,
-            Option<crate::zombie::scripting::sprite_config::SpriteConfigScript>,
-        )> = scripts
-            .entities
-            .iter()
-            .map(|e| (e.name.clone(), e.sprite_config.clone()))
-            .collect();
-        for name in crate::zombie::scripting::sprite_config::init_scripts_post_tile_def(
-            &mut sprites,
-            &alias,
-            &entities,
-        ) {
-            log.push(format!("SpriteConfig of entity {name} not applied"));
-        }
-        tile_definitions.loaded_tile_definitions(&mut sprites, &alias, has_texture)?;
+        let scripts = match scripts {
+            Some(s) => s,
+            None => Arc::new(crate::zombie::scripting::script_manager::ScriptManager::load(root)?),
+        };
+        let (sprites, alias, tile_definitions, mut log) =
+            Self::load_tile_definition_tables(root, &scripts, has_texture)?;
 
         let mut meta_grid = IsoMetaGrid::default();
         let dirs = IsoMetaGrid::lot_directories(&media, game_map);
@@ -1105,6 +1262,7 @@ impl IsoWorld {
             cell.borrow_mut().next_range(a, b)
         });
         // Basements.beforeLoadMetaGrid (new world: no map_basements.bin yet).
+        let mut basement_placements = Vec::new();
         if let Some(seed) = world_seed {
             let b = crate::zombie::basements::Basements::before_load_meta_grid(
                 &media,
@@ -1113,6 +1271,7 @@ impl IsoWorld {
                 seed,
             )?;
             log.extend(b.log);
+            basement_placements = b.basement_placements;
         }
         Ok(IsoWorld {
             sprites,
@@ -1120,6 +1279,7 @@ impl IsoWorld {
             tile_definitions: Arc::new(tile_definitions),
             meta_grid,
             scripts,
+            basement_placements,
             log,
         })
     }
@@ -1129,8 +1289,7 @@ impl IsoWorld {
 mod shared_metadata_tests {
     use super::*;
     use crate::zombie::iso::{
-        iso_meta_grid::IsoMetaGrid, lot_header::LotHeader, map_files::MapFiles,
-        room_def::RoomDef,
+        iso_meta_grid::IsoMetaGrid, lot_header::LotHeader, map_files::MapFiles, room_def::RoomDef,
     };
     use std::path::Path;
 
@@ -1138,9 +1297,10 @@ mod shared_metadata_tests {
         let mut grid = IsoMetaGrid::default();
         let mut map = MapFiles::new("fixture", Path::new("fixture"), 0);
         let mut header = LotHeader::new(0, 0);
-        header.tiles_used.push(tile.to_owned());
+        header.tiles_used.push(tile.into());
         header.set_zombie_intensity(1, intensity);
-        map.info_headers.insert("0_0.lotheader".into(), Arc::new(header));
+        map.info_headers
+            .insert("0_0.lotheader".into(), Arc::new(header));
         grid.map_files.push(map);
         grid.room_defs.push(RoomDef::new(0, "livingroom".into()));
         let mut definitions = TileDefinitions::default();
@@ -1151,6 +1311,7 @@ mod shared_metadata_tests {
             tile_definitions: Arc::new(definitions),
             meta_grid: grid,
             scripts: Default::default(),
+            basement_placements: Vec::new(),
             log: Vec::new(),
         }
     }
@@ -1180,15 +1341,41 @@ mod shared_metadata_tests {
         // Room state and mutable header-index operations remain independent.
         a.meta_grid.room_defs[0].lights_active = true;
         b.meta_grid.room_defs[0].lights_active = false;
-        assert_ne!(a.meta_grid.room_defs[0].lights_active, b.meta_grid.room_defs[0].lights_active);
-        let mut local = b.meta_grid.map_files[0].info_headers.remove(key).expect("header");
+        assert_ne!(
+            a.meta_grid.room_defs[0].lights_active,
+            b.meta_grid.room_defs[0].lights_active
+        );
+        let mut local = b.meta_grid.map_files[0]
+            .info_headers
+            .remove(key)
+            .expect("header");
         assert!(b.meta_grid.get_header(0, 0).is_none());
-        assert_eq!(a.meta_grid.get_header(0, 0).expect("other world header").get_zombie_intensity(1), 7);
+        assert_eq!(
+            a.meta_grid
+                .get_header(0, 0)
+                .expect("other world header")
+                .get_zombie_intensity(1),
+            7
+        );
         // Explicit pre-load mutation uses COW, so no shared asset is changed.
         Arc::make_mut(&mut local).set_zombie_intensity(1, 9);
-        b.meta_grid.map_files[0].info_headers.insert(key.into(), local);
-        assert_eq!(a.meta_grid.get_header(0, 0).expect("other header").get_zombie_intensity(1), 7);
-        assert_eq!(b.meta_grid.get_header(0, 0).expect("local header").get_zombie_intensity(1), 9);
+        b.meta_grid.map_files[0]
+            .info_headers
+            .insert(key.into(), local);
+        assert_eq!(
+            a.meta_grid
+                .get_header(0, 0)
+                .expect("other header")
+                .get_zombie_intensity(1),
+            7
+        );
+        assert_eq!(
+            b.meta_grid
+                .get_header(0, 0)
+                .expect("local header")
+                .get_zombie_intensity(1),
+            9
+        );
     }
 
     #[test]
@@ -1199,8 +1386,10 @@ mod shared_metadata_tests {
         a.share_metadata(&cache);
         b.share_metadata(&cache);
         assert!(!Arc::ptr_eq(&a.tile_definitions, &b.tile_definitions));
-        assert!(!Arc::ptr_eq(&a.meta_grid.map_files[0].info_headers["0_0.lotheader"],
-            &b.meta_grid.map_files[0].info_headers["0_0.lotheader"]));
+        assert!(!Arc::ptr_eq(
+            &a.meta_grid.map_files[0].info_headers["0_0.lotheader"],
+            &b.meta_grid.map_files[0].info_headers["0_0.lotheader"]
+        ));
         assert_eq!(cache.stats().header_mismatches, 1);
         assert_eq!(cache.stats().tile_definition_mismatches, 1);
         let header = Arc::downgrade(&a.meta_grid.map_files[0].info_headers["0_0.lotheader"]);

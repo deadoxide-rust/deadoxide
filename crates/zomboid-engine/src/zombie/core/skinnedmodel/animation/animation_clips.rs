@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::animation_clip::AnimationClip;
 use crate::native::assimp;
@@ -305,6 +305,31 @@ struct KeyframeLoader {
     /// Retain the normal-mesh import for the future renderer instead of importing Human twice.
     mesh: Option<ImportedSkinnedMesh>,
     files: RefCell<HashMap<PathBuf, HashMap<String, Rc<AnimationClip>>>>,
+    /// The files `preload` imported that nothing has asked for yet.
+    preloaded: Arc<Mutex<HashMap<PathBuf, FileClips>>>,
+}
+
+/// The clips of one animation file, by name.
+type FileClips = HashMap<String, AnimationClip>;
+
+/// FileTask_LoadAnimation.loadX: the clips of an animation file, numbered by `skin`'s bones.
+fn import_clips(path: &Path, skin: &SkinningData) -> Result<FileClips, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let scene = assimp::import_file(&path.to_string_lossy(), &bytes, "anim")
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut params = ProcessedAiSceneParams::create(&scene);
+    params.mode = LoadMode::AnimationOnly;
+    params.skinned_to = Some(skin);
+    let processed =
+        ProcessedAiScene::process(&params).map_err(|e| format!("{}: {e}", path.display()))?;
+    let skeleton = processed
+        .skeleton
+        .ok_or_else(|| format!("{}: no skeleton in the animation file", path.display()))?;
+    Ok(skeleton
+        .clips
+        .iter()
+        .map(|(key, clip)| (key.to_string(), clip.clone()))
+        .collect())
 }
 
 impl AnimationClips {
@@ -354,21 +379,16 @@ impl AnimationClips {
             return Ok(self.clips.get(name).cloned());
         };
         if !loader.files.borrow().contains_key(path) {
-            let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let scene = assimp::import_file(&path.to_string_lossy(), &bytes, "anim")
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            let mut params = ProcessedAiSceneParams::create(&scene);
-            params.mode = LoadMode::AnimationOnly;
-            params.skinned_to = Some(loader.skin.as_ref());
-            let processed = ProcessedAiScene::process(&params)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            let skeleton = processed
-                .skeleton
-                .ok_or_else(|| format!("{}: no skeleton in the animation file", path.display()))?;
-            let mut by_name = HashMap::new();
-            for (key, clip) in skeleton.clips.iter() {
-                by_name.insert(key.to_string(), Rc::new(clip.clone()));
-            }
+            let ready = loader
+                .preloaded
+                .lock()
+                .ok()
+                .and_then(|mut m| m.remove(path));
+            let clips = match ready {
+                Some(clips) => clips,
+                None => import_clips(path, &loader.skin)?,
+            };
+            let by_name = clips.into_iter().map(|(k, c)| (k, Rc::new(c))).collect();
             loader.files.borrow_mut().insert(path.clone(), by_name);
         }
         let files = loader.files.borrow();
@@ -377,6 +397,39 @@ impl AnimationClips {
             .and_then(|f| f.get(name))
             .cloned()
             .or_else(|| self.clips.get(name).cloned()))
+    }
+
+    /// Import the files of these clips on a thread of its own, as the original's `FileTask_LoadAnimation` tasks do, so that
+    /// `get_full` finds them made: importing one on the game's thread takes longer than a frame. Scheduling only: a file
+    /// asked for before its turn is imported there.
+    pub fn preload(&self, names: &[&str]) -> std::io::Result<()> {
+        let Some(loader) = &self.loader else {
+            return Ok(());
+        };
+        let mut paths: Vec<PathBuf> = Vec::new();
+        for path in names.iter().filter_map(|n| self.sources.get(*n)) {
+            if !paths.contains(path) && !loader.files.borrow().contains_key(path) {
+                paths.push(path.clone());
+            }
+        }
+        let (skin, preloaded) = (Arc::clone(&loader.skin), Arc::clone(&loader.preloaded));
+        std::thread::Builder::new()
+            .name("animation-preload".into())
+            .spawn(move || {
+                for path in paths {
+                    // the library is gone
+                    if Arc::strong_count(&preloaded) == 1 {
+                        return;
+                    }
+                    // a file that fails is imported again, and its error returned, by `get_full`
+                    if let Ok(clips) = import_clips(&path, &skin) {
+                        if let Ok(mut m) = preloaded.lock() {
+                            m.insert(path, clips);
+                        }
+                    }
+                }
+            })
+            .map(|_| ())
     }
 
     /// Strict visual playback query. Unlike get_full's legacy metadata fallback, a missing
@@ -424,6 +477,7 @@ impl AnimationClips {
             skin: Arc::new(skin),
             mesh: processed.skinned_mesh,
             files: RefCell::new(HashMap::new()),
+            preloaded: Arc::default(),
         }));
         Ok(self)
     }
@@ -436,6 +490,29 @@ impl AnimationClips {
     ) -> Result<(Self, Vec<String>), String> {
         let (clips, duplicates) = Self::load(fs, mesh)?;
         Ok((clips.with_keyframes(fs, mesh)?, duplicates))
+    }
+
+    /// `load_with_keyframes`, or the clips something on this thread still holds for the same files: the original has
+    /// one set, the `Human` model's in ModelManager.
+    pub fn shared_with_keyframes(fs: &ZomboidFileSystem, mesh: &str) -> Result<Rc<Self>, String> {
+        let live = SHARED.with_borrow(|held| {
+            held.iter()
+                .find(|(files, name, _)| Arc::ptr_eq(files, fs.active_files()) && name == mesh)
+                .and_then(|(_, _, clips)| clips.upgrade())
+        });
+        if let Some(clips) = live {
+            return Ok(clips);
+        }
+        let clips = Rc::new(Self::load_with_keyframes(fs, mesh)?.0);
+        SHARED.with_borrow_mut(|held| {
+            held.retain(|(_, _, clips)| clips.strong_count() > 0);
+            held.push((
+                fs.active_files().clone(),
+                mesh.to_owned(),
+                Rc::downgrade(&clips),
+            ));
+        });
+        Ok(clips)
     }
 
     /// The clips of `animationsMesh <mesh>`'s `animationDirectory` lines. Files are read in path order: the original
@@ -456,10 +533,11 @@ impl AnimationClips {
             let mut files = Vec::new();
             walk(&root, &mut files)?;
             files.sort();
-            for f in files {
-                let text = std::fs::read(&f).map_err(|e| format!("{}: {e}", f.display()))?;
-                let text = String::from_utf8_lossy(&text).into_owned();
-                for a in read_x_animations(&text).map_err(|e| format!("{}: {e}", f.display()))? {
+            // The files are read and parsed on worker threads (plain data out), then merged in path order, so which
+            // file wins a duplicate name is the same as with the sequential loop.
+            let parsed = read_x_files_preparsed(&files)?;
+            for (f, animations) in files.into_iter().zip(parsed) {
+                for a in animations {
                     let clip = clip_of(&a);
                     if clips.clips.contains_key(&clip.name) {
                         duplicates.push(clip.name.clone());
@@ -471,6 +549,280 @@ impl AnimationClips {
         }
         Ok((clips, duplicates))
     }
+}
+
+/// The `.X` metadata parsed in this process, by path, with the file's stamp when it was read. A later `load` (the player,
+/// the zombie renderer and the menu avatar each load the clips) takes it from here instead of reading the 2,209 files
+/// (~500 MB) again. Scheduling and caching only: an entry is the `read_x_animations` of the same bytes, and an entry whose
+/// file changed since (length or modification time) is parsed again.
+/// `.X` metadata by path, with the stamp of the file it was parsed from.
+type XMemo = HashMap<PathBuf, (FileStamp, Vec<XAnimation>)>;
+
+static PARSED: Mutex<Option<XMemo>> = Mutex::new(None);
+
+/// The clips `shared_with_keyframes` gave: the file map they came from, the mesh, the clips.
+type SharedClips = (
+    Arc<HashMap<String, String>>,
+    String,
+    std::rc::Weak<AnimationClips>,
+);
+thread_local! {
+    static SHARED: RefCell<Vec<SharedClips>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A file's length and modification time (seconds, nanoseconds since the Unix epoch): what the caches check before
+/// reusing a parse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    secs: u64,
+    nanos: u32,
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let m = std::fs::metadata(path).ok()?;
+    let t = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(FileStamp {
+        len: m.len(),
+        secs: t.as_secs(),
+        nanos: t.subsec_nanos(),
+    })
+}
+
+/// Read and parse, on a thread of its own, the `.X` files `load(fs, mesh)` will read, so that load takes them parsed
+/// (a window client starts this while its loading screen is up). The returned handle ends when they are parsed.
+pub fn preparse_x_files(
+    fs: &ZomboidFileSystem,
+    mesh: &str,
+) -> Result<std::thread::JoinHandle<()>, String> {
+    let script =
+        std::fs::read_to_string(fs.get_media_file("scripts/generated/animations_meshes.txt"))
+            .map_err(|e| format!("animations_meshes.txt: {e}"))?;
+    let mut files = Vec::new();
+    for dir in animation_directories(&script, mesh)? {
+        let root = fs.get_media_file(&format!("anims_X/{dir}"));
+        let mut more = Vec::new();
+        walk(&root, &mut more)?;
+        files.extend(more);
+    }
+    std::thread::Builder::new()
+        .name("x-preparse".into())
+        .spawn(move || {
+            // a file that fails is parsed again (and its error returned) by load
+            let _ = read_x_files_preparsed(&files);
+        })
+        .map_err(|e| format!("x-preparse thread: {e}"))
+}
+
+/// `read_x_files_parallel` through the caches: this process's `PARSED`, then the disk cache (`x_cache_path`), then a
+/// parse of the files neither holds with an unchanged stamp. New parses are added to both.
+fn read_x_files_preparsed(files: &[PathBuf]) -> Result<Vec<Vec<XAnimation>>, String> {
+    let stamps: Vec<Option<FileStamp>> = files.iter().map(|f| file_stamp(f)).collect();
+    let lookup = |memo: &XMemo| -> Vec<Option<Vec<XAnimation>>> {
+        files
+            .iter()
+            .zip(&stamps)
+            .map(|(f, s)| match (memo.get(f), s) {
+                (Some((cached, a)), Some(s)) if cached == s => Some(a.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut taken = {
+        let mut memo = PARSED.lock().map_err(|e| e.to_string())?;
+        let memo = memo.get_or_insert_with(HashMap::new);
+        let mut taken = lookup(memo);
+        if taken.iter().any(Option::is_none) {
+            if let Some(disk) = x_cache_path().and_then(|p| read_x_cache(&p)) {
+                for (path, entry) in disk {
+                    memo.entry(path).or_insert(entry);
+                }
+                taken = lookup(memo);
+            }
+        }
+        taken
+    };
+    let missing: Vec<usize> = (0..files.len()).filter(|&i| taken[i].is_none()).collect();
+    if missing.is_empty() {
+        return Ok(taken.into_iter().flatten().collect());
+    }
+    let paths: Vec<PathBuf> = missing.iter().map(|&i| files[i].clone()).collect();
+    let parsed = read_x_files_parallel(&paths)?;
+    if let Ok(mut memo) = PARSED.lock() {
+        let memo = memo.get_or_insert_with(HashMap::new);
+        for (&i, a) in missing.iter().zip(&parsed) {
+            if let Some(s) = stamps[i] {
+                memo.insert(files[i].clone(), (s, a.clone()));
+            }
+        }
+        if let Some(p) = x_cache_path() {
+            if let Err(e) = write_x_cache(&p, memo) {
+                eprintln!("animation metadata cache {}: {e}", p.display());
+            }
+        }
+    }
+    for (i, a) in missing.into_iter().zip(parsed) {
+        taken[i] = Some(a);
+    }
+    Ok(taken.into_iter().flatten().collect())
+}
+
+/// Where the `.X` metadata cache lives: `ZOMBOID_RS_CACHE` if set (empty: no disk cache), else the user's cache folder
+/// (`%LOCALAPPDATA%` on Windows, `$XDG_CACHE_HOME` or `~/.cache` elsewhere) under `zomboid-rs`. Never the game folder.
+fn x_cache_path() -> Option<PathBuf> {
+    let dir = match std::env::var_os("ZOMBOID_RS_CACHE") {
+        Some(d) if d.is_empty() => return None,
+        Some(d) => PathBuf::from(d),
+        None => {
+            let base = if cfg!(windows) {
+                std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+            } else {
+                std::env::var_os("XDG_CACHE_HOME")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+            };
+            base?.join("zomboid-rs")
+        }
+    };
+    Some(dir.join("x_animations.v1.bin"))
+}
+
+const X_CACHE_MAGIC: &[u8; 8] = b"PZXANIM1";
+
+fn read_x_cache(path: &Path) -> Option<XMemo> {
+    let bytes = std::fs::read(path).ok()?;
+    decode_x_cache(&bytes)
+}
+
+/// The cache's bytes: the magic, then per file its path, stamp and animations (name, duration and ticks per second as
+/// the bits of the f64, so a cached value is the parsed one exactly). `None` for anything malformed.
+fn decode_x_cache(bytes: &[u8]) -> Option<XMemo> {
+    struct R<'a>(&'a [u8]);
+    impl R<'_> {
+        fn take(&mut self, n: usize) -> Option<&[u8]> {
+            if self.0.len() < n {
+                return None;
+            }
+            let (a, b) = self.0.split_at(n);
+            self.0 = b;
+            Some(a)
+        }
+        fn u32(&mut self) -> Option<u32> {
+            Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+        }
+        fn u64(&mut self) -> Option<u64> {
+            Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
+        }
+        fn string(&mut self) -> Option<String> {
+            let n = self.u32()? as usize;
+            String::from_utf8(self.take(n)?.to_vec()).ok()
+        }
+    }
+    let mut r = R(bytes);
+    if r.take(8)? != X_CACHE_MAGIC {
+        return None;
+    }
+    let files = r.u32()?;
+    let mut out = HashMap::new();
+    for _ in 0..files {
+        let path = PathBuf::from(r.string()?);
+        let stamp = FileStamp {
+            len: r.u64()?,
+            secs: r.u64()?,
+            nanos: r.u32()?,
+        };
+        let n = r.u32()?;
+        let mut anims = Vec::new();
+        for _ in 0..n {
+            anims.push(XAnimation {
+                name: r.string()?,
+                duration_ticks: f64::from_bits(r.u64()?),
+                ticks_per_second: f64::from_bits(r.u64()?),
+            });
+        }
+        out.insert(path, (stamp, anims));
+    }
+    r.0.is_empty().then_some(out)
+}
+
+fn encode_x_cache(memo: &XMemo) -> Vec<u8> {
+    let mut entries: Vec<(&str, &(FileStamp, Vec<XAnimation>))> = memo
+        .iter()
+        .filter_map(|(p, e)| Some((p.to_str()?, e)))
+        .collect();
+    entries.sort_by(|a, b| a.0.cmp(b.0));
+    let mut out = X_CACHE_MAGIC.to_vec();
+    let put_str = |out: &mut Vec<u8>, s: &str| {
+        out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+        out.extend_from_slice(s.as_bytes());
+    };
+    out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for (path, (stamp, anims)) in entries {
+        put_str(&mut out, path);
+        out.extend_from_slice(&stamp.len.to_le_bytes());
+        out.extend_from_slice(&stamp.secs.to_le_bytes());
+        out.extend_from_slice(&stamp.nanos.to_le_bytes());
+        out.extend_from_slice(&(anims.len() as u32).to_le_bytes());
+        for a in anims {
+            put_str(&mut out, &a.name);
+            out.extend_from_slice(&a.duration_ticks.to_bits().to_le_bytes());
+            out.extend_from_slice(&a.ticks_per_second.to_bits().to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Write the cache through a temporary file and a rename, so a reader never sees half a file.
+fn write_x_cache(path: &Path, memo: &XMemo) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&tmp, encode_x_cache(memo))?;
+    std::fs::rename(&tmp, path)
+}
+
+/// `read_x_animations` of every file, in the order of `files`; the files are read and parsed on up to
+/// `available_parallelism` scoped threads (the first error in file order is returned, as the sequential loop would).
+fn read_x_files_parallel(files: &[PathBuf]) -> Result<Vec<Vec<XAnimation>>, String> {
+    let read_one = |f: &PathBuf| -> Result<Vec<XAnimation>, String> {
+        let text = std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
+        let text = String::from_utf8_lossy(&text).into_owned();
+        read_x_animations(&text).map_err(|e| format!("{}: {e}", f.display()))
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(files.len().max(1));
+    if threads <= 1 {
+        return files.iter().map(read_one).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    type Slot = std::sync::Mutex<Option<Result<Vec<XAnimation>, String>>>;
+    let results: Vec<Slot> = files.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(f) = files.get(i) else { break };
+                let r = read_one(f);
+                if let Ok(mut slot) = results[i].lock() {
+                    *slot = Some(r);
+                }
+            });
+        }
+    });
+    results
+        .into_iter()
+        .map(|m| {
+            m.into_inner()
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "animation file worker stopped".to_string())?
+        })
+        .collect()
 }
 
 fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
@@ -555,6 +907,73 @@ mod tests {
     };
 
     #[test]
+    fn x_cache_round_trips_exact_values_and_rejects_damage() {
+        let mut memo = HashMap::new();
+        let stamp = FileStamp {
+            len: 123,
+            secs: 1_700_000_000,
+            nanos: 42,
+        };
+        let anims = vec![
+            XAnimation {
+                name: "Bob_Idle|Idle ".into(),
+                duration_ticks: 0.1 + 0.2,
+                ticks_per_second: 4800.0,
+            },
+            XAnimation {
+                name: "".into(),
+                duration_ticks: f64::MIN_POSITIVE,
+                ticks_per_second: -0.0,
+            },
+        ];
+        memo.insert(
+            PathBuf::from("media/anims_X/Bob/a.X"),
+            (stamp, anims.clone()),
+        );
+        memo.insert(PathBuf::from("media/anims_X/Bob/b.X"), (stamp, Vec::new()));
+        let bytes = encode_x_cache(&memo);
+        let back = decode_x_cache(&bytes).unwrap();
+        assert_eq!(back, memo);
+        let (_, a) = &back[&PathBuf::from("media/anims_X/Bob/a.X")];
+        assert_eq!(a[1].ticks_per_second.to_bits(), (-0.0f64).to_bits());
+        assert!(decode_x_cache(&bytes[..bytes.len() - 1]).is_none());
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert!(decode_x_cache(&extra).is_none());
+        assert!(decode_x_cache(b"PZXANIM0\0\0\0\0").is_none());
+    }
+
+    /// The clips imported ahead of use are the ones a request on the game's thread imports.
+    #[test]
+    #[ignore = "requires original game assets (PZ_ROOT)"]
+    fn preloaded_clips_equal_clips_imported_on_request() {
+        use crate::zombie::characters::player_controller::PlayerLocomotionAssets;
+        let root = std::env::var_os("PZ_ROOT").expect("PZ_ROOT");
+        let fs = ZomboidFileSystem::init(Path::new(&root)).unwrap();
+        let ahead = PlayerLocomotionAssets::load(&fs).unwrap();
+        ahead.preload_movement_clips().unwrap();
+        let preloaded = &ahead.clips.loader.as_ref().unwrap().preloaded;
+        // the thread holds the other handle
+        while Arc::strong_count(preloaded) > 1 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let names: Vec<String> = (preloaded.lock().unwrap().values())
+            .flat_map(|clips| clips.keys().cloned())
+            .collect();
+        assert!(names.iter().any(|n| n == "Bob_Idle"), "{names:?}");
+        let (plain, _) = AnimationClips::load_with_keyframes(&fs, "Human").unwrap();
+        for n in &names {
+            assert_eq!(
+                ahead.clips.get_full_required(n).unwrap(),
+                plain.get_full_required(n).unwrap(),
+                "{n}"
+            );
+        }
+        assert!(preloaded.lock().unwrap().is_empty());
+        println!("{} clips", names.len());
+    }
+
+    #[test]
     fn visual_clip_queries_reject_metadata_and_missing_assets() {
         let mut clips = AnimationClips::default();
         let metadata = Rc::new(AnimationClip::new(1.0, &[], "idle", false));
@@ -596,6 +1015,7 @@ mod tests {
             skin: skin.clone(),
             mesh: None,
             files: RefCell::new(HashMap::from([(path, cached)])),
+            preloaded: Arc::default(),
         }));
         assert!(Arc::ptr_eq(
             &clips.clone().shared_skinning_data().unwrap(),

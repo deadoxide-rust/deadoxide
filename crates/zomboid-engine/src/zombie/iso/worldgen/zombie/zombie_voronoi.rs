@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::java::Random;
-use crate::se::krka::kahlua::vm::object::{R, TableRef, Throwable};
+use crate::se::krka::kahlua::vm::object::{TableRef, Throwable, R};
 
 use super::closest_selection::ClosestSelectionType;
 use super::coord::Coord;
@@ -67,7 +67,10 @@ impl ZombieVoronoi {
         let entries = get_entries(zombie_voronoi_table)?;
         let mut voronois = Vec::new();
         for (i, entry) in entries.iter().enumerate() {
-            voronois.push(ZombieVoronoi::from_entry(seed.wrapping_add(i as i64), entry));
+            voronois.push(ZombieVoronoi::from_entry(
+                seed.wrapping_add(i as i64),
+                entry,
+            ));
         }
         Ok(voronois)
     }
